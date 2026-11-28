@@ -352,8 +352,17 @@ pub fn extract_decisions_with(
         let berry_eater = ate_berry.take();
         let confusion_berry_eater = confusion_berry.take();
         let previous_berry = eaten_berry.take().or_else(|| {
-            // The flung berry's own stage change follows the throw's damage.
-            (kind == "boost")
+            // The flung berry's own stage change follows the throw's damage — a drop where
+            // Contrary turned it, right before the throw's `-enditem|user|Starf Berry|[from] move:
+            // Fling` (Fling's `onHit` eats it first; the hit's reactions come after, R-M11-243).
+            let before_throw = flung_berry.as_ref().is_some_and(|(_, berry)| {
+                events.get(position + 1).is_some_and(|next| {
+                    next["kind"] == "enditem"
+                        && next["args"][1].as_str() == Some(berry.as_str())
+                        && next["args"][2] == "[from] move: Fling"
+                })
+            });
+            (kind == "boost" || (kind == "unboost" && before_throw))
                 .then(|| flung_berry.take())
                 .flatten()
                 .filter(|(target, _)| who(&event["pokemon"]).as_ref() == Some(target))
