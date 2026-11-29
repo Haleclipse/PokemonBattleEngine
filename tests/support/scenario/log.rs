@@ -741,7 +741,16 @@ pub fn extract_decisions_with(
                     .map(|(eater, _)| eater);
             }
             // A Focus Sash that held (no `[from]`: one taken by Knock Off or a thief says so).
-            "enditem" if event["args"].get(2).is_none() && event["args"][1] != "Focus Sash" => {
+            // An item used up whose stat change follows (Weakness Policy, Throat Spray …) — not
+            // a Micle Berry's: its `-enditem` is the eaten berry's accuracy boost spent as a move
+            // checks it, and a stage change after it is the move's (Acupressure's, R-M11-244).
+            "enditem"
+                if event["args"].get(2).is_none()
+                    && !matches!(
+                        event["args"][1].as_str(),
+                        Some("Focus Sash" | "Micle Berry")
+                    ) =>
+            {
                 item_stat_change = event["args"].get(0).and_then(who_from_text);
             }
             "enditem" if event["args"][1] == "Focus Sash" && event["args"].get(2).is_none() => {

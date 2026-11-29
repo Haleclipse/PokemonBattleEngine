@@ -1,0 +1,388 @@
+{
+  "schema": 1,
+  "id": "gen8-an-acupressure-after-a-spent-micle-berry-raises-the-stat-it-drew",
+  "notes": [
+    "Dewpider ate its Micle Berry with Stuff Cheeks; the next turn's Acupressure spends the berry's accuracy boost (-enditem) and raises the Defense it drew (DESIGN.md R-M11-244)",
+    "promoted from m8-gen8-singles-s2491-003-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "singles",
+    "format": "gen8customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Palpitoad",
+        "species": "Palpitoad",
+        "level": 45,
+        "nature": "Hardy",
+        "moves": [
+          "Fire Blast",
+          "Fire Punch",
+          "Acupressure"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Clawitzer",
+        "species": "Clawitzer",
+        "level": 47,
+        "nature": "Hardy",
+        "moves": [
+          "Heat Wave",
+          "Max Steelspike",
+          "Acupressure"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Woobat",
+        "species": "Woobat",
+        "level": 48,
+        "nature": "Hardy",
+        "moves": [
+          "Max Ooze",
+          "Stuff Cheeks",
+          "Max Knuckle"
+        ],
+        "ability": "Imposter",
+        "gender": "M"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Wooper",
+        "species": "Wooper",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Flutterby",
+          "Stuff Cheeks",
+          "Max Starfall",
+          "Acupressure"
+        ],
+        "ability": "Run Away",
+        "item": "Kelpsy Berry",
+        "gender": "F"
+      },
+      {
+        "label": "Slowking",
+        "species": "Slowking",
+        "level": 46,
+        "nature": "Hardy",
+        "moves": [
+          "Max Darkness",
+          "Max Lightning",
+          "Acupressure"
+        ],
+        "ability": "Run Away",
+        "item": "King's Rock",
+        "gender": "F"
+      },
+      {
+        "label": "Solosis",
+        "species": "Solosis",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Quake",
+          "Max Phantasm",
+          "Acupressure"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Sinistea",
+        "species": "Sinistea",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Flare",
+          "Max Airstream",
+          "Acupressure"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Aggron",
+        "species": "Aggron",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Strike",
+          "Stuff Cheeks",
+          "Thrash"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Dewpider",
+        "species": "Dewpider",
+        "level": 52,
+        "nature": "Hardy",
+        "moves": [
+          "Stuff Cheeks",
+          "Acupressure"
+        ],
+        "ability": "Run Away",
+        "item": "Micle Berry",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      58335,
+      43267,
+      59001,
+      52277
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Fire Blast",
+      "p2": "move Max Flutterby"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Stuff Cheeks"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Max Starfall"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Fire Blast",
+      "p2": "move Max Flutterby"
+    },
+    {
+      "p1": "switch Clawitzer",
+      "p2": "switch Slowking"
+    },
+    {
+      "p1": "move Max Steelspike",
+      "p2": "move Max Lightning"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Heat Wave",
+      "p2": "move Max Darkness"
+    },
+    {
+      "p1": "move Max Steelspike",
+      "p2": "move Max Lightning"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Heat Wave",
+      "p2": "move Max Darkness"
+    },
+    {
+      "p1": "move Max Steelspike",
+      "p2": "move Max Lightning"
+    },
+    {
+      "p1": "switch Palpitoad",
+      "p2": "switch Wooper"
+    },
+    {
+      "p1": "move Fire Blast",
+      "p2": "move Max Flutterby"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Max Starfall"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Fire Blast",
+      "p2": "move Max Flutterby"
+    },
+    {
+      "p2": "switch Slowking"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Max Lightning"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "switch Clawitzer",
+      "p2": "switch Solosis"
+    },
+    {
+      "p1": "move Heat Wave",
+      "p2": "move Max Quake"
+    },
+    {
+      "p1": "move Max Steelspike",
+      "p2": "move Max Phantasm"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Heat Wave",
+      "p2": "move Max Quake"
+    },
+    {
+      "p2": "switch Slowking"
+    },
+    {
+      "p1": "move Max Steelspike",
+      "p2": "move Max Lightning"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Heat Wave",
+      "p2": "move Max Darkness"
+    },
+    {
+      "p1": "switch Palpitoad",
+      "p2": "switch Sinistea"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Max Airstream"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Fire Blast",
+      "p2": "move Max Flare"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Max Airstream"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Fire Blast",
+      "p2": "move Max Flare"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Max Airstream"
+    },
+    {
+      "p1": "switch Clawitzer",
+      "p2": "switch Slowking"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Heat Wave",
+      "p2": "move Max Darkness"
+    },
+    {
+      "p1": "move Max Steelspike",
+      "p2": "move Max Lightning"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Heat Wave",
+      "p2": "move Max Darkness"
+    },
+    {
+      "p1": "move Max Steelspike",
+      "p2": "move Max Lightning"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "switch Palpitoad",
+      "p2": "switch Sinistea"
+    },
+    {
+      "p1": "move Fire Blast",
+      "p2": "move Max Flare"
+    },
+    {
+      "p2": "switch Slowking"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Max Lightning"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Acupressure"
+    },
+    {
+      "p1": "move Acupressure",
+      "p2": "move Max Darkness"
+    },
+    {
+      "p2": "switch Aggron"
+    },
+    {
+      "p1": "move Fire Punch",
+      "p2": "move Thrash"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move 2",
+      "p2": "move 1"
+    },
+    {
+      "p1": "switch Clawitzer"
+    },
+    {
+      "p1": "switch Woobat",
+      "p2": "switch Dewpider"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 2"
+    }
+  ]
+}
