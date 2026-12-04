@@ -44,6 +44,13 @@ impl BattleTopology {
             }
         }
 
+        debug_assert!(
+            positions
+                .iter()
+                .enumerate()
+                .all(|(index, position)| position.id.index() == index),
+            "positions in id order"
+        );
         Self {
             mode,
             active_slots_per_side,
@@ -63,18 +70,19 @@ impl BattleTopology {
         &self.positions
     }
 
+    /// The position of a side's slot. `positions` is in id order, a side's slots together
+    /// (`build`), so it is the one at `side × slots + slot` (DESIGN.md §48.5).
     pub fn position(&self, side: SideId, slot: u8) -> Option<PositionId> {
-        self.positions
-            .iter()
-            .find(|position| position.side == side && position.slot == slot)
-            .map(|position| position.id)
+        if slot >= self.active_slots_per_side {
+            return None;
+        }
+        let index = usize::from(side.ordinal() * self.active_slots_per_side + slot);
+        self.positions.get(index).map(|position| position.id)
     }
 
+    /// A position's place on the field: the spec at its id's index.
     pub fn spec(&self, position: PositionId) -> Option<PositionSpec> {
-        self.positions
-            .iter()
-            .copied()
-            .find(|candidate| candidate.id == position)
+        self.positions.get(position.index()).copied()
     }
 
     pub fn all_foes(&self, source: PositionId) -> Positions {
