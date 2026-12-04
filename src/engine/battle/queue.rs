@@ -380,12 +380,44 @@ impl BattleEngine {
     ) -> Result<PreparedAction, BattleError> {
         let actor = slot_choice.actor;
         let speed = action_speed(&self.state, &self.rules, actor, quick_claw);
+        let ActionPriority {
+            action_priority,
+            move_priority,
+            prankster_boosted,
+            category,
+        } = self.action_priority(actor, &slot_choice.action, struggles)?;
+        let (fractional, chances) = match category {
+            Some(category) => fractional_priority(&self.state, &self.rules, actor, category),
+            None => (0, Vec::new()),
+        };
+        let custap = category.is_some() && self.custap_goes_off(actor);
+        Ok(PreparedAction {
+            actor,
+            choice: slot_choice.action.clone(),
+            action_priority,
+            move_priority,
+            prankster_boosted,
+            fractional,
+            chances,
+            custap,
+            speed,
+        })
+    }
+
+    /// An action's priorities as Showdown's `getActionSpeed` reads them — `prepare_action`'s, and
+    /// all a Gen 8+ re-sort refreshes besides the speed (`refreshed_order`, DESIGN.md §48.5).
+    fn action_priority(
+        &self,
+        actor: PokemonId,
+        choice: &ActionChoice,
+        struggles: bool,
+    ) -> Result<ActionPriority, BattleError> {
         // The move the action runs with (its priority and category): `None` for a switch or a
         // pass, Showdown's `recharge` pseudo-move for a recharging Pokémon (priority 0; not a
         // real move, so no category at all: Quick Draw, which only skips Status moves, still
         // rolls), Struggle (priority 0, Physical) for one with no move left.
         let mut prankster_boosted = false;
-        let (action_priority, move_priority, category) = match slot_choice.action {
+        let (action_priority, move_priority, category) = match *choice {
             ActionChoice::Move { .. }
                 if self.state.pokemon(actor).is_some_and(|pokemon| {
                     pokemon
@@ -512,21 +544,11 @@ impl BattleEngine {
             }
             ActionChoice::Pass => (self.rules.action_order.pass_action_priority, 0, None),
         };
-        let (fractional, chances) = match category {
-            Some(category) => fractional_priority(&self.state, &self.rules, actor, category),
-            None => (0, Vec::new()),
-        };
-        let custap = category.is_some() && self.custap_goes_off(actor);
-        Ok(PreparedAction {
-            actor,
-            choice: slot_choice.action.clone(),
+        Ok(ActionPriority {
             action_priority,
             move_priority,
             prankster_boosted,
-            fractional,
-            chances,
-            custap,
-            speed,
+            category,
         })
     }
 
@@ -634,14 +656,10 @@ impl BattleEngine {
     pub(super) fn refreshed_order(&self, action: &QueuedAction) -> ActionOrder {
         let mut order = action.order;
         order.speed = action_speed(&self.state, &self.rules, action.actor, None);
-        let slot_choice = SlotChoice {
-            actor: action.actor,
-            action: action.choice.clone(),
-        };
         let struggles = self.state.struggling.contains(&action.actor);
-        if let Ok(prepared) = self.prepare_action(&slot_choice, None, struggles) {
-            order.move_priority = prepared.move_priority;
-            order.prankster_boosted = prepared.prankster_boosted;
+        if let Ok(priority) = self.action_priority(action.actor, &action.choice, struggles) {
+            order.move_priority = priority.move_priority;
+            order.prankster_boosted = priority.prankster_boosted;
         }
         order
     }

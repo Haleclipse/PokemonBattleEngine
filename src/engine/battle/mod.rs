@@ -32,6 +32,16 @@ mod view;
 
 pub use view::{SeenPokemon, SideView};
 
+/// An action's priorities (`BattleEngine::action_priority`): action and move priority, whether
+/// Prankster boosted the move, and the category the fractional priority reads (`None` for a
+/// switch or a pass, `Some(None)` for a recharge).
+struct ActionPriority {
+    action_priority: i16,
+    move_priority: i8,
+    prankster_boosted: bool,
+    category: Option<Option<MoveCategory>>,
+}
+
 /// One declared action before its priority chances are rolled.
 struct PreparedAction {
     actor: PokemonId,
