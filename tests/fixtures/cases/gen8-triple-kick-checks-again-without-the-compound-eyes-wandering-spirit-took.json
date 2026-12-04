@@ -1,0 +1,283 @@
+{
+  "schema": 1,
+  "id": "gen8-triple-kick-checks-again-without-the-compound-eyes-wandering-spirit-took",
+  "notes": [
+    "Triple Kick's hits after the first check accuracy with the ability the user holds then: the target's Wandering Spirit traded the user's Compound Eyes away on the first hit, so the 90 % checks roll (Nightly 161, gen8-singles-s116101-015)",
+    "promoted from m8-gen8-singles-s116101-015-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "singles",
+    "format": "gen8customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Elgyem",
+        "species": "Elgyem",
+        "level": 47,
+        "nature": "Hardy",
+        "moves": [
+          "Dream Eater",
+          "Giga Drain"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Jolteon",
+        "species": "Jolteon",
+        "level": 47,
+        "nature": "Hardy",
+        "moves": [
+          "Leech Life",
+          "Mega Drain"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Pheromosa",
+        "species": "Pheromosa",
+        "level": 54,
+        "nature": "Hardy",
+        "moves": [
+          "Tail Slap",
+          "Teatime",
+          "Fury Swipes",
+          "Fairy Lock"
+        ],
+        "ability": "Imposter"
+      },
+      {
+        "label": "Alcremie",
+        "species": "Alcremie",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Double Kick",
+          "Dual Chop"
+        ],
+        "ability": "Compound Eyes"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Karrablast",
+        "species": "Karrablast",
+        "level": 45,
+        "nature": "Hardy",
+        "moves": [
+          "Rock Blast",
+          "Double Iron Bash"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Jellicent",
+        "species": "Jellicent",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Bullet Seed",
+          "Teatime",
+          "Fury Attack",
+          "Fairy Lock"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Mantyke",
+        "species": "Mantyke",
+        "level": 48,
+        "nature": "Hardy",
+        "moves": [
+          "Dragon Darts",
+          "Double Hit"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Poliwrath",
+        "species": "Poliwrath",
+        "level": 45,
+        "nature": "Hardy",
+        "moves": [
+          "Pin Missile",
+          "Teatime",
+          "Bone Rush"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Croagunk",
+        "species": "Croagunk",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Triple Axel",
+          "Teatime",
+          "Water Shuriken"
+        ],
+        "ability": "Wandering Spirit",
+        "gender": "M"
+      },
+      {
+        "label": "Riolu",
+        "species": "Riolu",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Triple Kick",
+          "Dual Wingbeat"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      25377,
+      14466,
+      19351,
+      14255
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Dream Eater",
+      "p2": "move Rock Blast"
+    },
+    {
+      "p1": "move Giga Drain",
+      "p2": "move Double Iron Bash"
+    },
+    {
+      "p1": "move Dream Eater",
+      "p2": "move Rock Blast"
+    },
+    {
+      "p1": "switch Jolteon"
+    },
+    {
+      "p1": "move Mega Drain",
+      "p2": "move Double Iron Bash"
+    },
+    {
+      "p1": "move Leech Life",
+      "p2": "move Rock Blast"
+    },
+    {
+      "p1": "move Mega Drain",
+      "p2": "move Double Iron Bash"
+    },
+    {
+      "p1": "move Leech Life",
+      "p2": "move Rock Blast"
+    },
+    {
+      "p2": "switch Jellicent"
+    },
+    {
+      "p1": "move Mega Drain",
+      "p2": "move Fury Attack"
+    },
+    {
+      "p1": "move Leech Life",
+      "p2": "move Bullet Seed"
+    },
+    {
+      "p1": "switch Pheromosa",
+      "p2": "switch Mantyke"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 2"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 2"
+    },
+    {
+      "p2": "switch Jellicent"
+    },
+    {
+      "p1": "move Fairy Lock",
+      "p2": "move Fairy Lock"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "switch Jolteon",
+      "p2": "switch Poliwrath"
+    },
+    {
+      "p1": "move Mega Drain",
+      "p2": "move Bone Rush"
+    },
+    {
+      "p1": "switch Pheromosa"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 3"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "switch Alcremie",
+      "p2": "switch Jellicent"
+    },
+    {
+      "p1": "move Dual Chop",
+      "p2": "move Fury Attack"
+    },
+    {
+      "p2": "switch Poliwrath"
+    },
+    {
+      "p1": "move Double Kick",
+      "p2": "move Pin Missile"
+    },
+    {
+      "p1": "move Dual Chop",
+      "p2": "move Bone Rush"
+    },
+    {
+      "p1": "move Double Kick",
+      "p2": "move Pin Missile"
+    },
+    {
+      "p2": "switch Croagunk"
+    },
+    {
+      "p1": "switch Pheromosa",
+      "p2": "switch Riolu"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 2"
+    },
+    {
+      "p1": "switch Alcremie"
+    },
+    {
+      "p1": "move Double Kick",
+      "p2": "move Triple Kick"
+    }
+  ]
+}

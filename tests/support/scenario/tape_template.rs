@@ -752,14 +752,20 @@ pub(super) fn tape_template(
                         && move_def.accuracy.is_some_and(|accuracy| accuracy < 100)
                 }
             };
-        // A `multiaccuracy` move's checks after the first: on the state the first check left
-        // (Micle Berry's boost and a Lock-On on the target used up, `engine::spend_accuracy_check`).
-        let rolls_later_accuracy = |target: Option<PokemonId>| match target {
+        // A `multiaccuracy` move's checks after the first (`hit`, from 0): on the state the first
+        // check left (Micle Berry's boost and a Lock-On on the target used up,
+        // `engine::spend_accuracy_check`), with the ability the target's Mummy, Lingering Aroma
+        // or Wandering Spirit took from the user on an earlier hit — a Compound Eyes traded away
+        // boosts the later checks no more, and a 90 % one rolls again.
+        let rolls_later_accuracy = |target: Option<PokemonId>, hit: usize| match target {
             Some(id) => {
                 let mut after = state.clone();
                 pokemon_battle_engine::engine::spend_accuracy_check(
                     &mut after, rules, actor, id, move_def,
                 );
+                if oracle.ability_taken_after.is_some_and(|taken| hit >= taken) {
+                    take_ability(&mut after, actor, id, oracle.ability_traded);
+                }
                 accuracy_in_move(&after, rules, actor, id, move_def) < 10_000
             }
             None => rolls_accuracy(actor, move_def, None),
@@ -1421,7 +1427,7 @@ pub(super) fn tape_template(
                     };
                     // Showdown `multiaccuracy` (Triple Kick): every hit after the first checks
                     // accuracy again.
-                    if hit > 0 && move_def.multi_accuracy && rolls_later_accuracy(*target) {
+                    if hit > 0 && move_def.multi_accuracy && rolls_later_accuracy(*target, hit) {
                         staged.push(
                             Stage::Gate,
                             RandomOverride::bool(RandomRequestKind::Accuracy, true),
@@ -2198,7 +2204,7 @@ pub(super) fn tape_template(
                     && let MultiHit::Fixed(count) = move_def.multi_hit
                     && landed < u16::from(count)
                     && oracle.contact_status.as_deref() != Some("slp")
-                    && rolls_later_accuracy(*target)
+                    && rolls_later_accuracy(*target, usize::from(landed))
                     && !oracle.damages.iter().any(|(who, hp)| {
                         *hp == 0
                             && ((*who == oracle.user && !oracle.fell_after_move)
@@ -3252,6 +3258,25 @@ pub(super) struct ChanceReactionHit<'a> {
     /// The user still has the ability it attacked with: no Mummy (or its kind) took it on an
     /// earlier hit (`ActionOracle::ability_taken_after`).
     pub(super) user_keeps_ability: bool,
+}
+
+/// `state` once the target's Mummy, Lingering Aroma or Wandering Spirit took the user's ability
+/// (`ActionOracle::ability_taken_after`): the user holds the target's, and Wandering Spirit's
+/// trade (`traded`) gives the target the user's.
+fn take_ability(state: &mut BattleState, user: PokemonId, holder: PokemonId, traded: bool) {
+    let abilities = (
+        state.pokemon(user).map(|p| p.battle_ability()),
+        state.pokemon(holder).map(|p| p.battle_ability()),
+    );
+    let (Some(own), Some(theirs)) = abilities else {
+        return;
+    };
+    if let Some(pokemon) = state.pokemon_mut(user) {
+        pokemon.change_ability(theirs);
+    }
+    if traded && let Some(pokemon) = state.pokemon_mut(holder) {
+        pokemon.change_ability(own);
+    }
 }
 
 /// The chance reactions after a hit's ordered ones (engine `hit_reactions`), in the engine's
