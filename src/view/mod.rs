@@ -396,15 +396,20 @@ impl MovesView<'_> {
         let knowledge = &*self.knowledge;
         let slots = self.slots();
         let pp_known = self.pokemon.known();
-        let from_slots = slots.into_iter().flatten().map(move |slot| RevealedMove {
-            move_id: slot.move_id,
-            pp: if pp_known {
-                Seen::Known((slot.pp, slot.max_pp))
-            } else {
-                Seen::Unknown
-            },
-            observed_uses: knowledge.observed_uses(id, slot.move_id),
-        });
+        let uses = slots.map(|slots| knowledge.observed_slot_uses(id, slots));
+        let from_slots = slots
+            .into_iter()
+            .flatten()
+            .zip(uses.into_iter().flatten())
+            .map(move |(slot, observed_uses)| RevealedMove {
+                move_id: slot.move_id,
+                pp: if pp_known {
+                    Seen::Known((slot.pp, slot.max_pp))
+                } else {
+                    Seen::Unknown
+                },
+                observed_uses,
+            });
         let sees = self.sees();
         let seen = slots
             .is_none()

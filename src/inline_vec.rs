@@ -35,6 +35,10 @@ impl InlineItem for MoveId {
     const FILLER: Self = MoveId(0);
 }
 
+impl InlineItem for u16 {
+    const FILLER: Self = 0;
+}
+
 impl InlineItem for u32 {
     const FILLER: Self = 0;
 }

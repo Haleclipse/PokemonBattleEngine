@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 use crate::dex::PokemonType;
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SpeciesId};
-use crate::state::{NonVolatileStatus, TeamPreview, VolatileConditionKind, VolatileSet};
+use crate::inline_vec::InlineVec;
+use crate::state::{MAX_MOVES, NonVolatileStatus, TeamPreview, VolatileConditionKind, VolatileSet};
 
 /// What observers last saw of a Pokémon, as it left the field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +226,31 @@ impl KnownMove {
     /// What tells one record from another: the uses aside.
     fn key(&self) -> (PokemonId, PokemonId, bool, MoveKind, MoveId) {
         (self.user, self.shown_as, self.worn, self.kind, self.move_id)
+    }
+
+    /// One of the own moves seen as `shown`'s.
+    fn is_own_of(&self, shown: PokemonId) -> bool {
+        self.kind == MoveKind::Own && self.shown_as == shown
+    }
+}
+
+/// The distinct moves `Knowledge::distinct` gathers inline at most.
+const DISTINCT_INLINE: usize = 32;
+
+/// `Knowledge::distinct`'s moves: gathered inline, or (beyond `DISTINCT_INLINE`) scanned.
+enum Distinct<'a> {
+    Gathered(crate::inline_vec::IntoIter<(MoveId, u16), DISTINCT_INLINE>),
+    Scanned(Box<dyn Iterator<Item = (MoveId, u16)> + 'a>),
+}
+
+impl Iterator for Distinct<'_> {
+    type Item = (MoveId, u16);
+
+    fn next(&mut self) -> Option<(MoveId, u16)> {
+        match self {
+            Self::Gathered(moves) => moves.next(),
+            Self::Scanned(moves) => moves.next(),
+        }
     }
 }
 
@@ -749,9 +775,31 @@ impl Knowledge {
     }
 
     /// The own moves seen as `shown`'s, each once, in the order first seen, their uses summed
-    /// (a disguise's and its holder's).
-    fn distinct(&self, shown: PokemonId) -> impl Iterator<Item = (MoveId, u16)> + '_ {
-        let of = move |known: &KnownMove| known.kind == MoveKind::Own && known.shown_as == shown;
+    /// (a disguise's and its holder's): gathered in one pass over the moves seen — a view reads
+    /// them for every Pokémon at every request (DESIGN.md §48.5 item 16). More than
+    /// `DISTINCT_INLINE` distinct ones (beyond any battle: a Pokémon shows eight at most,
+    /// Sketch's included) are scanned for instead.
+    fn distinct(&self, shown: PokemonId) -> Distinct<'_> {
+        let mut gathered: InlineVec<(MoveId, u16), DISTINCT_INLINE> = InlineVec::new();
+        for known in self.moves.iter().filter(|known| known.is_own_of(shown)) {
+            if let Some((_, uses)) = gathered.iter_mut().find(|(id, _)| *id == known.move_id) {
+                *uses = uses.saturating_add(known.uses);
+            } else if gathered.len() == DISTINCT_INLINE {
+                return Distinct::Scanned(Box::new(self.distinct_scan(shown)));
+            } else {
+                gathered.push((known.move_id, known.uses));
+            }
+        }
+        debug_assert!(
+            gathered.iter().copied().eq(self.distinct_scan(shown)),
+            "the gathered moves of {shown:?} are not the scan's"
+        );
+        Distinct::Gathered(gathered.into_iter())
+    }
+
+    /// `distinct` by a scan of the moves seen for each one.
+    fn distinct_scan(&self, shown: PokemonId) -> impl Iterator<Item = (MoveId, u16)> + '_ {
+        let of = move |known: &KnownMove| known.is_own_of(shown);
         self.moves
             .iter()
             .enumerate()
@@ -777,6 +825,51 @@ impl Knowledge {
             .iter()
             .filter(|known| known.user == pokemon && known.kind == kind && known.move_id == move_id)
             .fold(0u16, |uses, known| uses.saturating_add(known.uses))
+    }
+
+    /// `observed_uses` of each of `slots` (a Pokémon's, four at most), in one pass over the moves
+    /// seen: a view reads them for every Pokémon its observer knows, at every request.
+    pub fn observed_slot_uses(
+        &self,
+        pokemon: PokemonId,
+        slots: &[crate::state::MoveSlotState],
+    ) -> [u16; MAX_MOVES] {
+        let transformed = self.transformed_into(pokemon).is_some();
+        let mut own = [0u16; MAX_MOVES];
+        let mut mimicked: [Option<u16>; MAX_MOVES] = [None; MAX_MOVES];
+        let mut copied = [0u16; MAX_MOVES];
+        for known in self.moves.iter().filter(|known| known.user == pokemon) {
+            for (index, slot) in slots.iter().enumerate() {
+                if slot.move_id != known.move_id {
+                    continue;
+                }
+                match known.kind {
+                    MoveKind::Own => own[index] = own[index].saturating_add(known.uses),
+                    MoveKind::Mimicked => {
+                        mimicked[index] =
+                            Some(mimicked[index].unwrap_or(0).saturating_add(known.uses));
+                    }
+                    MoveKind::Transformed => {
+                        copied[index] = copied[index].saturating_add(known.uses);
+                    }
+                }
+            }
+        }
+        let mut uses = [0u16; MAX_MOVES];
+        for (index, slot) in slots.iter().enumerate() {
+            uses[index] = if transformed {
+                copied[index]
+            } else {
+                mimicked[index].unwrap_or(own[index])
+            };
+            debug_assert_eq!(
+                uses[index],
+                self.observed_uses(pokemon, slot.move_id),
+                "the uses of {pokemon:?}'s {:?}",
+                slot.move_id
+            );
+        }
+        uses
     }
 
     /// The uses everyone saw `pokemon` make of `move_id`, one of the moves it has now: its own,
