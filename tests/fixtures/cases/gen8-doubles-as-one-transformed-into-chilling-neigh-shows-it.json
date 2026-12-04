@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "id": "gen8-doubles-as-one-transformed-into-chilling-neigh-shows-it",
+  "notes": [
+    "An As One Pokémon that transformed into a Chilling Neigh one shows Chilling Neigh: the view checker read the client's ability as As One's part announcement (Nightly 20261205-065610, gen8-doubles-s2516-007)",
+    "promoted from m8-gen8-doubles-s2516-007-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "doubles",
+    "format": "gen8doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Cubone",
+        "species": "Cubone",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Snap Trap"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Glalie",
+        "species": "Glalie",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Transform"
+        ],
+        "ability": "Chilling Neigh",
+        "gender": "F"
+      },
+      {
+        "label": "Rotom",
+        "species": "Rotom",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Wrap"
+        ],
+        "ability": "Run Away"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Turtonator",
+        "species": "Turtonator",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Transform"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Anorith",
+        "species": "Anorith",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Transform"
+        ],
+        "ability": "As One (Spectrier)",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      43874,
+      27734,
+      498,
+      58962
+    ]
+  },
+  "script": [
+    {
+      "p1": "switch Rotom, move Transform 1",
+      "p2": "move Transform 1, move Transform 2"
+    }
+  ]
+}

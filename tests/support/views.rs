@@ -839,8 +839,11 @@ fn client_ability(seen: &Value) -> String {
     if ability.is_empty() && !seen["transformed"].as_bool().unwrap_or(false) {
         return base;
     }
-    // As One, by its line's name or an open team sheet's (`As One (Spectrier)`).
+    // As One, by its line's name or an open team sheet's (`As One (Spectrier)`) — not once it
+    // transformed: then a Chilling Neigh is the one it took (an As One Anorith transformed into a
+    // Chilling Neigh Glalie, Nightly 20261205-065610).
     if as_one(&base) == "asone"
+        && !seen["transformed"].as_bool().unwrap_or(false)
         && ["unnerve", "chillingneigh", "grimneigh"].contains(&ability.as_str())
     {
         return base;
