@@ -129,7 +129,7 @@ impl<'a> BattleContext<'a> {
         let Some(spec) = self.rules.topology.spec(position) else {
             return Err(ConditionApplyError::InvalidTarget);
         };
-        if self.state.healthy_bench(spec.side).is_empty() {
+        if !self.state.has_healthy_bench(spec.side) {
             return Err(ConditionApplyError::NothingToDo);
         }
         let rule = self.rules.conditions.self_faint.slot_heal;

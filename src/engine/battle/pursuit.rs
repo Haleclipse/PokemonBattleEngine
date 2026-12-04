@@ -126,7 +126,7 @@ impl BattleEngine {
                 let outgoing = state.switch_out?;
                 (state.passing.is_none()
                     && !self.state.skip_before_switch_out.contains(&outgoing)
-                    && !self.state.healthy_bench(side).is_empty()
+                    && self.state.has_healthy_bench(side)
                     && self.state.pokemon(outgoing).is_some_and(|p| {
                         !p.is_fainted()
                             && (p.volatiles.contains(VolatileConditionKind::Pursuit)

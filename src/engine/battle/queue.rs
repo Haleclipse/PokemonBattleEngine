@@ -213,18 +213,6 @@ impl BattleEngine {
     }
 
     pub(super) fn take_next_pending_action(&mut self) -> Option<QueuedAction> {
-        // Gen 8+: every pending action's order as the re-sort will see it.
-        let refreshed: Vec<ActionOrder> = match &self.pending {
-            PendingExecution::Turn {
-                actions,
-                strategy: crate::rules::ActionOrderStrategy::RecalculateAfterAction,
-                ..
-            } => actions
-                .iter()
-                .map(|action| self.refreshed_order(action))
-                .collect(),
-            _ => Vec::new(),
-        };
         let PendingExecution::Turn {
             actions,
             strategy,
@@ -237,50 +225,74 @@ impl BattleEngine {
         if actions.is_empty() {
             return None;
         }
-
         if *strategy == crate::rules::ActionOrderStrategy::RecalculateAfterAction {
-            // Gen 8+ `updateSpeed` after an action followed by a move.
-            if *resort_ties && next_is_move(actions) {
-                crate::engine::stats::update_handler_speeds(&mut self.state, &self.rules);
+            // `refreshed_order` reads the battle, not the queue: the actions are set aside while
+            // the re-sort runs.
+            let resort_ties = *resort_ties;
+            let mut queued = std::mem::take(actions);
+            self.resort_pending(&mut queued, resort_ties);
+            if let PendingExecution::Turn { actions, .. } = &mut self.pending {
+                *actions = queued;
             }
-            let trick_room = self.state.field.contains(FieldConditionKind::TrickRoom);
-            for (action, order) in actions.iter_mut().zip(refreshed) {
-                action.order = order;
-            }
-            // Showdown re-sorts the queue after every action followed by a move, and its
-            // `speedSort` shuffles each group of tied actions anew: one SpeedTie decision per
-            // tied action, in queue order (as at the start of the turn).
-            if *resort_ties && next_is_move(actions) {
-                let keys: Vec<_> = actions.iter().map(|action| action.order.key()).collect();
-                for (index, action) in actions.iter_mut().enumerate() {
-                    if tied_at(&keys, index) {
-                        action.order.tie_break =
-                            self.state.rng.next_u64_for(RandomRequestKind::SpeedTie);
-                    }
-                }
-            }
-            for action in actions.iter() {
-                self.trace.push(TraceEvent::ActionOrderResolved {
-                    actor: action.actor,
-                    action_priority: action.order.action_priority,
-                    move_priority: action.order.move_priority,
-                    fractional_priority: action.order.fractional_priority,
-                    effective_speed: action.order.speed,
-                    trick_room,
-                    tie_break: action.order.tie_break,
-                });
-            }
-            ActionQueue::sort_actions(
-                actions,
-                crate::engine::action::SpeedOrder::of(trick_room, &self.rules.action_order),
-            );
-            self.trace.push(TraceEvent::ActionQueueReordered {
-                reason: crate::engine::QueueReorderReason::DynamicSpeed,
-            });
         }
-
+        let PendingExecution::Turn {
+            actions,
+            resort_ties,
+            ..
+        } = &mut self.pending
+        else {
+            return None;
+        };
         *resort_ties = true;
         Some(actions.remove(0))
+    }
+
+    /// The Gen 8+ queue before its next action: every pending action's order as the re-sort sees
+    /// it, the ties drawn again where a move comes next, sorted.
+    fn resort_pending(&mut self, actions: &mut [QueuedAction], resort_ties: bool) {
+        for action in actions.iter_mut() {
+            action.order = self.refreshed_order(action);
+        }
+        // Gen 8+ `updateSpeed` after an action followed by a move.
+        if resort_ties && next_is_move(actions) {
+            crate::engine::stats::update_handler_speeds(&mut self.state, &self.rules);
+        }
+        let trick_room = self.state.field.contains(FieldConditionKind::TrickRoom);
+        // Showdown re-sorts the queue after every action followed by a move, and its
+        // `speedSort` shuffles each group of tied actions anew: one SpeedTie decision per
+        // tied action, in queue order (as at the start of the turn). The tie break is no part
+        // of the key.
+        if resort_ties && next_is_move(actions) {
+            for index in 0..actions.len() {
+                let key = actions[index].order.key();
+                if actions
+                    .iter()
+                    .enumerate()
+                    .any(|(other, action)| other != index && action.order.key() == key)
+                {
+                    actions[index].order.tie_break =
+                        self.state.rng.next_u64_for(RandomRequestKind::SpeedTie);
+                }
+            }
+        }
+        for action in actions.iter() {
+            self.trace.push(TraceEvent::ActionOrderResolved {
+                actor: action.actor,
+                action_priority: action.order.action_priority,
+                move_priority: action.order.move_priority,
+                fractional_priority: action.order.fractional_priority,
+                effective_speed: action.order.speed,
+                trick_room,
+                tie_break: action.order.tie_break,
+            });
+        }
+        ActionQueue::sort_actions(
+            actions,
+            crate::engine::action::SpeedOrder::of(trick_room, &self.rules.action_order),
+        );
+        self.trace.push(TraceEvent::ActionQueueReordered {
+            reason: crate::engine::QueueReorderReason::DynamicSpeed,
+        });
     }
 
     internal!(

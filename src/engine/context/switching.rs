@@ -10,7 +10,7 @@ use super::*;
 impl<'a> BattleContext<'a> {
     /// Whether `side` has a healthy Pokémon on the bench (Showdown `canSwitch`).
     pub fn can_switch(&self, side: SideId) -> bool {
-        !self.state.healthy_bench(side).is_empty()
+        self.state.has_healthy_bench(side)
     }
 
     pub fn is_drag_pending(&self, pokemon: PokemonId) -> bool {

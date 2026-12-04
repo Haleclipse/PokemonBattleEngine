@@ -605,4 +605,21 @@ impl BattleState {
             .filter(|pokemon| !active.contains(&Some(*pokemon)))
             .collect()
     }
+
+    /// Whether `living_team_members` lists anyone, without the list.
+    pub(crate) fn has_living_team_member(&self, side: SideId) -> bool {
+        self.side(side)
+            .team
+            .iter()
+            .any(|pokemon| self.pokemon(*pokemon).is_some_and(|p| !p.is_fainted()))
+    }
+
+    /// Whether `healthy_bench` lists anyone, without the list.
+    pub(crate) fn has_healthy_bench(&self, side: SideId) -> bool {
+        let active = &self.side(side).active;
+        self.side(side).team.iter().any(|pokemon| {
+            !active.contains(&Some(*pokemon))
+                && self.pokemon(*pokemon).is_some_and(|p| !p.is_fainted())
+        })
+    }
 }

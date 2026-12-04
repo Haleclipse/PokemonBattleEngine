@@ -4,7 +4,9 @@
 use crate::dex::ResolvedMove;
 use crate::engine::{BattleTrace, ConditionApplyError, EffectSource, TraceEvent};
 use crate::ids::{MoveId, PokemonId, SideId};
-use crate::rules::{PressureReach, ResolvedRules, ResolvedTargets, SpiteAmount, TargetPattern};
+use crate::rules::{
+    OnField, PressureReach, ResolvedRules, ResolvedTargets, SpiteAmount, TargetPattern,
+};
 use crate::state::{BattleState, RandomRequestKind, VolatileConditionKind};
 
 use super::BattleContext;
@@ -186,11 +188,11 @@ pub(crate) fn pressure_holders(
     user: PokemonId,
     move_def: &ResolvedMove,
     targets: &ResolvedTargets,
-) -> Vec<PokemonId> {
+) -> OnField {
     let Some(side) = state.pokemon(user).map(|p| p.side) else {
-        return Vec::new();
+        return OnField::new();
     };
-    let standing = |side: SideId| -> Vec<PokemonId> {
+    let standing = |side: SideId| -> OnField {
         state
             .side(side)
             .active
@@ -201,20 +203,20 @@ pub(crate) fn pressure_holders(
             .collect()
     };
     let foes = standing(side.other());
-    let others: Vec<PokemonId> = standing(side)
+    let others: OnField = standing(side)
         .into_iter()
         .filter(|id| *id != user)
         .chain(foes.iter().copied())
         .collect();
-    let aimed: Vec<PokemonId> = targets.pokemon_ids().collect();
-    let reach: Vec<PokemonId> = match rules.conditions.pp.pressure {
+    let aimed: OnField = targets.pokemon_ids().collect();
+    let reach: OnField = match rules.conditions.pp.pressure {
         PressureReach::Targets => {
             if move_def.flags.must_pressure {
                 foes
             } else {
                 match move_def.target {
                     TargetPattern::Field => foes,
-                    TargetPattern::OpponentSide => Vec::new(),
+                    TargetPattern::OpponentSide => OnField::new(),
                     _ => aimed,
                 }
             }
@@ -226,7 +228,7 @@ pub(crate) fn pressure_holders(
                 move_def.behavior.damage_override,
                 Some(crate::dex::FixedDamage::Retaliation(_))
             ) {
-                Vec::new()
+                OnField::new()
             } else {
                 match move_def.target {
                     TargetPattern::Field | TargetPattern::AllAdjacent => others,
@@ -238,7 +240,7 @@ pub(crate) fn pressure_holders(
                     | TargetPattern::AllyOrSelf
                     | TargetPattern::UserSide
                     | TargetPattern::UserTeam
-                    | TargetPattern::UserAndAllies => Vec::new(),
+                    | TargetPattern::UserAndAllies => OnField::new(),
                     _ => aimed,
                 }
             }
@@ -260,7 +262,7 @@ pub(crate) fn pressure_holders(
                     | TargetPattern::AllyOrSelf
                     | TargetPattern::UserSide
                     | TargetPattern::UserTeam
-                    | TargetPattern::UserAndAllies => Vec::new(),
+                    | TargetPattern::UserAndAllies => OnField::new(),
                     _ => aimed,
                 }
             }

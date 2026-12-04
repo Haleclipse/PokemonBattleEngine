@@ -187,21 +187,23 @@ impl ResolvedDex {
 
     /// Name lookup through Showdown's `toID` normalisation ("Power-Up Punch" == "powerUpPunch").
     pub fn move_by_name(&self, name: &str) -> Option<&ResolvedMove> {
-        self.move_names
-            .get(&data::to_id(name))
-            .map(|index| &self.moves[*index])
+        data::with_id(name, |id| {
+            self.move_names.get(id).map(|index| &self.moves[*index])
+        })
     }
 
     pub fn ability_by_name(&self, name: &str) -> Option<&ResolvedAbility> {
-        self.ability_names
-            .get(&data::to_id(name))
-            .map(|index| &self.abilities[*index])
+        data::with_id(name, |id| {
+            self.ability_names
+                .get(id)
+                .map(|index| &self.abilities[*index])
+        })
     }
 
     pub fn item_by_name(&self, name: &str) -> Option<&ResolvedItem> {
-        self.item_names
-            .get(&data::to_id(name))
-            .map(|index| &self.items[*index])
+        data::with_id(name, |id| {
+            self.item_names.get(id).map(|index| &self.items[*index])
+        })
     }
 
     pub fn species_by_id(&self, id: SpeciesId) -> Option<&ResolvedSpecies> {
@@ -209,9 +211,11 @@ impl ResolvedDex {
     }
 
     pub fn species_by_name(&self, name: &str) -> Option<&ResolvedSpecies> {
-        self.species_names
-            .get(&data::to_id(name))
-            .map(|index| &self.species[*index])
+        data::with_id(name, |id| {
+            self.species_names
+                .get(id)
+                .map(|index| &self.species[*index])
+        })
     }
 
     /// The species `species` shows everyone (Showdown `getUpdatedDetails`): its own, but for the

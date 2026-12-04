@@ -184,8 +184,8 @@ impl BattleEngine {
             self.apply_singles_faint_effect();
         }
 
-        let p1_alive = !self.state.living_team_members(SideId::P1).is_empty();
-        let p2_alive = !self.state.living_team_members(SideId::P2).is_empty();
+        let p1_alive = self.state.has_living_team_member(SideId::P1);
+        let p2_alive = self.state.has_living_team_member(SideId::P2);
         let outcome = match (p1_alive, p2_alive) {
             (false, false) => Some(match last_fainted {
                 Some(side) if self.rules.faint.last_to_faint_wins_double_ko => {

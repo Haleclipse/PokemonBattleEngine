@@ -252,8 +252,7 @@ impl BattleEngine {
     pub(super) fn fainted_slot_to_fill(&self) -> bool {
         [SideId::P1, SideId::P2].into_iter().any(|side| {
             let side_state = self.state.side(side);
-            side_state.active.iter().any(Option::is_none)
-                && !self.state.healthy_bench(side).is_empty()
+            side_state.active.iter().any(Option::is_none) && self.state.has_healthy_bench(side)
         })
     }
 
@@ -269,7 +268,7 @@ impl BattleEngine {
                     .active
                     .get(slot)
                     .is_some_and(Option::is_none)
-                    && !self.state.healthy_bench(side).is_empty()
+                    && self.state.has_healthy_bench(side)
                 {
                     needed = true;
                 } else {
@@ -279,7 +278,7 @@ impl BattleEngine {
             if self.state.side(side).switch_out.is_none() {
                 continue;
             }
-            if self.state.healthy_bench(side).is_empty() {
+            if !self.state.has_healthy_bench(side) {
                 self.state.side_mut(side).switch_out = None;
             } else {
                 needed = true;
