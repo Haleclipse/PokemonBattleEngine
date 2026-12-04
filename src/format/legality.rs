@@ -536,7 +536,7 @@ const ALL_TAGS: [&str; 5] = [
 
 /// Showdown `getAlias`'s table: alias id → target id, the same for every mod.
 #[derive(Debug, Default)]
-pub struct Aliases(BTreeMap<String, String>);
+pub struct Aliases(HashMap<String, String>);
 
 impl Aliases {
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -552,7 +552,7 @@ impl Aliases {
                 raw.schema
             ));
         }
-        Ok(Self(raw.aliases))
+        Ok(Self(raw.aliases.into_iter().collect()))
     }
 
     pub fn get(&self, id: &str) -> Option<&str> {

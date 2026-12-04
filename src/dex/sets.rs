@@ -416,9 +416,7 @@ fn formes(
     species: &crate::dex::ResolvedSpecies,
     set: &PokemonSet,
 ) -> std::sync::Arc<[crate::state::Forme]> {
-    dex.species()
-        .iter()
-        .filter(|forme| forme.id.same_species(species.id))
+    dex.formes_of(species.id)
         .map(|forme| {
             let (max_hp, stats) = calculate_stats(
                 dex.generation,

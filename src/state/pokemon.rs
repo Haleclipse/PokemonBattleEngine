@@ -1037,6 +1037,12 @@ impl PokemonState {
         self.id
     }
 
+    /// A built Pokémon numbered for its battle: one build of a registered set serves the team
+    /// preview and the battle (`BattleSession::start`).
+    pub(crate) fn renumber(&mut self, id: PokemonId) {
+        self.id = id;
+    }
+
     pub fn is_fainted(&self) -> bool {
         self.hp == 0
     }

@@ -369,24 +369,51 @@ impl<'d> BattleSession<'d> {
                     .as_slice()
             })
             .collect();
-        let chosen: Vec<Vec<TeamSet>> = (0..2)
-            .map(|i| {
-                picked[i]
-                    .iter()
-                    .map(|&j| registered[i][j].clone())
-                    .collect()
-            })
-            .collect();
-        let mut engine = self
-            .format
-            .start([&chosen[0], &chosen[1]], self.rng.clone())?;
+        // Each registered set built once, for the preview and the battle (DESIGN.md §48.5 item
+        // 17). A set that does not build fails the start as it did set by set: the chosen ones
+        // first, in their order.
+        let Ok(built) = self.format.built_teams([registered[0], registered[1]]) else {
+            let chosen: Vec<Vec<TeamSet>> = (0..2)
+                .map(|i| {
+                    picked[i]
+                        .iter()
+                        .map(|&j| registered[i][j].clone())
+                        .collect()
+                })
+                .collect();
+            self.format
+                .state([&chosen[0], &chosen[1]], self.rng.clone())?;
+            return self
+                .format
+                .built_teams([registered[0], registered[1]])
+                .map(|_| ());
+        };
         // What the preview showed, the open team sheets with it once shown (DESIGN.md §47.0
         // item 14).
-        if let Some(preview) = self.format.team_preview(
-            [registered[0], registered[1]],
-            [&picked[0], &picked[1]],
-            self.sheets_shown(),
-        )? {
+        let preview = self
+            .format
+            .policy
+            .preview
+            .then(|| {
+                self.format.preview_of(
+                    [registered[0], registered[1]],
+                    [&built[0], &built[1]],
+                    [&picked[0], &picked[1]],
+                    self.sheets_shown(),
+                )
+            })
+            .transpose()?;
+        let chosen = [0, 1].map(|i| {
+            picked[i]
+                .iter()
+                .map(|&j| built[i][j].clone())
+                .collect::<Vec<_>>()
+        });
+        let state = self.format.state_of(chosen, self.rng.clone());
+        let rules = self.format.battle_rules()?;
+        let mut engine = BattleEngine::create_new(rules, self.format.dex.clone(), state)
+            .map_err(SessionError::Init)?;
+        if let Some(preview) = preview {
             engine.show_team_preview(preview);
         }
         engine.run_lead_switch_ins();

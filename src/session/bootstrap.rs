@@ -2,11 +2,11 @@
 //! way Showdown's `Side` builds them, and the engine created from it.
 
 use crate::BattleEngine;
-use crate::dex::{Nature, PokemonSet, PokemonType, SetError, StatSpread, build_pokemon};
+use crate::dex::{Nature, PokemonSet, PokemonType, SetError, StatSpread};
 use crate::format::{Named, Stats, TeamSet};
 use crate::ids::{PokemonId, SideId};
 use crate::spec::BattleMode;
-use crate::state::{BattleRng, BattleState, Gender, SideState};
+use crate::state::{BattleRng, BattleState, Gender, PokemonState, SideState};
 
 use super::format::{SessionError, SessionFormat};
 
@@ -46,41 +46,48 @@ impl SessionFormat<'_> {
             chosen: [&[TeamSet]; 2],
             rng: BattleRng,
         ) -> Result<BattleState, SessionError> {
-            let slots = match self.spec.mode {
-                BattleMode::Singles => 1,
-                BattleMode::Doubles => 2,
-            };
-            let mut pokemon = Vec::new();
-            let mut ids: [Vec<PokemonId>; 2] = [Vec::new(), Vec::new()];
-            let mut next = 1u8;
+            let mut built: [Vec<PokemonState>; 2] = [Vec::new(), Vec::new()];
             for (side_index, (side, sets)) in
                 [SideId::P1, SideId::P2].into_iter().zip(chosen).enumerate()
             {
                 for (index, set) in sets.iter().enumerate() {
-                    let fail = |error| SessionError::Set { side, index, error };
-                    let engine_set = self.engine_set(set).map_err(fail)?;
-                    let id = PokemonId(next);
-                    next += 1;
-                    pokemon.push(
-                        build_pokemon(&self.dex, id, side, &engine_set)
-                            .map_err(|error| fail(SetBuildError::Dex(error)))?,
-                    );
-                    ids[side_index].push(id);
+                    built[side_index].push(self.built(side, index, set)?);
                 }
             }
-            let side_state = |team: &Vec<PokemonId>| {
-                let mut side = SideState::new(team.clone(), slots);
-                for (slot, id) in team.iter().take(slots).enumerate() {
-                    side.active[slot] = Some(*id);
-                }
-                side
-            };
-            let mut state =
-                BattleState::new(pokemon, [side_state(&ids[0]), side_state(&ids[1])], 0);
-            state.rng = rng;
-            Ok(state)
+            Ok(self.state_of(built, rng))
         }
     );
+
+    /// The battle's state from each side's chosen Pokémon, built (`built`), in their order: numbered
+    /// from 1, P1's first, the first of each side in its active slots.
+    pub(super) fn state_of(&self, built: [Vec<PokemonState>; 2], rng: BattleRng) -> BattleState {
+        let slots = match self.spec.mode {
+            BattleMode::Singles => 1,
+            BattleMode::Doubles => 2,
+        };
+        let mut pokemon = Vec::new();
+        let mut ids: [Vec<PokemonId>; 2] = [Vec::new(), Vec::new()];
+        let mut next = 1u8;
+        for (side_index, side) in built.into_iter().enumerate() {
+            for mut member in side {
+                let id = PokemonId(next);
+                next += 1;
+                member.renumber(id);
+                pokemon.push(member);
+                ids[side_index].push(id);
+            }
+        }
+        let side_state = |team: &Vec<PokemonId>| {
+            let mut side = SideState::new(team.clone(), slots);
+            for (slot, id) in team.iter().take(slots).enumerate() {
+                side.active[slot] = Some(*id);
+            }
+            side
+        };
+        let mut state = BattleState::new(pokemon, [side_state(&ids[0]), side_state(&ids[1])], 0);
+        state.rng = rng;
+        state
+    }
 
     internal!(
         /// A normalised set as the engine's dex builds it, read the way Showdown's `Pokemon`

@@ -25,7 +25,7 @@ pub use sets::{
 };
 pub use types::PokemonType;
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use crate::data;
 use crate::ids::{AbilityId, DenseRows, ItemId, MoveId, SpeciesId};
@@ -39,11 +39,15 @@ pub struct ResolvedDex {
     abilities: Vec<ResolvedAbility>,
     items: Vec<ResolvedItem>,
     species: Vec<ResolvedSpecies>,
-    move_names: BTreeMap<String, usize>,
-    ability_names: BTreeMap<String, usize>,
-    item_names: BTreeMap<String, usize>,
-    species_names: BTreeMap<String, usize>,
-    species_ids: BTreeMap<SpeciesId, usize>,
+    /// By id (`data::to_id`): a battle's build looks every set's names up (DESIGN.md §48.5
+    /// item 17).
+    move_names: HashMap<String, usize>,
+    ability_names: HashMap<String, usize>,
+    item_names: HashMap<String, usize>,
+    species_names: HashMap<String, usize>,
+    /// The rows of each dex number's formes, in table order: a built Pokémon's formes and a
+    /// species by id without a search of the whole table.
+    species_rows: Vec<Vec<usize>>,
     /// Dense tables (DESIGN.md §47, R-M10-12): a move's, ability's or item's id → its row. The
     /// engine looks moves up by id at every turn of every battle; a search over the whole
     /// table was a fifth of a battle's time.
@@ -80,7 +84,7 @@ impl ResolvedDex {
         items: Vec<ResolvedItem>,
         species: Vec<ResolvedSpecies>,
     ) -> Self {
-        let index = |names: Vec<String>| -> BTreeMap<String, usize> {
+        let index = |names: Vec<String>| -> HashMap<String, usize> {
             names
                 .into_iter()
                 .enumerate()
@@ -91,11 +95,14 @@ impl ResolvedDex {
         let ability_names = index(abilities.iter().map(|a| a.name.clone()).collect());
         let item_names = index(items.iter().map(|i| i.name.clone()).collect());
         let species_names = index(species.iter().map(|s| s.name.clone()).collect());
-        let species_ids = species
-            .iter()
-            .enumerate()
-            .map(|(index, s)| (s.id, index))
-            .collect();
+        let mut species_rows: Vec<Vec<usize>> = Vec::new();
+        for (index, s) in species.iter().enumerate() {
+            let dex = usize::from(s.id.dex);
+            if species_rows.len() <= dex {
+                species_rows.resize_with(dex + 1, Vec::new);
+            }
+            species_rows[dex].push(index);
+        }
         let move_rows = DenseRows::new(moves.iter().map(|m| m.id.0));
         let ability_rows = DenseRows::new(abilities.iter().map(|a| a.id.0));
         let item_rows = DenseRows::new(items.iter().map(|i| i.id.0));
@@ -110,7 +117,7 @@ impl ResolvedDex {
             ability_names,
             item_names,
             species_names,
-            species_ids,
+            species_rows,
             move_rows,
             ability_rows,
             item_rows,
@@ -207,7 +214,17 @@ impl ResolvedDex {
     }
 
     pub fn species_by_id(&self, id: SpeciesId) -> Option<&ResolvedSpecies> {
-        self.species_ids.get(&id).map(|index| &self.species[*index])
+        // The last row of the id, as a map from the ids would keep.
+        self.formes_of(id).filter(|species| species.id == id).last()
+    }
+
+    /// The formes of `species`'s dex number (itself included), in table order.
+    pub fn formes_of(&self, species: SpeciesId) -> impl Iterator<Item = &ResolvedSpecies> + '_ {
+        self.species_rows
+            .get(usize::from(species.dex))
+            .into_iter()
+            .flatten()
+            .map(|row| &self.species[*row])
     }
 
     pub fn species_by_name(&self, name: &str) -> Option<&ResolvedSpecies> {

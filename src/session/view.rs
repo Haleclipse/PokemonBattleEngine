@@ -255,75 +255,101 @@ impl SessionFormat<'_> {
             if !self.policy.preview {
                 return Ok(None);
             }
-            let generation = self.validator.generation;
-            let mut sides: [Vec<PreviewedMember>; 2] = [Vec::new(), Vec::new()];
-            let mut first = 1usize;
-            for (side_index, side) in [SideId::P1, SideId::P2].into_iter().enumerate() {
-                for (index, set) in registered[side_index].iter().enumerate() {
-                    let built = self.built(side, index, set)?;
-                    let known = self.known_sheet(&built);
-                    let entry = self.preview_entry(set);
-                    let name = entry.details.split(',').next().unwrap_or_default();
-                    // `Urshifu-*`: the base species, its forme hidden.
-                    let (named, forme_hidden) = match name.strip_suffix("-*") {
-                        Some(base) => (base, true),
-                        None => (name, false),
-                    };
-                    let mut shown = MemberSheet {
-                        species: self
-                            .dex
-                            .species_by_name(named)
-                            .map_or(known.species, |species| species.id),
-                        forme_hidden,
-                        level: known.level,
-                        gender: known.gender,
-                        // Gen 4-7 mark the members that hold one (`item`, Gen 5's Mail `mail`).
-                        item: (matches!(generation, 4..=7) && entry.item.is_empty())
-                            .then_some(None),
-                        ability: None,
-                        moves: None,
-                        tera_type: if generation < 9 {
-                            Some(None)
-                        } else {
-                            entry
-                                .tera_type
-                                .as_deref()
-                                .and_then(PokemonType::from_name)
-                                .map(Some)
-                        },
-                    };
-                    if sheets_shown {
-                        let sheet = self.open_sheet(set);
-                        let shown_set = self.known_sheet(&self.built(side, index, &sheet)?);
-                        shown = MemberSheet {
-                            forme_hidden: false,
-                            // The sheet names a Tera type in Gen 9 short of Terastal Clause.
-                            tera_type: if sheet.tera_type.is_empty() {
-                                shown.tera_type
-                            } else {
-                                shown_set.tera_type
-                            },
-                            ..shown_set
-                        };
-                    }
-                    let pokemon = picked[side_index]
-                        .iter()
-                        .position(|picked| *picked == index)
-                        .map(|at| PokemonId((first + at) as u8));
-                    sides[side_index].push(PreviewedMember {
-                        shown,
-                        known,
-                        pokemon,
-                    });
-                }
-                first += picked[side_index].len();
-            }
-            Ok(Some(TeamPreview { sides }))
+            let built = self.built_teams(registered)?;
+            self.preview_of(registered, [&built[0], &built[1]], picked, sheets_shown)
+                .map(Some)
         }
     );
 
-    /// A registered set built as the battle builds it (`state`).
-    fn built(
+    /// Each side's registered sets built (`built`), in order.
+    pub(super) fn built_teams(
+        &self,
+        registered: [&[TeamSet]; 2],
+    ) -> Result<[Vec<PokemonState>; 2], SessionError> {
+        let mut built: [Vec<PokemonState>; 2] = [Vec::new(), Vec::new()];
+        for (side_index, side) in [SideId::P1, SideId::P2].into_iter().enumerate() {
+            for (index, set) in registered[side_index].iter().enumerate() {
+                built[side_index].push(self.built(side, index, set)?);
+            }
+        }
+        Ok(built)
+    }
+
+    /// `team_preview` of the registered sets already built (`built_teams`).
+    pub(super) fn preview_of(
+        &self,
+        registered: [&[TeamSet]; 2],
+        built: [&[PokemonState]; 2],
+        picked: [&[usize]; 2],
+        sheets_shown: bool,
+    ) -> Result<TeamPreview, SessionError> {
+        let generation = self.validator.generation;
+        let mut sides: [Vec<PreviewedMember>; 2] = [Vec::new(), Vec::new()];
+        let mut first = 1usize;
+        for (side_index, side) in [SideId::P1, SideId::P2].into_iter().enumerate() {
+            for (index, set) in registered[side_index].iter().enumerate() {
+                let known = self.known_sheet(&built[side_index][index]);
+                let entry = self.preview_entry(set);
+                let name = entry.details.split(',').next().unwrap_or_default();
+                // `Urshifu-*`: the base species, its forme hidden.
+                let (named, forme_hidden) = match name.strip_suffix("-*") {
+                    Some(base) => (base, true),
+                    None => (name, false),
+                };
+                let mut shown = MemberSheet {
+                    species: self
+                        .dex
+                        .species_by_name(named)
+                        .map_or(known.species, |species| species.id),
+                    forme_hidden,
+                    level: known.level,
+                    gender: known.gender,
+                    // Gen 4-7 mark the members that hold one (`item`, Gen 5's Mail `mail`).
+                    item: (matches!(generation, 4..=7) && entry.item.is_empty()).then_some(None),
+                    ability: None,
+                    moves: None,
+                    tera_type: if generation < 9 {
+                        Some(None)
+                    } else {
+                        entry
+                            .tera_type
+                            .as_deref()
+                            .and_then(PokemonType::from_name)
+                            .map(Some)
+                    },
+                };
+                if sheets_shown {
+                    let sheet = self.open_sheet(set);
+                    let shown_set = self.known_sheet(&self.built(side, index, &sheet)?);
+                    shown = MemberSheet {
+                        forme_hidden: false,
+                        // The sheet names a Tera type in Gen 9 short of Terastal Clause.
+                        tera_type: if sheet.tera_type.is_empty() {
+                            shown.tera_type
+                        } else {
+                            shown_set.tera_type
+                        },
+                        ..shown_set
+                    };
+                }
+                let pokemon = picked[side_index]
+                    .iter()
+                    .position(|picked| *picked == index)
+                    .map(|at| PokemonId((first + at) as u8));
+                sides[side_index].push(PreviewedMember {
+                    shown,
+                    known,
+                    pokemon,
+                });
+            }
+            first += picked[side_index].len();
+        }
+        Ok(TeamPreview { sides })
+    }
+
+    /// A registered set built as the battle builds it (`state`), numbered 1 until the battle
+    /// numbers it.
+    pub(super) fn built(
         &self,
         side: SideId,
         index: usize,
