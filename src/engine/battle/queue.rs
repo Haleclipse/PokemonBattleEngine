@@ -716,11 +716,25 @@ impl BattleEngine {
                     .unwrap_or(usize::MAX)
             });
             for slot_choice in canonical_actions {
-                let struggles = crate::engine::choice::must_struggle(
-                    &self.state,
-                    &self.rules,
-                    &self.dex,
-                    slot_choice.actor,
+                // As the request found it: nothing an earlier action's preparation does (its
+                // Custap Berry, its Quick Claw) touches another's moves.
+                let struggles = self.known_struggling(slot_choice.actor).unwrap_or_else(|| {
+                    crate::engine::choice::must_struggle(
+                        &self.state,
+                        &self.rules,
+                        &self.dex,
+                        slot_choice.actor,
+                    )
+                });
+                debug_assert_eq!(
+                    struggles,
+                    crate::engine::choice::must_struggle(
+                        &self.state,
+                        &self.rules,
+                        &self.dex,
+                        slot_choice.actor
+                    ),
+                    "the request's Struggle kept past a change"
                 );
                 prepared.push(self.prepare_action(slot_choice, quick_claw, struggles)?);
             }

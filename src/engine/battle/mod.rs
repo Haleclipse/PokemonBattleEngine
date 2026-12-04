@@ -131,7 +131,7 @@ pub struct BattleEngine {
     /// Showdown's `endTurn` fixes a request's disabled moves and traps once. Not the state's: no
     /// snapshot holds it, and every call that can change the battle forgets it
     /// (`forget_request`).
-    legal: std::sync::OnceLock<[super::LegalActions; 2]>,
+    legal: std::sync::OnceLock<[(super::LegalActions, super::choice::Struggling); 2]>,
 }
 
 impl BattleEngine {
@@ -433,9 +433,16 @@ impl BattleEngine {
     pub fn legal_actions(&self, side: SideId) -> Option<super::LegalActions> {
         (self.state.phase == BattlePhase::TurnChoice).then(|| {
             let legal = self.legal.get_or_init(|| {
-                [SideId::P1, SideId::P2]
-                    .map(|side| super::legal_actions(&self.state, &self.rules, &self.dex, side))
+                [SideId::P1, SideId::P2].map(|side| {
+                    super::choice::legal_actions_struggling(
+                        &self.state,
+                        &self.rules,
+                        &self.dex,
+                        side,
+                    )
+                })
             })[side.index()]
+            .0
             .clone();
             debug_assert_eq!(
                 legal,
@@ -449,8 +456,21 @@ impl BattleEngine {
     /// The legal actions of the request the battle waits at, if a query has worked them out.
     fn known_legal_actions(&self, side: SideId) -> Option<&super::LegalActions> {
         (self.state.phase == BattlePhase::TurnChoice)
-            .then(|| self.legal.get().map(|legal| &legal[side.index()]))
+            .then(|| self.legal.get().map(|legal| &legal[side.index()].0))
             .flatten()
+    }
+
+    /// Whether `actor` must Struggle, as the turn's request found it — if a query worked the
+    /// request out and `actor` is one of its actors. The choices' submission reads it while the
+    /// turn starts (its phase already the resolution's): the request holds until
+    /// `forget_request`.
+    pub(super) fn known_struggling(&self, actor: PokemonId) -> Option<bool> {
+        let side = self.state.pokemon(actor)?.side;
+        let (actions, struggling) = &self.legal.get()?[side.index()];
+        actions
+            .actors()
+            .any(|known| known.actor == actor)
+            .then(|| struggling.contains(&actor))
     }
 
     /// The battle is about to move on: the request's legal actions no longer hold.

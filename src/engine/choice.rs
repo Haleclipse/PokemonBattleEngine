@@ -660,6 +660,23 @@ pub fn legal_actions(
     dex: &ResolvedDex,
     side: SideId,
 ) -> LegalActions {
+    legal_actions_struggling(state, rules, dex, side).0
+}
+
+/// The actors a request found must Struggle (`must_struggle`).
+pub(crate) type Struggling =
+    crate::inline_vec::InlineVec<PokemonId, { crate::rules::MAX_POSITIONS }>;
+
+/// `legal_actions`, with the actors it found must Struggle: the engine keeps them with the
+/// request, for the turn the choices start (`BattleEngine::known_struggling`, DESIGN.md §48.5
+/// item 18).
+pub(crate) fn legal_actions_struggling(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
+    side: SideId,
+) -> (LegalActions, Struggling) {
+    let mut found = Struggling::new();
     let positions = rules.topology.positions();
     let target_bit = |target: Option<DeclaredTarget>| match target {
         None => 1u8,
@@ -676,17 +693,50 @@ pub fn legal_actions(
             let actor = state.pokemon_at_position(position.id, &rules.topology)?;
             let pokemon = state.pokemon(actor)?;
             let struggling = must_struggle(state, rules, dex, actor);
+            if struggling {
+                found.push(actor);
+            }
             let free = chooses_its_move_with(state, rules, actor, struggling);
             let mut move_targets = [0u8; 4];
+            // The targets a pattern accepts, worked out once for the actor's slots that share it.
+            let mut by_pattern: [Option<(crate::rules::TargetPattern, u8)>; 4] = [None; 4];
             for (index, _) in pokemon.move_slots().iter().enumerate().take(4) {
                 let Some(slot) = u8::try_from(index).ok().and_then(MoveSlot::new) else {
                     continue;
                 };
                 let check = SlotCheck::of(state, rules, dex, actor, free, slot);
-                move_targets[index] = std::iter::once(None)
-                    .chain(positions.iter().map(|p| Some(DeclaredTarget(p.id))))
-                    .filter(|target| check.outcome(state, rules, actor, *target).is_ok())
-                    .fold(0, |bits, target| bits | target_bit(target));
+                let accepted = |check: &SlotCheck| {
+                    std::iter::once(None)
+                        .chain(positions.iter().map(|p| Some(DeclaredTarget(p.id))))
+                        .filter(|target| check.outcome(state, rules, actor, *target).is_ok())
+                        .fold(0, |bits, target| bits | target_bit(target))
+                };
+                move_targets[index] = match check {
+                    // A refusal refuses every target, and no pattern refuses one.
+                    SlotCheck::Refused(_) => 0,
+                    SlotCheck::AnyTarget => std::iter::once(None)
+                        .chain(positions.iter().map(|p| Some(DeclaredTarget(p.id))))
+                        .fold(0, |bits, target| bits | target_bit(target)),
+                    SlotCheck::Pattern(pattern) => {
+                        match by_pattern
+                            .iter()
+                            .flatten()
+                            .find(|(seen, _)| *seen == pattern)
+                        {
+                            Some((_, bits)) => *bits,
+                            None => {
+                                let bits = accepted(&check);
+                                by_pattern[index] = Some((pattern, bits));
+                                bits
+                            }
+                        }
+                    }
+                };
+                debug_assert_eq!(
+                    move_targets[index],
+                    accepted(&check),
+                    "a slot's targets, worked out once a pattern"
+                );
             }
             let trapped = actor_trapped(state, rules, dex, actor);
             let switches = state
@@ -741,7 +791,7 @@ pub fn legal_actions(
     for (place, actor) in legal.actors.iter_mut().zip(actors) {
         *place = Some(actor);
     }
-    legal
+    (legal, found)
 }
 
 pub fn validate_side_choice(
