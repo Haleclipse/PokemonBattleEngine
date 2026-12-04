@@ -606,12 +606,13 @@ impl BattleEngine {
         // Each lead's `switchIn`, side by side and slot by slot (Showdown's `start`): its
         // `BeforeSwitchIn` (Illusion) sees only the leads in before it — a Neutralizing Gas
         // holder among the later ones is not on the field yet.
-        let leads: Vec<Vec<Option<PokemonId>>> = [SideId::P1, SideId::P2]
+        let leads: Vec<crate::state::ActiveSlots> = [SideId::P1, SideId::P2]
             .iter()
             .map(|side| std::mem::take(&mut self.state.side_mut(*side).active))
             .collect();
         for (side, slots) in [SideId::P1, SideId::P2].into_iter().zip(&leads) {
-            self.state.side_mut(side).active = vec![None; slots.len()];
+            self.state.side_mut(side).active =
+                crate::state::ActiveSlots::repeated(None, slots.len());
         }
         for (side, slots) in [SideId::P1, SideId::P2].into_iter().zip(&leads) {
             for (slot, lead) in slots.iter().enumerate() {

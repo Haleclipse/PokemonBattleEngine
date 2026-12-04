@@ -4,6 +4,14 @@ use serde::{Deserialize, Serialize};
 use crate::dex::PokemonType;
 
 use super::{PokemonHistory, PokemonTypes, VolatileState};
+use crate::inline_vec::{InlineItem, InlineVec};
+
+/// A Pokémon's move slots at most: four, as `MoveSlot` indexes them (a set naming more is
+/// refused, `SetError::TooManyMoves`).
+pub const MAX_MOVES: usize = 4;
+
+/// A Pokémon's move slots, inline (DESIGN.md §48.5).
+pub type MoveSlots = InlineVec<MoveSlotState, MAX_MOVES>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BattleStats {
@@ -211,8 +219,8 @@ pub struct MoveLock {
 /// overlay goes (`PokemonState::drop_move_overlay`, DESIGN.md R-M8-54).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveOverlay {
-    pub slots: Vec<MoveSlotState>,
-    pub rewritten: Vec<usize>,
+    pub slots: MoveSlots,
+    pub rewritten: InlineVec<usize, MAX_MOVES>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,6 +237,10 @@ pub struct MoveSlotState {
     /// request reads it — whether a target is chosen —, the move itself does not.
     #[serde(with = "crate::snapshot::wire")]
     pub target: Option<crate::rules::TargetPattern>,
+}
+
+impl InlineItem for MoveSlotState {
+    const FILLER: Self = MoveSlotState::new(MoveId(0), 0);
 }
 
 impl MoveSlotState {
@@ -369,7 +381,7 @@ pub struct TransformState {
     #[serde(with = "crate::snapshot::wire")]
     pub ability: AbilityId,
     /// The target's moves with Transform's PP (`TransformRules::max_pp`).
-    pub moves: Vec<MoveSlotState>,
+    pub moves: MoveSlots,
     /// Gen 2-4 the target's Hidden Power; Gen 5+ the Pokémon's own.
     #[serde(with = "crate::snapshot::wire")]
     pub hidden_power: (PokemonType, u8),
@@ -439,7 +451,7 @@ pub struct PokemonState {
     pub status: Option<StatusState>,
     pub stages: StatStages,
     pub volatiles: VolatileState,
-    pub moves: Vec<MoveSlotState>,
+    pub moves: MoveSlots,
     /// The last move this Pokémon actually used (Showdown `lastMove`): Disable locks onto it.
     /// Cleared on switch-out, and in Gen 1-2 whenever anyone enters.
     #[serde(with = "crate::snapshot::wire")]
@@ -565,7 +577,7 @@ pub struct PokemonState {
     pub set_item: Option<ItemId>,
     /// The moves the set named (Showdown `pokemon.set.moves`), whatever Sketch writes since.
     #[serde(with = "crate::snapshot::wire")]
-    pub set_moves: Vec<MoveId>,
+    pub set_moves: InlineVec<MoveId, MAX_MOVES>,
     /// Showdown `staleness` (DESIGN.md §45.7), kept for the whole battle.
     pub staleness: Option<Staleness>,
     /// Showdown `volatileStaleness`: a foe gave the Pokémon its ability (Skill Swap, Wandering
@@ -616,7 +628,7 @@ impl PokemonState {
             status: None,
             stages: StatStages::default(),
             volatiles: VolatileState::default(),
-            moves: Vec::new(),
+            moves: MoveSlots::new(),
             last_move: None,
             last_move_target: None,
             last_move_pattern: None,
@@ -646,7 +658,7 @@ impl PokemonState {
             set_species: None,
             set_ability: AbilityId::NONE,
             set_item: None,
-            set_moves: Vec::new(),
+            set_moves: InlineVec::new(),
             staleness: None,
             volatile_staleness: None,
             pending_staleness: false,
@@ -846,8 +858,8 @@ impl PokemonState {
             return;
         }
         let overlay = self.move_overlay.get_or_insert_with(|| MoveOverlay {
-            slots: self.moves.clone(),
-            rewritten: Vec::new(),
+            slots: self.moves,
+            rewritten: InlineVec::new(),
         });
         let Some(target) = overlay.slots.get_mut(slot) else {
             return;

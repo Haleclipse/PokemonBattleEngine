@@ -2,6 +2,20 @@ use crate::ids::{MoveId, PokemonId};
 use serde::{Deserialize, Serialize};
 
 use super::SideConditions;
+use crate::inline_vec::InlineVec;
+use crate::rules::MAX_POSITIONS;
+
+/// A side's team at most: the format's largest (`Max Team Size`, at most 24; DESIGN.md §48.5).
+pub const MAX_TEAM_SIZE: usize = 24;
+
+/// A side's active slots at most: half the field's positions.
+pub const MAX_ACTIVE: usize = MAX_POSITIONS / 2;
+
+/// A side's team, or the party in its battle order, inline.
+pub type Team = InlineVec<PokemonId, MAX_TEAM_SIZE>;
+
+/// A side's active slots, inline: the Pokémon at each, or the one that last fainted there.
+pub type ActiveSlots = InlineVec<Option<PokemonId>, MAX_ACTIVE>;
 
 /// Showdown gen1 `side.lastSelectedMove` (DESIGN.md §30.9): what a Pokémon that does not pick
 /// from the menu — asleep, frozen, or held to a move — acts with.
@@ -56,18 +70,18 @@ impl Default for SideMechanicState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SideState {
     #[serde(with = "crate::snapshot::wire")]
-    pub team: Vec<PokemonId>,
+    pub team: Team,
     /// The party in its in-battle order (Showdown `side.pokemon`): a switch swaps the entrant
     /// with the Pokémon standing at its slot's index. `team` keeps the order the sides chose.
     #[serde(with = "crate::snapshot::wire")]
-    pub battle_order: Vec<PokemonId>,
+    pub battle_order: Team,
     #[serde(with = "crate::snapshot::wire")]
-    pub active: Vec<Option<PokemonId>>,
+    pub active: ActiveSlots,
     /// The Pokémon that last fainted at each active slot. Showdown keeps it in `side.active`
     /// until a replacement comes: a future move with no foe standing still aims at it (and
     /// Gen 2-4 compute the foreseen damage against it).
     #[serde(with = "crate::snapshot::wire")]
-    pub fallen: Vec<Option<PokemonId>>,
+    pub fallen: ActiveSlots,
     pub mechanics: SideMechanicState,
     pub conditions: SideConditions,
     /// An active Pokémon ordered out mid-turn (U-turn / Volt Switch). Cleared when the
@@ -190,11 +204,12 @@ pub struct FutureAttack {
 
 impl SideState {
     pub fn new(team: Vec<PokemonId>, active_slots: usize) -> Self {
+        let team = Team::from(team);
         Self {
-            battle_order: team.clone(),
+            battle_order: team,
             team,
-            active: vec![None; active_slots],
-            fallen: vec![None; active_slots],
+            active: ActiveSlots::repeated(None, active_slots),
+            fallen: ActiveSlots::repeated(None, active_slots),
             mechanics: SideMechanicState::default(),
             conditions: SideConditions::default(),
             switch_out: None,

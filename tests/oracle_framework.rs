@@ -694,7 +694,7 @@ fn unsupported_moves_are_rejected_at_choice_validation() {
     let a = PokemonId(1);
     let b = PokemonId(2);
     let mut attacker = pokemon(a, SideId::P1, 100);
-    attacker.moves = vec![MoveSlotState::new(unsupported.id, 5)];
+    attacker.moves = vec![MoveSlotState::new(unsupported.id, 5)].into();
     let state = BattleState::new(
         vec![attacker, pokemon(b, SideId::P2, 90)],
         [side(a), side(b)],
@@ -751,7 +751,7 @@ fn pokemon(id: PokemonId, side: SideId, speed: u16) -> PokemonState {
         speed,
         ..BattleStats::default()
     };
-    pokemon.moves = vec![MoveSlotState::new(MoveId::TACKLE, 35)];
+    pokemon.moves = vec![MoveSlotState::new(MoveId::TACKLE, 35)].into();
     pokemon
 }
 

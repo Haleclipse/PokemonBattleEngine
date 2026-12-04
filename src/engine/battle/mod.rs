@@ -183,7 +183,7 @@ impl BattleEngine {
                 // Nobody is on the field yet — Showdown runs `onBattleStart` before the leads'
                 // `switchIn` — so the Gen 5+ bench rules apply while the forme is fixed (an
                 // Intrepid Sword starts only as the holder enters).
-                let benched: Vec<Vec<Option<PokemonId>>> =
+                let benched: Vec<crate::state::ActiveSlots> =
                     [crate::ids::SideId::P1, crate::ids::SideId::P2]
                         .iter()
                         .map(|side| std::mem::take(&mut state.side_mut(*side).active))

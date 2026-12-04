@@ -342,10 +342,10 @@ fn crowded_reflect_step(generation: Generation, mew_level: u8) -> (u32, u32) {
         .unwrap(),
     ];
     let mut p1 = SideState::new(vec![mew, partner], 2);
-    p1.active = vec![Some(mew), Some(partner)];
+    p1.active = vec![Some(mew), Some(partner)].into();
     p1.conditions.set_timed(SideConditionKind::Reflect, 5);
     let mut p2 = SideState::new(vec![lax, chansey], 2);
-    p2.active = vec![Some(lax), Some(chansey)];
+    p2.active = vec![Some(lax), Some(chansey)].into();
     let mut engine = BattleEngine::try_new(
         rules.clone(),
         dex.clone(),

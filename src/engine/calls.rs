@@ -52,7 +52,7 @@ pub fn assist_candidates(
     let Some(pokemon) = state.pokemon(user) else {
         return Vec::new();
     };
-    let team = state.side(pokemon.side).team.clone();
+    let team = state.side(pokemon.side).team;
     let mut moves = Vec::new();
     for member in team {
         if member == user {

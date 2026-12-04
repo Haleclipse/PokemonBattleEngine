@@ -592,7 +592,7 @@ fn pollen_puff_on_a_full_hp_ally(generation: Generation) -> Option<MoveResult> {
         .collect();
     let side = |team: Vec<PokemonId>| {
         let mut side = SideState::new(team.clone(), 2);
-        side.active = vec![Some(team[0]), Some(team[1])];
+        side.active = vec![Some(team[0]), Some(team[1])].into();
         side
     };
     let state = BattleState::new(pokemon, [side(vec![A, B]), side(vec![C, D])], 1);

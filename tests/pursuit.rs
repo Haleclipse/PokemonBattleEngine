@@ -58,7 +58,7 @@ fn two_pursuers_strike_the_same_switching_pokemon_before_it_leaves() {
     ];
     let side = |team: Vec<PokemonId>| {
         let mut side = SideState::new(team.clone(), 2);
-        side.active = vec![Some(team[0]), Some(team[1])];
+        side.active = vec![Some(team[0]), Some(team[1])].into();
         side
     };
     let state = BattleState::new(

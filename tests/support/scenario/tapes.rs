@@ -227,7 +227,7 @@ pub(super) fn lead_ability_tape(
             }) && let Some(pokemon) = seen.pokemon_mut(user)
             {
                 pokemon.change_ability(ability);
-                pokemon.moves = moves;
+                pokemon.moves = moves.into();
                 pokemon.move_overlay = None;
             }
         } else if kind == "activate"

@@ -72,7 +72,7 @@ fn doubles_engine() -> BattleEngine {
     ];
     let side = |slots: [PokemonId; 2], team: Vec<PokemonId>| {
         let mut side = SideState::new(team, 2);
-        side.active = slots.map(Some).to_vec();
+        side.active = slots.map(Some).to_vec().into();
         side
     };
     let mut engine = BattleEngine::try_new(

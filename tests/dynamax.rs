@@ -785,7 +785,7 @@ fn a_dynamax_choice_aims_its_max_move() {
         .collect();
     let side = |a: PokemonId, b: PokemonId| {
         let mut side = SideState::new(vec![a, b], 2);
-        side.active = vec![Some(a), Some(b)];
+        side.active = vec![Some(a), Some(b)].into();
         side
     };
     let mut engine = BattleEngine::try_new(

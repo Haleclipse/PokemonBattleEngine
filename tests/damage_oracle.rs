@@ -264,13 +264,13 @@ fn build(
         .status
         .as_deref()
         .map(|name| StatusState::new(status(name)));
-    pokemon.moves = vec![MoveSlotState::new(move_id, 5)];
+    pokemon.moves = vec![MoveSlotState::new(move_id, 5)].into();
     pokemon
 }
 
 fn side(team: Vec<PokemonId>, active: Vec<Option<PokemonId>>) -> SideState {
     let mut side = SideState::new(team, active.len());
-    side.active = active;
+    side.active = active.into();
     side
 }
 

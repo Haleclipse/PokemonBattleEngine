@@ -148,7 +148,7 @@ fn a_transformed_pokemon_has_no_notransform_ability() {
             types: pokemon.types,
             stats: pokemon.stats,
             ability,
-            moves: pokemon.moves.clone(),
+            moves: pokemon.moves,
             hidden_power: pokemon.hidden_power,
         }));
         pokemon

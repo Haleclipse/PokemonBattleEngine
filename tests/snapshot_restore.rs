@@ -71,7 +71,7 @@ fn teams(dex: &ResolvedDex) -> BattleState {
         .collect();
     let side = |team: [PokemonId; 2]| {
         let mut side = SideState::new(team.to_vec(), 2);
-        side.active = vec![Some(team[0]), Some(team[1])];
+        side.active = vec![Some(team[0]), Some(team[1])].into();
         side
     };
     BattleState::new(pokemon, [side([A, B]), side([C, D])], 1)

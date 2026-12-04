@@ -72,7 +72,7 @@ fn falls_to_bad_dreams(generation: Generation, bond: &str) -> BattleEngine {
     ];
     let side = |team: Vec<PokemonId>| {
         let mut side = SideState::new(team.clone(), 1);
-        side.active = vec![Some(team[0])];
+        side.active = vec![Some(team[0])].into();
         side
     };
     let state = BattleState::new(pokemon, [side(vec![HOLDER, BENCH]), side(vec![DREAMER])], 7);

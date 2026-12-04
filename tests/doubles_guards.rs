@@ -505,7 +505,7 @@ fn a_slot_emptied_by_a_faint_is_a_legal_choice_settled_at_execution() {
     let mut p1 = SideState::new(vec![P1A, P1B], 2);
     p1.active[0] = Some(P1A);
     let mut p2 = SideState::new(vec![P2A, P2B], 2);
-    p2.active = vec![Some(P2A), Some(P2B)];
+    p2.active = vec![Some(P2A), Some(P2B)].into();
     let state = BattleState::new(pokemon, [p1, p2], 1);
     let engine = BattleEngine::try_new(rules.clone(), dex.clone(), state).unwrap();
     let mut arena = Arena { rules, dex, engine };

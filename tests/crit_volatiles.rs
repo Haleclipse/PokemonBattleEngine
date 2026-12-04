@@ -135,7 +135,7 @@ fn dragon_cheer_gives_a_dragon_type_two_stages() {
             .collect();
         let side = |team: [PokemonId; 2]| {
             let mut side = SideState::new(team.to_vec(), 2);
-            side.active = vec![Some(team[0]), Some(team[1])];
+            side.active = vec![Some(team[0]), Some(team[1])].into();
             side
         };
         let state = BattleState::new(pokemon, [side([ids[0], ids[1]]), side([ids[2], ids[3]])], 1);

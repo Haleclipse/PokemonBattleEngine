@@ -335,7 +335,7 @@ fn hidden_changes_nothing(engine: &BattleEngine) {
         .map(|observer| side_shown(engine.view(*observer), SideId::P2))
         .collect();
     let mut snapshot = engine.snapshot();
-    let team = snapshot.state.side(SideId::P2).team.clone();
+    let team = snapshot.state.side(SideId::P2).team;
     for id in team {
         let pokemon = snapshot.state.pokemon_mut(id).expect("a member");
         pokemon.held_item = None;

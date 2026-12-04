@@ -11,6 +11,8 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::inline_vec::{InlineItem, InlineVec};
+
 use crate::{
     AbilityId, ActionChoice, BattleOutcome, BattlePhase, DeclaredTarget, FieldConditionKind,
     Gender, ItemId, MechanicChoice, MoveId, MoveSlot, NonVolatileStatus, PokemonId, PokemonType,
@@ -87,6 +89,21 @@ impl<T: Wire> Wire for Vec<T> {
     fn deserialize_wire<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Vec::<In<T>>::deserialize(deserializer)
             .map(|values| values.into_iter().map(|In(value)| value).collect())
+    }
+}
+
+impl<T: Wire + InlineItem, const N: usize> Wire for InlineVec<T, N> {
+    fn serialize_wire<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter().map(Out))
+    }
+
+    fn deserialize_wire<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        InlineVec::bounded(
+            Vec::<In<T>>::deserialize(deserializer)?
+                .into_iter()
+                .map(|In(value)| value)
+                .collect(),
+        )
     }
 }
 

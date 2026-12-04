@@ -2473,7 +2473,7 @@ fn default_pp(move_id: MoveId) -> u8 {
 
 fn side(team: Vec<PokemonId>, active: Vec<Option<PokemonId>>) -> SideState {
     let mut side = SideState::new(team, active.len());
-    side.active = active;
+    side.active = active.into();
     side
 }
 

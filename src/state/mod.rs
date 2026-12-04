@@ -21,14 +21,14 @@ pub use conditions::{
 pub use history::{AttackRecord, MoveResult, PokemonHistory, SwitchInAnnouncement};
 pub use knowledge::{Disclosure, Knowledge, Revealed, Sighting, VolatileVisibility};
 pub use pokemon::{
-    AbilityState, BattleStats, Forme, Gender, ItemState, KeptRaises, MoveLock, MoveOverlay,
-    MoveSlotState, NonVolatileStatus, PokemonState, Staleness, Stat, StatStages, StatusState,
-    TransformState,
+    AbilityState, BattleStats, Forme, Gender, ItemState, KeptRaises, MAX_MOVES, MoveLock,
+    MoveOverlay, MoveSlotState, MoveSlots, NonVolatileStatus, PokemonState, Staleness, Stat,
+    StatStages, StatusState, TransformState,
 };
 pub use preview::{MemberSheet, PreviewedMember, TeamPreview};
 pub use rng::{BattleRng, RandomOverride, RandomOverrideValue, RandomRequestKind};
 pub use side::{
-    FutureAttack, MechanicUsage, PassKind, SelectedMove, SideMechanicState, SideState, SlotHeal,
-    SlotHealKind, WishState,
+    ActiveSlots, FutureAttack, MAX_ACTIVE, MAX_TEAM_SIZE, MechanicUsage, PassKind, SelectedMove,
+    SideMechanicState, SideState, SlotHeal, SlotHealKind, Team, WishState,
 };
 pub use types::PokemonTypes;

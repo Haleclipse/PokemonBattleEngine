@@ -546,7 +546,7 @@ pub(super) fn compile_format(scenario: &Scenario, format_id: &str) -> Compiled {
             .unwrap_or_else(|e| fail(&e));
         for side in [SideId::P1, SideId::P2] {
             let slots = state.side(side).active.len();
-            state.side_mut(side).active = vec![None; slots];
+            state.side_mut(side).active = vec![None; slots].into();
         }
         state.turn = 0;
         state
@@ -768,7 +768,7 @@ pub(super) fn parse_choice(
     side: SideId,
     text: Option<&str>,
 ) -> SideChoice {
-    let actives: Vec<Option<PokemonId>> = compiled.engine.state().side(side).active.clone();
+    let actives: Vec<Option<PokemonId>> = compiled.engine.state().side(side).active.to_vec();
     let parts: Vec<String> = text
         .map(|t| t.split(',').map(|p| p.trim().to_string()).collect())
         .unwrap_or_default();

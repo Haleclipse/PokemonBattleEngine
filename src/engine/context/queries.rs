@@ -454,8 +454,8 @@ impl<'a> BattleContext<'a> {
     }
 
     /// The whole team of a side, bench included, in team order.
-    pub fn team(&self, side: SideId) -> Vec<PokemonId> {
-        self.state.side(side).team.clone()
+    pub fn team(&self, side: SideId) -> crate::state::Team {
+        self.state.side(side).team
     }
 
     pub fn is_fainted(&self, pokemon: PokemonId) -> bool {

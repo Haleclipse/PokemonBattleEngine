@@ -677,7 +677,7 @@ impl BattleEngine {
     /// does (issues.md I220, R-M11-104).
     pub(super) fn turn_start_items(&mut self) {
         for side in [SideId::P1, SideId::P2] {
-            for holder in self.state.side(side).active.clone().into_iter().flatten() {
+            for holder in self.state.side(side).active.into_iter().flatten() {
                 if self.state.pokemon(holder).is_none_or(|p| p.is_fainted()) {
                     continue;
                 }

@@ -54,7 +54,7 @@ fn gen1_faint_wipes_the_bide_store() {
     ];
     let side = |team: Vec<PokemonId>| {
         let mut side = SideState::new(team.clone(), 1);
-        side.active = vec![Some(team[0])];
+        side.active = vec![Some(team[0])].into();
         side
     };
     let state = BattleState::new(pokemon, [side(vec![HOLDER]), side(vec![BOMB, BENCH])], 3);

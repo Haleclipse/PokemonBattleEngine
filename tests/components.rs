@@ -421,7 +421,7 @@ fn howl_and_life_dew_reach_the_user_and_its_allies_in_position_order() {
         .collect();
     let side = |team: Vec<PokemonId>| {
         let mut side = SideState::new(team.clone(), 2);
-        side.active = vec![Some(team[0]), Some(team[1])];
+        side.active = vec![Some(team[0]), Some(team[1])].into();
         side
     };
     let state = BattleState::new(

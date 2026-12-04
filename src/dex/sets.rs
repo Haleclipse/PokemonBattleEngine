@@ -331,7 +331,7 @@ pub fn build_pokemon(
     if set.moves.is_empty() {
         return Err(SetError::NoMoves);
     }
-    if set.moves.len() > 4 {
+    if set.moves.len() > crate::state::MAX_MOVES {
         return Err(SetError::TooManyMoves(set.moves.len()));
     }
     let species = dex
@@ -365,7 +365,7 @@ pub fn build_pokemon(
                 .map(|m| MoveSlotState::new(m.id, pp_with_ups(dex.generation, m)))
                 .ok_or_else(|| SetError::UnknownMove(name.clone()))
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<crate::state::MoveSlots, _>>()?;
 
     let (max_hp, stats) = calculate_stats(
         dex.generation,

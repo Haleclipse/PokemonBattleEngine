@@ -76,7 +76,7 @@ fn the_orbs_ask_the_battling_species_by_generation() {
                 types: pokemon.types,
                 stats: pokemon.stats,
                 ability: pokemon.ability,
-                moves: pokemon.moves.clone(),
+                moves: pokemon.moves,
                 hidden_power: pokemon.hidden_power,
             }));
             let species = pokemon_battle_engine::engine::item_species(&rules, &ditto);

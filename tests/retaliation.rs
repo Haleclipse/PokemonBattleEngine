@@ -58,7 +58,7 @@ fn doubles_counter_strikes_back_at_its_attacker_whatever_the_draw() {
         ];
         let side = |team: Vec<PokemonId>| {
             let mut side = SideState::new(team.clone(), 2);
-            side.active = vec![Some(team[0]), Some(team[1])];
+            side.active = vec![Some(team[0]), Some(team[1])].into();
             side
         };
         let state = BattleState::new(pokemon, [side(vec![A, C]), side(vec![B, D])], seed);
@@ -153,7 +153,7 @@ fn gen2_counter_answers_neither_a_counter_nor_an_attack_for_nothing() {
         });
         let side = |team: Vec<PokemonId>| {
             let mut side = SideState::new(team.clone(), 1);
-            side.active = vec![Some(team[0])];
+            side.active = vec![Some(team[0])].into();
             side
         };
         let state = BattleState::new(vec![user, foe], [side(vec![A]), side(vec![B])], 1);

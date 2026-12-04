@@ -57,7 +57,7 @@ fn pokemon(id: PokemonId, side: SideId, speed: u16) -> PokemonState {
         speed,
         ..BattleStats::default()
     };
-    pokemon.moves = vec![MoveSlotState::new(MoveId::TACKLE, 35)];
+    pokemon.moves = vec![MoveSlotState::new(MoveId::TACKLE, 35)].into();
     pokemon
 }
 
