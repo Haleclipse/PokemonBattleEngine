@@ -4,6 +4,9 @@
 //! `onImmunity('frz')` keeps a freeze off that its `onUpdate` would cure before any frame.
 //! And `engine::ability_refuses_status`, the replay driver's question (DESIGN.md R277): its
 //! answer only shows when the engine's own draw would have missed.
+
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -70,10 +73,13 @@ fn turn_on(species: &str, move_name: &str, ability: &str, seed: u64) -> (Vec<Tra
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, A, SideId::P2),
-            choice(SideId::P2, B, SideId::P1),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, A, SideId::P2),
+                choice(SideId::P2, B, SideId::P1),
+            ]
+            .map(|choice| support_choices::named_only(&engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     let confused = engine

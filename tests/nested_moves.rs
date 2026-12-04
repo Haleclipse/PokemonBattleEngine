@@ -4,6 +4,8 @@
 //! through — the replay forces the `cant|p|slp` and the move's outcome from the log, so a
 //! wrong flag there only shows as a planning mismatch.
 
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -285,7 +287,12 @@ fn after_you_needs_a_move_still_to_come() {
             ],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     assert!(arena.events(start).iter().any(|event| matches!(
         event,
@@ -321,7 +328,12 @@ fn after_you_needs_a_move_still_to_come() {
             ],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     assert!(arena.events(start).iter().any(|event| matches!(
         event,
@@ -1074,7 +1086,12 @@ fn snatch_steals_a_flagged_move_once() {
             actions: vec![arena.move_choice(B, 0, None), arena.move_choice(D, 0, None)],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     let snatches = arena
         .events(start)
@@ -1128,7 +1145,12 @@ fn a_spread_move_goes_on_after_a_reflection() {
             actions: vec![arena.move_choice(B, 0, None), arena.move_choice(D, 0, None)],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     let events = arena.events(start);
     let reflected = events
@@ -1324,7 +1346,12 @@ fn mimic_writes_an_overlay_and_sketch_the_slots() {
             },
             arena.choice(SideId::P2, 1),
         ];
-        arena.engine.submit_turn_choices(choices).unwrap();
+        arena
+            .engine
+            .submit_turn_choices(
+                choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+            )
+            .unwrap();
         while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     };
     switch(&mut arena, C);
@@ -1520,7 +1547,12 @@ fn ally_switch_swaps_and_fails_in_singles() {
             ],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     assert!(
         arena
@@ -1727,7 +1759,12 @@ fn dancer_dances_along_after_a_dance() {
             actions: vec![arena.move_choice(B, 0, None), arena.move_choice(D, 0, None)],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     assert!(arena.events(start).iter().any(|event| matches!(
         event,
@@ -1792,7 +1829,12 @@ fn dancer_dances_along_after_a_dance() {
             actions: vec![arena.move_choice(B, 0, None), arena.move_choice(D, 0, None)],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     let order: Vec<PokemonId> = arena
         .events(start)
@@ -1827,7 +1869,12 @@ fn dancer_dances_along_after_a_dance() {
             actions: vec![arena.move_choice(B, 0, None)],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     assert!(arena.events(start).iter().any(|event| matches!(
         event,
@@ -1877,7 +1924,12 @@ fn a_snatched_dance_dances_no_one_along() {
             actions: vec![arena.move_choice(B, 0, None), arena.move_choice(D, 0, None)],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     let events = arena.events(start);
     assert!(
@@ -1914,7 +1966,12 @@ fn a_dancer_does_not_keep_a_copied_rampages_lock() {
             actions: vec![arena.move_choice(B, 0, Some(A))],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     let rampage = |arena: &Arena, id| {
         arena
@@ -1945,7 +2002,12 @@ fn a_dancer_does_not_keep_a_copied_rampages_lock() {
             actions: vec![arena.move_choice(B, 0, Some(A))],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     assert!(rampage(&arena, A), "its own rampage goes on");
 }
@@ -2018,7 +2080,12 @@ fn a_dancer_dances_at_the_same_foe() {
             actions: vec![arena.move_choice(B, 0, None), arena.move_choice(D, 0, None)],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     // The dancer's own Revelation Dance (from the ability) reached Blissey.
     assert!(arena.events(start).iter().any(|event| matches!(
@@ -2070,7 +2137,12 @@ fn a_dancer_falls_back_to_the_original_user() {
             ],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     // The dancer (A) hit Volcarona (D), the original user.
     assert!(arena.events(start).iter().any(|event| matches!(
@@ -2120,7 +2192,10 @@ fn instruct_injects_an_action_and_refuses_by_the_move() {
             ],
         },
     ];
-    arena.engine.submit_turn_choices(first).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(first.map(|choice| support_choices::named_only(&arena.engine, choice)))
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     // Both act: Clefable instructs Snorlax, and Snorlax still takes the action it chose.
     let start = arena.engine.trace().events().len();
@@ -2140,7 +2215,12 @@ fn instruct_injects_an_action_and_refuses_by_the_move() {
             ],
         },
     ];
-    arena.engine.submit_turn_choices(choices).unwrap();
+    arena
+        .engine
+        .submit_turn_choices(
+            choices.map(|choice| support_choices::named_only(&arena.engine, choice)),
+        )
+        .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
     // The injected action: Snorlax's Harden, marked Instructed.
     assert!(arena.events(start).iter().any(|event| matches!(

@@ -712,3 +712,128 @@ fn an_encored_charge_from_a_move_without_a_target_draws_its_target_at_the_releas
     );
     assert_eq!(arena.damaged_by(start, P1A), vec![P2B]);
 }
+
+/// Showdown `chooseMove`: a target is chosen only for `normal`, `any`, `adjacentAlly`,
+/// `adjacentAllyOrSelf` and `adjacentFoe` moves (`targetTypeChoices`); one named for any other —
+/// a spread move, a self move — is refused ("You can't choose a target for …"), and the request
+/// lists such a move once, without a target (DESIGN.md §48.5).
+#[test]
+fn a_move_whose_target_is_not_chosen_refuses_one_named() {
+    let arena = doubles(
+        [
+            set(
+                "Charizard",
+                &["Heat Wave", "Protect", "Air Slash"],
+                None,
+                50,
+            ),
+            set("Garchomp", &["Swords Dance"], None, 50),
+        ],
+        [
+            set("Metagross", &["Swords Dance"], None, 50),
+            set("Pikachu", &["Swords Dance"], Some("Run Away"), 50),
+        ],
+        |_| {},
+    );
+    let foe = Some((SideId::P2, 0));
+    let position = DeclaredTarget(arena.rules.topology().position(SideId::P2, 0).unwrap()).0;
+    let validate = |slot, target| {
+        let mut choice = arena.choice(SideId::P1, &[(P1A, slot, target)]);
+        choice.actions.push(SlotChoice {
+            actor: P1B,
+            action: ActionChoice::Pass,
+        });
+        arena.engine.validate_choice(SideId::P1, &choice)
+    };
+    let refused = Err(ChoiceError::InvalidTarget(TargetError::TargetNotTaken(
+        position,
+    )));
+    // Heat Wave (all adjacent foes) and Protect (self) take none; Air Slash needs one.
+    assert_eq!(validate(0, foe), refused);
+    assert_eq!(validate(0, None), Ok(()));
+    assert_eq!(validate(1, foe), refused);
+    assert_eq!(validate(1, None), Ok(()));
+    assert_eq!(validate(2, foe), Ok(()));
+    assert_eq!(
+        validate(2, None),
+        Err(ChoiceError::InvalidTarget(TargetError::TargetRequired))
+    );
+    let options = arena.engine.choice_options(SideId::P1).unwrap();
+    let moves = &options.actors[0].moves;
+    assert_eq!(moves[0].targets, vec![None]);
+    assert_eq!(moves[1].targets, vec![None]);
+    assert!(moves[2].targets.iter().all(Option::is_some));
+    let legal = arena.engine.legal_actions(SideId::P1).unwrap();
+    let actor = legal.actors().next().unwrap();
+    assert_eq!(actor.move_targets[0], 1);
+    assert_eq!(actor.move_targets[1], 1);
+}
+
+/// Showdown `getMoves`: a Terapagos-Stellar's Tera Starstorm is requested at all adjacent foes,
+/// so its choice names no target; any other Terapagos's is an ordinary single-target move. The
+/// request shows each move's target as `getMoves` does — Curse as a non-Ghost has it, Pollen
+/// Puff at a foe alone under Heal Block (`MoveOption::target`).
+#[test]
+fn the_request_aims_each_move_as_getmoves_does() {
+    use pokemon_battle_engine::ids::SpeciesId;
+    let arena = |stellar: bool| {
+        doubles(
+            [
+                set(
+                    "Terapagos-Terastal",
+                    &["Tera Starstorm", "Curse", "Pollen Puff"],
+                    Some("Tera Shell"),
+                    50,
+                ),
+                set("Garchomp", &["Swords Dance"], None, 50),
+            ],
+            [
+                set("Metagross", &["Swords Dance"], None, 50),
+                set("Pikachu", &["Swords Dance"], Some("Run Away"), 50),
+            ],
+            move |pokemon| {
+                if stellar {
+                    pokemon[0].forme = Some(SpeciesId::TERAPAGOS_STELLAR);
+                }
+                pokemon[0].volatiles.set_heal_block(2);
+            },
+        )
+    };
+    let foe = Some((SideId::P2, 1));
+    let validate = |arena: &Arena, target| {
+        let mut choice = arena.choice(SideId::P1, &[(P1A, 0, target)]);
+        choice.actions.push(SlotChoice {
+            actor: P1B,
+            action: ActionChoice::Pass,
+        });
+        arena.engine.validate_choice(SideId::P1, &choice)
+    };
+
+    let stellar = arena(true);
+    let position = stellar.rules.topology().position(SideId::P2, 1).unwrap();
+    assert_eq!(validate(&stellar, None), Ok(()));
+    assert_eq!(
+        validate(&stellar, foe),
+        Err(ChoiceError::InvalidTarget(TargetError::TargetNotTaken(
+            position
+        )))
+    );
+    let options = stellar.engine.choice_options(SideId::P1).unwrap();
+    let moves = &options.actors[0].moves;
+    assert_eq!(moves[0].target, TargetPattern::AllAdjacentFoes);
+    // Terapagos is no Ghost: Curse is its own; under Heal Block, Pollen Puff a foe's.
+    assert_eq!(moves[1].target, TargetPattern::SelfOnly);
+    assert_eq!(moves[2].target, TargetPattern::SelectedAdjacentFoe);
+
+    let terastal = arena(false);
+    assert_eq!(validate(&terastal, foe), Ok(()));
+    assert_eq!(
+        validate(&terastal, None),
+        Err(ChoiceError::InvalidTarget(TargetError::TargetRequired))
+    );
+    let options = terastal.engine.choice_options(SideId::P1).unwrap();
+    assert_eq!(
+        options.actors[0].moves[0].target,
+        TargetPattern::SelectedAdjacent
+    );
+}

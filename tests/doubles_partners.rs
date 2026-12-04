@@ -5,6 +5,8 @@
 //! campaign round (DESIGN.md R40), Gen 3's target-by-target spread hits and foes-only spread
 //! modifier, and Gen 1-3's faint check after every action.
 
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -105,7 +107,11 @@ impl Arena {
             BattleEngine::restore(self.rules.clone(), self.dex.clone(), snapshot).unwrap();
         let start = self.engine.trace().events().len();
         let choices = [self.choice(SideId::P1, p1), self.choice(SideId::P2, p2)];
-        self.engine.submit_turn_choices(choices).unwrap();
+        self.engine
+            .submit_turn_choices(
+                choices.map(|choice| support_choices::named_only(&self.engine, choice)),
+            )
+            .unwrap();
         while let EngineStep::Progressed { .. } = self.engine.step().unwrap() {}
         assert!(
             self.engine.state().rng.semantic_tape_exhausted(),

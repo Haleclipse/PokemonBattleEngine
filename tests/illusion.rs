@@ -1,6 +1,9 @@
 //! L1 tests for Illusion (DESIGN.md R-K.10c): the disguise is what one side sees
 //! (`BattleEngine::view_for`), which no frame shows — the replay only meets the Transform it
 //! makes fail.
+
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -92,10 +95,13 @@ fn turn(rules: &ResolvedRules, engine: &mut BattleEngine) {
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, ZOROARK, SideId::P2),
-            choice(SideId::P2, FOE, SideId::P1),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, ZOROARK, SideId::P2),
+                choice(SideId::P2, FOE, SideId::P1),
+            ]
+            .map(|choice| support_choices::named_only(engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
 }

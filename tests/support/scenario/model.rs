@@ -836,29 +836,25 @@ pub(super) fn parse_choice(
                             (slot_id, pokemon.move_slot(slot_id).unwrap().move_id)
                         }
                     };
-                // Showdown `moveSlot.target`: a copied slot keeps where the copied use went (a
-                // Sketch of a non-Ghost's Curse needs no target, `MoveSlotState::target`).
-                let pattern = pokemon
-                    .move_slot(slot_id)
-                    .filter(|slot| slot.move_id == move_id)
-                    .and_then(|slot| slot.target)
-                    .unwrap_or_else(|| compiled.dex.move_by_id(move_id).unwrap().target);
-                // Showdown `chooseMove`: a non-Ghost's Curse takes its `nonGhostTarget` (itself),
-                // so a script names no target; `resolveAction` then draws a foe for it, where a
-                // Ghost by the time it moves (a Ghost Terastallization) aims (R-M9-37).
-                let pattern = match compiled.dex.move_by_id(move_id).unwrap().non_ghost_target {
-                    Some(non_ghost)
-                        if !pokemon_battle_engine::engine::has_type(
-                            compiled.engine.state(),
-                            &compiled.rules,
-                            pokemon,
-                            pokemon_battle_engine::dex::PokemonType::Ghost,
-                        ) =>
-                    {
-                        non_ghost
-                    }
-                    _ => pattern,
-                };
+                // The choice's target type (Showdown `chooseMove`, `engine::choice_target`: a Max
+                // or Z-Move's own, else the request's, `getMoves`): a
+                // copied slot keeps where the copied use went (a Sketch of a non-Ghost's Curse
+                // needs no target); a non-Ghost's Curse takes its `nonGhostTarget` (itself), so a
+                // script names no target and `resolveAction` then draws a foe for it, where a
+                // Ghost by the time it moves aims (R-M9-37); a Terapagos-Stellar's Tera
+                // Starstorm needs none either.
+                let pattern = pokemon_battle_engine::engine::choice_target(
+                    compiled.engine.state(),
+                    &compiled.rules,
+                    &compiled.dex,
+                    pokemon.id(),
+                    compiled.dex.move_by_id(move_id).unwrap(),
+                    pokemon
+                        .move_slot(slot_id)
+                        .filter(|slot| slot.move_id == move_id)
+                        .and_then(|slot| slot.target),
+                    mechanic,
+                );
                 // A locked action aims as its lock does (Showdown `chooseMove`'s
                 // `lockedMoveTargetLoc`; its choice names none): no target for it by default.
                 let target = match pokemon.hard_lock() {

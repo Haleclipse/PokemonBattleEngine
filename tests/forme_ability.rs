@@ -1,6 +1,9 @@
 //! L1 tests for the abilities tied to one species' formes (DESIGN.md §43.4, R-N.3): what the
 //! replay cannot see — the generation's values, a whole disguise's neutral effectiveness, and
 //! the once-a-battle flags that outlive a switch.
+
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -99,10 +102,13 @@ fn play(engine: &mut BattleEngine, user_slot: MoveSlot, foe_slot: MoveSlot) {
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, USER, SideId::P2, user_slot),
-            choice(SideId::P2, FOE, SideId::P1, foe_slot),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, USER, SideId::P2, user_slot),
+                choice(SideId::P2, FOE, SideId::P1, foe_slot),
+            ]
+            .map(|choice| support_choices::named_only(engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
 }

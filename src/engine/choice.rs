@@ -438,10 +438,14 @@ pub fn choice_options(
                                 .or_else(|| errors().next())
                         })
                         .flatten();
-                    let pattern = slot_state.target.unwrap_or_else(|| {
-                        dex.move_by_id(slot_state.move_id)
-                            .map_or(crate::rules::TargetPattern::SelectedAdjacent, |m| m.target)
-                    });
+                    let pattern = dex.move_by_id(slot_state.move_id).map_or(
+                        slot_state
+                            .target
+                            .unwrap_or(crate::rules::TargetPattern::SelectedAdjacent),
+                        |move_def| {
+                            request_target(state, rules, pokemon, move_def, slot_state.target)
+                        },
+                    );
                     Some(MoveOption {
                         slot,
                         move_id: slot_state.move_id,
@@ -1151,10 +1155,37 @@ fn usable_move(
     if locked {
         return Ok(None);
     }
-    // Showdown `chooseMove`: a Pokémon Dynamaxed, or Dynamaxing with this choice, aims its
-    // Max Move (`getMaxMove`: Max Guard for a status move, the type's Max Move otherwise),
-    // whatever the base move's target.
-    let dynamaxed = dynamax
+    let pattern = choice_target(
+        state,
+        rules,
+        dex,
+        actor,
+        move_def,
+        locked_outside
+            .is_none()
+            .then_some(move_slot.target)
+            .flatten(),
+        mechanic,
+    );
+    Ok(Some(pattern))
+}
+
+/// The target type a move's choice answers to (Showdown `chooseMove`'s `targetType`): its
+/// request entry's (`request_target`), but a Pokémon Dynamaxed, or Dynamaxing with this choice,
+/// aims its Max Move (`getMaxMove`: Max Guard for a status move, the type's Max Move otherwise),
+/// and a Z-Move its own (`dex.moves.get(zMove).target`: a damaging move's Z-Move takes a target
+/// where the base move had none, Mirror Coat's Shattered Psyche, R-M9-34; a status move's is the
+/// move itself). Shared with the replay driver, which names a target only where it is chosen.
+pub fn choice_target(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
+    actor: PokemonId,
+    move_def: &ResolvedMove,
+    slot_target: Option<crate::rules::TargetPattern>,
+    mechanic: Option<MechanicChoice>,
+) -> crate::rules::TargetPattern {
+    let dynamaxed = mechanic == Some(MechanicChoice::Dynamax)
         || state
             .pokemon(actor)
             .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Dynamax));
@@ -1163,39 +1194,47 @@ fn usable_move(
         .flatten()
         .and_then(|max_move| dex.move_by_id(max_move))
         .map(|max_move| max_move.target);
-    // ... and a Z-Move its own (`targetType = dex.moves.get(zMove).target`): a damaging
-    // move's Z-Move takes a target where the base move had none (Mirror Coat's Shattered
-    // Psyche, R-M9-34); a status move's is the move itself.
     let z_target = (mechanic == Some(MechanicChoice::ZMove))
         .then(|| crate::engine::z_move_execution(state, rules, dex, actor, move_def))
         .flatten()
         .map(|z| z.move_def.target);
-    // Showdown `getMoves`: Pollen Puff aims only at a foe while its user is under Heal Block.
-    let pattern = if let Some(pattern) = max_target.or(z_target) {
-        pattern
-    } else if move_def.behavior.ally_heal.is_some()
-        && state
-            .pokemon(actor)
-            .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::HealBlock))
+    match max_target.or(z_target) {
+        Some(pattern) => pattern,
+        None => match state.pokemon(actor) {
+            Some(pokemon) => request_target(state, rules, pokemon, move_def, slot_target),
+            None => move_def.target,
+        },
+    }
+}
+
+/// The target type a move's request entry shows, and its choice answers to (Showdown
+/// `getMoves`): the slot's own — a copy keeps where the use it copied went
+/// (`MoveSlotState::target`) — else the move's; but Curse as its user's type has it
+/// (`nonGhostTarget`), Pollen Puff at a foe alone while its user is under Heal Block, and a
+/// Terapagos-Stellar's Tera Starstorm at all adjacent foes.
+pub fn request_target(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: &PokemonState,
+    move_def: &ResolvedMove,
+    slot_target: Option<crate::rules::TargetPattern>,
+) -> crate::rules::TargetPattern {
+    if move_def.behavior.ally_heal.is_some()
+        && pokemon.volatiles.contains(VolatileConditionKind::HealBlock)
     {
-        crate::rules::TargetPattern::SelectedAdjacentFoe
-    } else if let Some(pattern) = move_def.non_ghost_target
-        && state.pokemon(actor).is_some_and(|p| {
-            !crate::engine::has_type(state, rules, p, crate::dex::PokemonType::Ghost)
-        })
+        return crate::rules::TargetPattern::SelectedAdjacentFoe;
+    }
+    if let Some(pattern) = move_def.non_ghost_target
+        && !crate::engine::has_type(state, rules, pokemon, crate::dex::PokemonType::Ghost)
     {
-        // Showdown `getMoves`: Curse as its user's type has it (`nonGhostTarget`).
-        pattern
-    } else {
-        // Showdown `moveSlot.target`: a copy keeps where the use it copied went
-        // (`MoveSlotState::target`).
-        locked_outside
-            .is_none()
-            .then_some(move_slot.target)
-            .flatten()
-            .unwrap_or(move_def.target)
-    };
-    Ok(Some(pattern))
+        return pattern;
+    }
+    if move_def.behavior.tera_starstorm
+        && crate::engine::species_of(pokemon) == Some(crate::ids::SpeciesId::TERAPAGOS_STELLAR)
+    {
+        return crate::rules::TargetPattern::AllAdjacentFoes;
+    }
+    slot_target.unwrap_or(move_def.target)
 }
 
 /// The declared target of a move aimed by `pattern`. Showdown validates the target *position*
@@ -1208,6 +1247,15 @@ fn target_valid(
     pattern: crate::rules::TargetPattern,
     target: Option<DeclaredTarget>,
 ) -> Result<(), ChoiceError> {
+    // Showdown `chooseMove`: a move whose target is not chosen (`targetTypeChoices`) refuses
+    // one named ("You can't choose a target for …").
+    if let Some(DeclaredTarget(position)) = target
+        && !pattern.is_chosen()
+    {
+        return Err(ChoiceError::InvalidTarget(TargetError::TargetNotTaken(
+            position,
+        )));
+    }
     match rules
         .targeting
         .accepts(&rules.topology, state, actor, pattern, target)

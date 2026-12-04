@@ -2,6 +2,9 @@
 //! carry a forme's species, types and ability and damage carries its stats, but not the values
 //! it will go back to when it leaves — nor the `notransform` step of `ignoringAbility`, which
 //! only shows through a suppressible ability's handler not running.
+
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -56,10 +59,13 @@ fn play_one_turn(engine: &mut BattleEngine) {
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, USER, SideId::P2),
-            choice(SideId::P2, FOE, SideId::P1),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, USER, SideId::P2),
+                choice(SideId::P2, FOE, SideId::P1),
+            ]
+            .map(|choice| support_choices::named_only(engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
 }

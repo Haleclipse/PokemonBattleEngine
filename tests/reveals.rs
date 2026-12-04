@@ -5,6 +5,8 @@
 //! checks that no view claims more than Showdown shows; these check that the views know what it
 //! does show.
 
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -127,7 +129,11 @@ impl Arena {
         self.engine =
             BattleEngine::restore(self.rules.clone(), self.dex.clone(), snapshot).unwrap();
         let choices = [self.choice(SideId::P1, p1), self.choice(SideId::P2, p2)];
-        self.engine.submit_turn_choices(choices).unwrap();
+        self.engine
+            .submit_turn_choices(
+                choices.map(|choice| support_choices::named_only(&self.engine, choice)),
+            )
+            .unwrap();
         loop {
             match self.engine.step().unwrap() {
                 EngineStep::Progressed { .. } => {}

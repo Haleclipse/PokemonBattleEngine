@@ -1,5 +1,8 @@
 //! L1 tests for Transform (DESIGN.md R280): what the replay cannot see. A copied move's
 //! max PP shows in no frame (Gen 5+ 5, Gen 1-4 the user's own full max PP).
+
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -56,10 +59,13 @@ fn copied_pp(generation: Generation) -> Vec<(u8, u8)> {
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, MEW, SideId::P2),
-            choice(SideId::P2, SNORLAX, SideId::P1),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, MEW, SideId::P2),
+                choice(SideId::P2, SNORLAX, SideId::P1),
+            ]
+            .map(|choice| support_choices::named_only(&engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     let mew = engine.state().pokemon(MEW).unwrap();

@@ -32,6 +32,22 @@ pub enum TargetPattern {
     Field,
 }
 
+impl TargetPattern {
+    /// Whether a choice names the target (Showdown `targetTypeChoices`: `normal`, `any`,
+    /// `adjacentAlly`, `adjacentAllyOrSelf`, `adjacentFoe`); for any other a choice names none.
+    pub fn is_chosen(self) -> bool {
+        matches!(
+            self,
+            Self::SelectedAny
+                | Self::SelectedAdjacent
+                | Self::SelectedFoe
+                | Self::SelectedAdjacentFoe
+                | Self::Ally
+                | Self::AllyOrSelf
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeclaredTarget(pub PositionId);
 
@@ -90,6 +106,9 @@ pub enum TargetError {
     WrongSide(PositionId),
     NotAdjacent(PositionId),
     SelfNotAllowed(PositionId),
+    /// A target named for a move whose target is not chosen (Showdown `chooseMove`: "You can't
+    /// choose a target for …"): a spread move, a self or side move, a random one.
+    TargetNotTaken(PositionId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -3,6 +3,9 @@
 //! check passed or not, so only the roll tells whether Rage leaves its user raging; Gen 2's count
 //! is no frame's, and a damage of 1 it multiplies draws the random factor; the count stops at 255;
 //! Gen 1's lock refuses every other choice, which no script can try.
+
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -54,10 +57,13 @@ fn turn(
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, A, SideId::P2),
-            choice(SideId::P2, B, SideId::P1),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, A, SideId::P2),
+                choice(SideId::P2, B, SideId::P1),
+            ]
+            .map(|choice| support_choices::named_only(&engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     (

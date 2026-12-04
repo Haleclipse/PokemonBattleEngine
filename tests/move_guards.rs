@@ -1,6 +1,9 @@
 //! L1 tests for the K.9a abilities (DESIGN.md R275): what the replay cannot see. Anticipation
 //! and Forewarn only announce, Forewarn's draw names a move no frame shows, and Soundproof's
 //! `onAllyTryHitSide` announces a partner's sound move without stopping it.
+
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -85,10 +88,13 @@ fn turn(rules: &ResolvedRules, engine: &mut BattleEngine) {
             .collect(),
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, [P1A, P1B], SideId::P2),
-            choice(SideId::P2, [P2A, P2B], SideId::P1),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, [P1A, P1B], SideId::P2),
+                choice(SideId::P2, [P2A, P2B], SideId::P1),
+            ]
+            .map(|choice| support_choices::named_only(engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
 }

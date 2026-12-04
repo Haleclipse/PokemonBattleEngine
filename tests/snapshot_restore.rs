@@ -5,6 +5,8 @@
 //! they hold of the teams as registered, before the battle (the pre-battle session, §45.5), and
 //! the battle itself may break them.
 
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -203,23 +205,26 @@ fn a_battle_decided_by_a_replacements_spikes_restores() {
     ));
     let turn = |engine: &mut BattleEngine, slot: u8, target| {
         engine
-            .submit_turn_choices([
-                SideChoice {
-                    side: SideId::P1,
-                    actions: vec![SlotChoice {
-                        actor: A,
-                        action: ActionChoice::Move {
-                            slot: MoveSlot::new(slot).unwrap(),
-                            target,
-                            mechanic: None,
-                        },
-                    }],
-                },
-                SideChoice {
-                    side: SideId::P2,
-                    actions: vec![first_move(B, None)],
-                },
-            ])
+            .submit_turn_choices(
+                [
+                    SideChoice {
+                        side: SideId::P1,
+                        actions: vec![SlotChoice {
+                            actor: A,
+                            action: ActionChoice::Move {
+                                slot: MoveSlot::new(slot).unwrap(),
+                                target,
+                                mechanic: None,
+                            },
+                        }],
+                    },
+                    SideChoice {
+                        side: SideId::P2,
+                        actions: vec![first_move(B, None)],
+                    },
+                ]
+                .map(|choice| support_choices::named_only(&*engine, choice)),
+            )
             .unwrap();
     };
     // Spikes, then Swift (which never misses in Gen 2) on the last but one.

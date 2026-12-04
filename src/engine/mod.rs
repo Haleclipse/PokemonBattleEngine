@@ -62,9 +62,9 @@ pub use before_move::{
 pub use choice::{
     ActionChoice, ActorActions, ActorOptions, ChoiceError, ChoiceOptions, ForcedReplacement,
     ForcedSwitchChoice, LegalActions, MaxMoveOption, MechanicChoice, MechanicOptions, MoveOption,
-    ReviveChoice, SideChoice, SlotChoice, Trapped, ZMoveOption, choice_options, legal_actions,
-    mechanic_options, must_struggle, trapped_at_turn_end, trapped_by, trapped_by_ability,
-    validate_side_choice,
+    ReviveChoice, SideChoice, SlotChoice, Trapped, ZMoveOption, choice_options, choice_target,
+    legal_actions, mechanic_options, must_struggle, request_target, trapped_at_turn_end,
+    trapped_by, trapped_by_ability, validate_side_choice,
 };
 pub(crate) use context::PendingFaints;
 pub use context::STAGED_STATS;

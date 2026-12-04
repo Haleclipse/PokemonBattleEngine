@@ -4,6 +4,9 @@
 //! evasion reaches the user's accuracy (issues.md I87), Gen 3 none of it (I88), Gen 4+ only a
 //! lowered one — is pinned here; and whether identifying again succeeds (Gen 3-4, I89) leaves
 //! no trace in a frame.
+
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -171,10 +174,13 @@ fn identify_again(
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, A, SideId::P2),
-            choice(SideId::P2, B, SideId::P1),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, A, SideId::P2),
+                choice(SideId::P2, B, SideId::P1),
+            ]
+            .map(|choice| support_choices::named_only(&engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     assert!(engine.state().rng.semantic_tape_exhausted());

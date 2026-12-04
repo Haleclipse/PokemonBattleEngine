@@ -130,11 +130,12 @@ fn commander_traps_both_and_cancels_the_tatsugiris_action() {
     // cancelled before the turn (`onBeforeTurn`).
     let topology = engine.rules().topology();
     let choice = |side: SideId, actions: Vec<SlotChoice>| SideChoice { side, actions };
-    let slot = |actor: PokemonId, index: u8, target: SideId| SlotChoice {
+    // Order Up names its target; Harden, a self move, names none (Showdown `chooseMove`).
+    let slot = |actor: PokemonId, index: u8, target: Option<SideId>| SlotChoice {
         actor,
         action: ActionChoice::Move {
             slot: MoveSlot::new(index).unwrap(),
-            target: Some(DeclaredTarget(topology.position(target, 0).unwrap())),
+            target: target.map(|side| DeclaredTarget(topology.position(side, 0).unwrap())),
             mechanic: None,
         },
     };
@@ -142,12 +143,9 @@ fn commander_traps_both_and_cancels_the_tatsugiris_action() {
         .submit_turn_choices([
             choice(
                 SideId::P1,
-                vec![slot(DONDOZO, 0, SideId::P2), slot(TATSUGIRI, 0, SideId::P1)],
+                vec![slot(DONDOZO, 0, Some(SideId::P2)), slot(TATSUGIRI, 0, None)],
             ),
-            choice(
-                SideId::P2,
-                vec![slot(FOE, 0, SideId::P2), slot(FOE2, 0, SideId::P2)],
-            ),
+            choice(SideId::P2, vec![slot(FOE, 0, None), slot(FOE2, 0, None)]),
         ])
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}

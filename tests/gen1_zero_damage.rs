@@ -4,6 +4,8 @@
 //! plans the accuracy from the `-miss` line), so the decision is driven here through the tape:
 //! the accuracy check passes and the critical-hit check is made before the damage comes to 0.
 
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -73,10 +75,13 @@ fn a_jump_kick_the_type_chart_takes_to_zero_misses_and_crashes() {
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, KICKER, SideId::P2),
-            choice(SideId::P2, BAT, SideId::P1),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, KICKER, SideId::P2),
+                choice(SideId::P2, BAT, SideId::P1),
+            ]
+            .map(|choice| support_choices::named_only(&engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     assert!(engine.state().rng.semantic_tape_exhausted());

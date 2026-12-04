@@ -6,6 +6,8 @@
 //! critical-hit roll from Showdown's `-crit`, which a Lucky Chant side never shows — nor the
 //! `-unboost` of a Gen 2 secondary (rolled even at 100 %) that Mist stopped.
 
+#[path = "support/choices.rs"]
+mod support_choices;
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
@@ -356,10 +358,13 @@ fn speed_drop_through_mist(generation: Generation, attack: &str) -> i8 {
         }],
     };
     engine
-        .submit_turn_choices([
-            choice(SideId::P1, MEW, None),
-            choice(SideId::P2, LAX, Some((SideId::P1, 0))),
-        ])
+        .submit_turn_choices(
+            [
+                choice(SideId::P1, MEW, None),
+                choice(SideId::P2, LAX, Some((SideId::P1, 0))),
+            ]
+            .map(|choice| support_choices::named_only(&engine, choice)),
+        )
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     assert!(
