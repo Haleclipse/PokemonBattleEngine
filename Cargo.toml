@@ -35,3 +35,12 @@ harness = false
 [[bench]]
 name = "instructions"
 harness = false
+
+# Release with link-time optimisation (DESIGN.md §48.5): thin LTO and one codegen unit, battles
+# about 10% faster (9-11% measured, R-M11-250) for about three times the build. For measuring and for a host's build;
+# `release` stays as it is, since the Nightly, the self-diff and the replays rebuild with it often.
+# A library's profiles do not reach the crates that depend on it: a host sets its own (README).
+[profile.release-lto]
+inherits = "release"
+lto = "thin"
+codegen-units = 1

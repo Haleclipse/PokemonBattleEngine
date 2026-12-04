@@ -64,6 +64,7 @@ cargo run --example singles_turn
 ```
 
 - `rust-toolchain.toml` 锁定工具链；`scripts/check.sh` 与 `.github/workflows/ci.yml` 执行相同的检查。
+- `cargo build --profile release-lto`：thin LTO、单个代码生成单元，对局约快 10%（实测 9–11%），构建时间约为三倍。库的 profile 不会作用到依赖它的工作区，推演、训练等宿主可在自己的 `Cargo.toml` 里设同样的 `lto = "thin"`、`codegen-units = 1`；不需要从 panic 恢复的，再加 `panic = "abort"`。
 - 数据快照与 oracle 录制都提交在仓库里，构建和测试不需要 Node，也不联网。
 
 ## 验证
