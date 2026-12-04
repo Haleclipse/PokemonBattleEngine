@@ -1,8 +1,6 @@
 //! The start: the chosen Pokémon of two registered teams built into the battle's state, the
 //! way Showdown's `Side` builds them, and the engine created from it.
 
-use std::sync::Arc;
-
 use crate::BattleEngine;
 use crate::dex::{Nature, PokemonSet, PokemonType, SetError, StatSpread, build_pokemon};
 use crate::format::{Named, Stats, TeamSet};
@@ -35,7 +33,7 @@ impl SessionFormat<'_> {
             rng: BattleRng,
         ) -> Result<BattleEngine, SessionError> {
             let state = self.state(chosen, rng)?;
-            let rules = Arc::new(self.rules()?);
+            let rules = self.battle_rules()?;
             BattleEngine::create_new(rules, self.dex.clone(), state).map_err(SessionError::Init)
         }
     );

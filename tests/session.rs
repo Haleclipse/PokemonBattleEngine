@@ -691,6 +691,109 @@ fn a_session_restores_under_its_own_registration_only() {
     );
 }
 
+/// A team validated once (`validate_team`) registers in a clone of the format as its sets would
+/// (DESIGN.md §48.5): the same registration, the open genders drawn from the session's own seed
+/// — the same session and battle, seed for seed, with or without picks and preview.
+#[test]
+fn a_validated_team_registers_as_its_sets_would() {
+    for format in [
+        "gen9ou",
+        "gen9vgc2025regi",
+        "gen8doublesou",
+        "gen4ou",
+        "gen1ou",
+    ] {
+        let once = SessionFormat::new(library(), format).unwrap();
+        let teams = [0, 1].map(|index| once.validate_team(fixture_team(format, index)).unwrap());
+        for seed in 0..4 {
+            let mut validated = BattleSession::new(once.clone(), seed);
+            for (side, team) in [SideId::P1, SideId::P2].into_iter().zip(&teams) {
+                validated.register_validated(side, team.clone()).unwrap();
+            }
+            let mut plain = registered(format, seed);
+            for session in [&mut validated, &mut plain] {
+                if let SessionRequest::Choose { sides, .. } = session.request() {
+                    for side in sides {
+                        session.choose(side, choice("2413")).unwrap();
+                    }
+                }
+            }
+            assert_eq!(
+                validated.snapshot(),
+                plain.snapshot(),
+                "{format}, seed {seed}"
+            );
+            assert!(validated.engine().is_some(), "{format}");
+        }
+    }
+}
+
+/// A validated team is the format's: another format's session — or the same format under
+/// another rule — refuses it, as it refuses a second registration of a side or one once the
+/// choice is open; the problems of a team the format refuses are the ones `register` reports.
+#[test]
+fn a_validated_team_registers_under_its_own_format_only() {
+    let format = "gen9vgc2025regi";
+    let vgc = SessionFormat::new(library(), format).unwrap();
+    let team = vgc.validate_team(fixture_team(format, 0)).unwrap();
+    assert_eq!(team.sets().len(), 6);
+
+    let elsewhere = SessionFormat::new(library(), "gen9doublesou").unwrap();
+    let mut session = BattleSession::new(elsewhere, 1);
+    assert_eq!(
+        session.register_validated(SideId::P1, team.clone()),
+        Err(SessionError::FingerprintMismatch)
+    );
+    let banned = SessionFormat::with_custom(library(), format, &["-Pikachu".to_string()]).unwrap();
+    assert_eq!(
+        BattleSession::new(banned, 1).register_validated(SideId::P1, team.clone()),
+        Err(SessionError::FingerprintMismatch)
+    );
+
+    let mut session = BattleSession::new(vgc.clone(), 1);
+    session
+        .register_validated(SideId::P1, team.clone())
+        .unwrap();
+    assert_eq!(
+        session.register_validated(SideId::P1, team.clone()),
+        Err(SessionError::AlreadyDone(SideId::P1))
+    );
+    session
+        .register_validated(SideId::P2, team.clone())
+        .unwrap();
+    assert_eq!(
+        session.register_validated(SideId::P2, team),
+        Err(SessionError::WrongPhase(SessionPhase::Choosing))
+    );
+
+    let mut illegal = fixture_team(format, 0);
+    illegal[5].item = illegal[0].item.clone();
+    let Err(SessionError::Team { problems, .. }) =
+        BattleSession::new(vgc.clone(), 1).register(SideId::P1, illegal.clone())
+    else {
+        panic!("registered");
+    };
+    assert_eq!(vgc.validate_team(illegal), Err(problems));
+}
+
+/// A clone of a format is the same registration, and every format of a generation reads the
+/// one dex (`DexResolver::shared`): made once, not per session.
+#[test]
+fn a_format_s_clone_is_the_same_registration_over_the_shared_dex() {
+    let ou = SessionFormat::new(library(), "gen9ou").unwrap();
+    assert_eq!(ou.clone().fingerprint(), ou.fingerprint());
+    let vgc = SessionFormat::new(library(), "gen9vgc2025regi").unwrap();
+    assert!(std::sync::Arc::ptr_eq(ou.dex(), vgc.dex()));
+    assert!(std::sync::Arc::ptr_eq(ou.dex(), ou.clone().dex()));
+    assert_eq!(
+        ou.dex().fingerprint(),
+        pokemon_battle_engine::dex::DexResolver::resolve(pokemon_battle_engine::Generation::Gen9)
+            .fingerprint()
+    );
+    let gen4 = SessionFormat::new(library(), "gen4ou").unwrap();
+    assert!(!std::sync::Arc::ptr_eq(ou.dex(), gen4.dex()));
+}
+
 /// The view a restored session gives: the same as the session it was taken of.
 fn whole_view_before(
     snapshot: &pokemon_battle_engine::session::SessionSnapshot,

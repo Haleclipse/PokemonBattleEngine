@@ -9,7 +9,10 @@
 //! - **Before it:** a [`FormatLibrary`] of format data, a [`SessionFormat`], a [`BattleSession`]
 //!   — each side registers a [`TeamSet`] list (validated as Showdown validates it), sees the
 //!   other's Team Preview ([`BattleSession::view`]), may accept open team sheets, and chooses
-//!   what it brings ([`TeamChoice`]); the session then starts the [`BattleEngine`].
+//!   what it brings ([`TeamChoice`]); the session then starts the [`BattleEngine`]. A host that
+//!   plays many battles makes the [`SessionFormat`] once and clones it for each session, and
+//!   validates each team once ([`SessionFormat::validate_team`], then
+//!   [`BattleSession::register_validated`]).
 //! - **During it:** [`BattleEngine::step`] runs the battle until it asks for something
 //!   ([`EngineStep::Awaiting`] a [`BattleRequest`]) or ends ([`EngineStep::Finished`]). What a
 //!   side may choose is [`BattleEngine::choice_options`]; its choices go to
@@ -222,6 +225,7 @@ pub use rules::{DeclaredTarget, TargetError, TargetPattern};
 pub use session::{
     BattleSession, PreviewEntry, SessionError, SessionFormat, SessionPhase, SessionRequest,
     SessionSnapshot, SessionView, SetBuildError, TeamChoice, TeamChoiceError, TeamSlot,
+    ValidatedTeam,
 };
 pub use snapshot::SnapshotError;
 pub use spec::{BattleMode, FormatId, Generation};

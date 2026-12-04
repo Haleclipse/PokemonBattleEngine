@@ -2,7 +2,7 @@
 //! the registration of a team.
 
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::dex::{DexResolver, ResolvedDex};
 use crate::engine::BattleInitError;
@@ -49,7 +49,8 @@ pub enum SessionError {
     AlreadyDone(SideId),
     /// A team choice Showdown's `chooseTeam` refuses.
     Choice(TeamChoiceError),
-    /// A snapshot of another registration: the format's rules, its data or the dex changed.
+    /// A snapshot — or a `ValidatedTeam` — of another registration: another format, or the
+    /// format's rules, its data or the dex changed.
     FingerprintMismatch,
 }
 
@@ -199,7 +200,42 @@ pub struct RegisteredTeam {
     pub learnsets_checked: bool,
 }
 
-/// A format as the session reads it.
+/// A team Showdown's validator admitted under a format ([`SessionFormat::validate_team`]), its
+/// sets normalised, its open genders not yet drawn: what [`BattleSession::register_validated`]
+/// registers in any session of that format without validating it again — the same
+/// registration, and with the same seed the same battle, as [`BattleSession::register`] of the
+/// sets it was made from (DESIGN.md §48.5).
+///
+/// [`BattleSession::register_validated`]: super::BattleSession::register_validated
+/// [`BattleSession::register`]: super::BattleSession::register
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidatedTeam {
+    pub(super) sets: Vec<TeamSet>,
+    pub(super) learnsets_checked: bool,
+    /// The fingerprint of the format that admitted it.
+    pub(super) registration: String,
+}
+
+impl ValidatedTeam {
+    /// The sets as the validator normalised them.
+    pub fn sets(&self) -> &[TeamSet] {
+        &self.sets
+    }
+
+    /// The team as `side` registers it.
+    pub(super) fn registered(self, side: SideId) -> RegisteredTeam {
+        RegisteredTeam {
+            side,
+            sets: self.sets,
+            learnsets_checked: self.learnsets_checked,
+        }
+    }
+}
+
+/// A format as the session reads it. A clone is the same format, for another session: a host
+/// that plays many battles of a format makes it once (the dex is shared, the validator borrows
+/// the library) and clones it for each.
+#[derive(Clone)]
 pub struct SessionFormat<'d> {
     pub(super) validator: TeamValidator<'d>,
     pub(super) rules: FormatRules,
@@ -208,6 +244,16 @@ pub struct SessionFormat<'d> {
     pub(super) spec: BattleSpec,
     pub(super) library: &'d FormatLibrary,
     pub(super) dex: Arc<ResolvedDex>,
+    /// What every session of the format reads alike, worked out at its first call and shared
+    /// by the clones, made before it or after.
+    worked_out: Arc<WorkedOut>,
+}
+
+/// `SessionFormat::fingerprint` and the battle's rules.
+#[derive(Default)]
+struct WorkedOut {
+    registration: OnceLock<String>,
+    rules: OnceLock<Result<Arc<ResolvedRules>, SessionError>>,
 }
 
 impl<'d> SessionFormat<'d> {
@@ -248,7 +294,7 @@ impl<'d> SessionFormat<'d> {
                     OpenTeamSheets::No
                 },
             };
-            let dex = Arc::new(DexResolver::resolve(spec.generation));
+            let dex = DexResolver::shared(spec.generation);
             Ok(Self {
                 library: validator.library,
                 validator,
@@ -257,6 +303,7 @@ impl<'d> SessionFormat<'d> {
                 visibility,
                 spec,
                 dex,
+                worked_out: Arc::default(),
             })
         }
     );
@@ -290,6 +337,13 @@ impl<'d> SessionFormat<'d> {
     /// restored. (The battle's own snapshot carries the battle rules' fingerprint, which covers
     /// only the switches the engine reads: a new ban list does not touch a battle under way.)
     pub fn fingerprint(&self) -> String {
+        self.worked_out
+            .registration
+            .get_or_init(|| self.work_out_fingerprint())
+            .clone()
+    }
+
+    fn work_out_fingerprint(&self) -> String {
         let text = format!(
             "format {}\ntable {}\nlearnsets {}\n{}\n{}",
             self.validator.format.id,
@@ -324,6 +378,30 @@ impl<'d> SessionFormat<'d> {
         }
     );
 
+    /// `rules`, resolved once for every battle of the format (they are immutable, and each
+    /// battle holds them behind an `Arc`).
+    pub(super) fn battle_rules(&self) -> Result<Arc<ResolvedRules>, SessionError> {
+        self.worked_out
+            .rules
+            .get_or_init(|| self.rules().map(Arc::new))
+            .clone()
+    }
+
+    /// Showdown's validation of a team, once for the many sessions it may play in: the team as
+    /// [`ValidatedTeam`], or Showdown's problems, word for word.
+    pub fn validate_team(&self, sets: Vec<TeamSet>) -> Result<ValidatedTeam, Vec<Problem>> {
+        let mut sets = sets;
+        let problems = self.validator.validate_team(&mut sets);
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+        Ok(ValidatedTeam {
+            sets,
+            learnsets_checked: self.validator.checks_learnsets(),
+            registration: self.fingerprint(),
+        })
+    }
+
     internal!(
         /// Registers a side's team: `validate`, then `draw_genders`.
         pub fn register(
@@ -343,17 +421,11 @@ impl<'d> SessionFormat<'d> {
         pub fn validate(
             &self,
             side: SideId,
-            mut sets: Vec<TeamSet>,
+            sets: Vec<TeamSet>,
         ) -> Result<RegisteredTeam, SessionError> {
-            let problems = self.validator.validate_team(&mut sets);
-            if !problems.is_empty() {
-                return Err(SessionError::Team { side, problems });
-            }
-            Ok(RegisteredTeam {
-                side,
-                sets,
-                learnsets_checked: self.validator.checks_learnsets(),
-            })
+            self.validate_team(sets)
+                .map(|team| team.registered(side))
+                .map_err(|problems| SessionError::Team { side, problems })
         }
     );
 

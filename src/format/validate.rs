@@ -209,6 +209,7 @@ fn nothing() -> ThingFacts {
 }
 
 /// A format's team validator.
+#[derive(Clone)]
 pub struct TeamValidator<'d> {
     pub format: &'d FormatEntry,
     pub library: &'d FormatLibrary,

@@ -2,15 +2,13 @@
 //! previews the teams or has picks — each orders its team and picks, then the battle starts and
 //! belongs to the engine. Each side's choice stays its own until both have chosen.
 
-use std::sync::Arc;
-
 use crate::BattleEngine;
 use crate::engine::BattleSnapshot;
 use crate::format::TeamSet;
 use crate::ids::SideId;
 use crate::state::BattleRng;
 
-use super::format::{OpenTeamSheets, RegisteredTeam, SessionError, SessionFormat};
+use super::format::{OpenTeamSheets, RegisteredTeam, SessionError, SessionFormat, ValidatedTeam};
 use super::view::PreviewEntry;
 
 /// A Pokémon's place in its side's registered team (0 first), not a battle id: before the
@@ -263,6 +261,34 @@ impl<'d> BattleSession<'d> {
             return Err(SessionError::AlreadyDone(side));
         }
         let team = self.format.validate(side, sets)?;
+        self.accept(side, team)
+    }
+
+    /// `register` of a team validated once for many sessions ([`SessionFormat::validate_team`]):
+    /// no validation again, and the registration `register` would have made — the genders it
+    /// leaves open drawn from this session's seed as `register` draws them, so the same seed
+    /// starts the same battle (DESIGN.md §48.5). A team another format admitted is refused
+    /// ([`SessionError::FingerprintMismatch`]).
+    pub fn register_validated(
+        &mut self,
+        side: SideId,
+        team: ValidatedTeam,
+    ) -> Result<(), SessionError> {
+        if self.phase != SessionPhase::Registering {
+            return Err(SessionError::WrongPhase(self.phase));
+        }
+        if self.registered[index(side)].is_some() {
+            return Err(SessionError::AlreadyDone(side));
+        }
+        if team.registration != self.format.fingerprint() {
+            return Err(SessionError::FingerprintMismatch);
+        }
+        self.accept(side, team.registered(side))
+    }
+
+    /// A side's team registered; once both are, the genders drawn and the team choice opened —
+    /// or the battle started.
+    fn accept(&mut self, side: SideId, team: RegisteredTeam) -> Result<(), SessionError> {
         self.registered[index(side)] = Some(team);
         if self.registered.iter().all(Option::is_some) {
             for team in self.registered.iter_mut().flatten() {
@@ -420,7 +446,7 @@ impl<'d> BattleSession<'d> {
         }
         let engine = match snapshot.battle {
             Some(battle) => Some(
-                BattleEngine::restore(Arc::new(format.rules()?), format.dex.clone(), battle)
+                BattleEngine::restore(format.battle_rules()?, format.dex.clone(), battle)
                     .map_err(SessionError::Init)?,
             ),
             None => None,

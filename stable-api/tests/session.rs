@@ -1,12 +1,13 @@
 //! A battle through the stable API alone (DESIGN.md §47.5): the pre-battle session, the first
-//! request, a fork by clone, a snapshot rewound, and a team the format refuses.
+//! request, a fork by clone, a snapshot rewound, a team the format refuses, and many battles of
+//! a format made once and of teams validated once (§48.5).
 
 mod common;
 
-use common::{library, next_request, started, teams};
+use common::{library, next_request, started, started_seeded, teams};
 use pokemon_battle_engine::{
-    BattleRequest, BattleSession, EngineStep, ProblemKind, SessionError, SessionFormat, SetField,
-    SideId, TraceMode,
+    BattleRequest, BattleSession, EngineStep, ProblemKind, SessionError, SessionFormat,
+    SessionRequest, SetField, SideId, TeamChoice, TraceMode,
 };
 
 #[test]
@@ -56,5 +57,36 @@ fn a_team_the_format_refuses_is_reported() {
             );
         }
         other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// A host's many battles: the format made once and cloned for each session, each team validated
+/// once and registered as it is — the battle each seed starts is the one `register` starts.
+#[test]
+fn many_battles_of_a_format_made_once_and_teams_validated_once() {
+    let format = SessionFormat::new(library(), "gen9vgc2025regi").expect("a target format");
+    let validated: Vec<_> = teams("gen9vgc2025regi")
+        .into_iter()
+        .map(|sets| format.validate_team(sets).expect("a team Showdown admits"))
+        .collect();
+    for seed in [7, 8, 9] {
+        let mut session = BattleSession::new(format.clone(), seed);
+        for (side, team) in [SideId::P1, SideId::P2].into_iter().zip(&validated) {
+            session
+                .register_validated(side, team.clone())
+                .expect("the format's own team");
+        }
+        if let SessionRequest::Choose { sides, .. } = session.request() {
+            for side in sides {
+                session
+                    .choose(side, TeamChoice::default())
+                    .expect("the team's own order");
+            }
+        }
+        let engine = session.engine().expect("the battle");
+        assert_eq!(
+            engine.snapshot(),
+            started_seeded("gen9vgc2025regi", seed).snapshot()
+        );
     }
 }

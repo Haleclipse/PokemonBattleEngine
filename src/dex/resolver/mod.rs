@@ -54,6 +54,17 @@ impl DexResolver {
         ResolvedDex::assemble(generation, fingerprint, moves, abilities, items, species)
     }
 
+    /// `resolve`'s dex, built once per generation and shared (DESIGN.md §48.5): the dex is
+    /// immutable and the committed snapshot its only input, so every format of a generation —
+    /// every session of it — reads the one copy.
+    pub fn shared(generation: Generation) -> std::sync::Arc<ResolvedDex> {
+        static SHARED: [std::sync::OnceLock<std::sync::Arc<ResolvedDex>>; 9] =
+            [const { std::sync::OnceLock::new() }; 9];
+        SHARED[usize::from(generation.number() - 1)]
+            .get_or_init(|| std::sync::Arc::new(Self::resolve(generation)))
+            .clone()
+    }
+
     /// Alias kept for existing tests and examples. Not a hand-written sample any more: it is
     /// the full snapshot-backed dex.
     pub fn demo(generation: Generation) -> ResolvedDex {
