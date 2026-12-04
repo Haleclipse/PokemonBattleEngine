@@ -71,6 +71,15 @@ impl ResolvedTargets {
     }
 }
 
+/// What a move aims at once its declared target is checked (`TargetingRules::aim`): one target,
+/// nothing (an Ally move with no ally), or the standing Pokémon of the pattern's positions around
+/// the user's.
+enum Aim {
+    One(ResolvedTarget),
+    Nothing,
+    Spread(PositionId),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "internals"), non_exhaustive)]
 pub enum TargetError {
@@ -163,6 +172,56 @@ impl TargetingRules {
         pattern: TargetPattern,
         declared: Option<DeclaredTarget>,
     ) -> Result<ResolvedTargets, TargetError> {
+        Ok(match self.aim(topology, state, actor, pattern, declared)? {
+            Aim::One(target) => ResolvedTargets::one(target),
+            Aim::Nothing => ResolvedTargets {
+                targets: InlineVec::new(),
+            },
+            Aim::Spread(actor_position) => {
+                let positions = match pattern {
+                    TargetPattern::AllFoes => topology.all_foes(actor_position),
+                    TargetPattern::AllAdjacentFoes => topology.adjacent_foes(actor_position),
+                    TargetPattern::AllAdjacent => topology.all_adjacent(actor_position),
+                    // Showdown `alliesAndSelf()`: the user's side in position order.
+                    _ => {
+                        let mut positions = Positions::new();
+                        positions.push(actor_position);
+                        positions.extend(topology.adjacent_allies(actor_position));
+                        positions.sort();
+                        positions
+                    }
+                };
+                ResolvedTargets {
+                    targets: self.resolve_positions(positions, topology, state),
+                }
+            }
+        })
+    }
+
+    /// `resolve` without listing the targets (DESIGN.md §48.5): whether it takes the declared
+    /// target, and if not why — the same checks, for a choice's validation.
+    pub fn accepts(
+        &self,
+        topology: &BattleTopology,
+        state: &BattleState,
+        actor: PokemonId,
+        pattern: TargetPattern,
+        declared: Option<DeclaredTarget>,
+    ) -> Result<(), TargetError> {
+        self.aim(topology, state, actor, pattern, declared)
+            .map(|_| ())
+    }
+
+    /// What `resolve` decides before it lists a target: the checks of the declared target, in
+    /// their order, and what the move then aims at.
+    fn aim(
+        &self,
+        topology: &BattleTopology,
+        state: &BattleState,
+        actor: PokemonId,
+        pattern: TargetPattern,
+        declared: Option<DeclaredTarget>,
+    ) -> Result<Aim, TargetError> {
         let actor_position = state
             .active_position(actor, topology)
             .ok_or(TargetError::ActorNotActive(actor))?;
@@ -172,50 +231,25 @@ impl TargetingRules {
             .side;
 
         match pattern {
-            TargetPattern::SelfOnly => Ok(ResolvedTargets::one(ResolvedTarget::Pokemon(actor))),
+            TargetPattern::SelfOnly => Ok(Aim::One(ResolvedTarget::Pokemon(actor))),
             // Whatever was declared: the foe in a single battle; with several, the Shell picks
             // one at random (`TargetRequired` → `random_retarget_candidates`).
-            TargetPattern::RandomAdjacentFoe => self.resolve(
+            TargetPattern::RandomAdjacentFoe => self.aim(
                 topology,
                 state,
                 actor,
                 TargetPattern::SelectedAdjacentFoe,
                 None,
             ),
-            TargetPattern::AllFoes => Ok(ResolvedTargets {
-                targets: self.resolve_positions(topology.all_foes(actor_position), topology, state),
-            }),
-            TargetPattern::AllAdjacentFoes => Ok(ResolvedTargets {
-                targets: self.resolve_positions(
-                    topology.adjacent_foes(actor_position),
-                    topology,
-                    state,
-                ),
-            }),
-            TargetPattern::AllAdjacent => Ok(ResolvedTargets {
-                targets: self.resolve_positions(
-                    topology.all_adjacent(actor_position),
-                    topology,
-                    state,
-                ),
-            }),
-            // Showdown `alliesAndSelf()`: the user's side in position order.
-            TargetPattern::UserAndAllies => {
-                let mut positions = Positions::new();
-                positions.push(actor_position);
-                positions.extend(topology.adjacent_allies(actor_position));
-                positions.sort();
-                Ok(ResolvedTargets {
-                    targets: self.resolve_positions(positions, topology, state),
-                })
-            }
+            TargetPattern::AllFoes
+            | TargetPattern::AllAdjacentFoes
+            | TargetPattern::AllAdjacent
+            | TargetPattern::UserAndAllies => Ok(Aim::Spread(actor_position)),
             TargetPattern::UserSide | TargetPattern::UserTeam => {
-                Ok(ResolvedTargets::one(ResolvedTarget::Side(actor_side)))
+                Ok(Aim::One(ResolvedTarget::Side(actor_side)))
             }
-            TargetPattern::OpponentSide => Ok(ResolvedTargets::one(ResolvedTarget::Side(
-                actor_side.other(),
-            ))),
-            TargetPattern::Field => Ok(ResolvedTargets::one(ResolvedTarget::Field)),
+            TargetPattern::OpponentSide => Ok(Aim::One(ResolvedTarget::Side(actor_side.other()))),
+            TargetPattern::Field => Ok(Aim::One(ResolvedTarget::Field)),
             TargetPattern::SelectedAny
             | TargetPattern::SelectedAdjacent
             | TargetPattern::SelectedFoe
@@ -229,12 +263,10 @@ impl TargetingRules {
                     Some(declared) => declared,
                     None if topology.active_slots_per_side() == 1 => match pattern {
                         TargetPattern::AllyOrSelf => {
-                            return Ok(ResolvedTargets::one(ResolvedTarget::Pokemon(actor)));
+                            return Ok(Aim::One(ResolvedTarget::Pokemon(actor)));
                         }
                         TargetPattern::Ally => {
-                            return Ok(ResolvedTargets {
-                                targets: InlineVec::new(),
-                            });
+                            return Ok(Aim::Nothing);
                         }
                         _ => DeclaredTarget(
                             topology
@@ -297,7 +329,7 @@ impl TargetingRules {
                     _ => unreachable!(),
                 }
 
-                Ok(ResolvedTargets::one(ResolvedTarget::Pokemon(target)))
+                Ok(Aim::One(ResolvedTarget::Pokemon(target)))
             }
         }
     }

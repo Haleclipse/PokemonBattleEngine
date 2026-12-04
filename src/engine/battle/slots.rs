@@ -53,6 +53,7 @@ impl BattleEngine {
     /// Showdown's `instaswitch` queued behind the residual); any other stays on the bench. The
     /// turn then goes on.
     pub fn resolve_revive(&mut self, choice: ReviveChoice) -> Result<TurnResult, BattleError> {
+        self.forget_request();
         let result = self.resolve_revive_inner(choice);
         if result.is_ok() {
             self.handed_back("resolve_revive");

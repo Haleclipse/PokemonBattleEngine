@@ -19,6 +19,7 @@ use crate::state::{
 impl BattleEngine {
     internal!(
         pub fn run_switch_in(&mut self, source: PokemonId) {
+            self.forget_request();
             self.run_switch_ins(&[source]);
         }
     );
@@ -340,6 +341,7 @@ impl BattleEngine {
 
     internal!(
         pub fn run_switch_in_ability(&mut self, source: PokemonId) {
+            self.forget_request();
             BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
                 .switch_in_ability(source);
         }
@@ -591,6 +593,7 @@ impl BattleEngine {
         /// fastest first by action speed (a Choice Scarf counts), ties shuffled. Call once, before
         /// the first step.
         pub fn run_lead_switch_ins(&mut self) {
+            self.forget_request();
             self.run_lead_switch_ins_inner();
             self.handed_back("run_lead_switch_ins");
         }

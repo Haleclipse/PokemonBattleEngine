@@ -225,6 +225,24 @@ pub fn mechanic_options(
     dex: &ResolvedDex,
     pokemon: PokemonId,
 ) -> MechanicOptions {
+    mechanic_options_with(
+        state,
+        rules,
+        dex,
+        pokemon,
+        must_struggle(state, rules, dex, pokemon),
+    )
+}
+
+/// `mechanic_options`, whether the Pokémon must Struggle known (`must_struggle`, asked once for
+/// all of a request's checks, DESIGN.md §48.5).
+fn mechanic_options_with(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
+    pokemon: PokemonId,
+    struggling: bool,
+) -> MechanicOptions {
     let mut options = MechanicOptions::default();
     let Some(poke) = state.pokemon(pokemon) else {
         return options;
@@ -233,7 +251,7 @@ pub fn mechanic_options(
     let locked = poke.hard_lock().is_some()
         || poke.semi_locked_move().is_some()
         || recharging(state, pokemon)
-        || must_struggle(state, rules, dex, pokemon);
+        || struggling;
     if locked {
         return options;
     }
@@ -392,7 +410,8 @@ pub fn choice_options(
             let pokemon = state.pokemon(actor)?;
             // `validate_move_action` without a mechanic, for every slot and target: whether the
             // Pokémon chooses its move at all, asked once; each slot's move once; each target.
-            let free = chooses_its_move(state, rules, dex, actor);
+            let struggling = must_struggle(state, rules, dex, actor);
+            let free = chooses_its_move_with(state, rules, actor, struggling);
             let moves: Vec<MoveOption> = pokemon
                 .move_slots()
                 .iter()
@@ -455,7 +474,7 @@ pub fn choice_options(
                 moves,
                 switches,
                 trapped,
-                mechanics: mechanic_options(state, rules, dex, actor),
+                mechanics: mechanic_options_with(state, rules, dex, actor, struggling),
                 locked,
             })
         })
@@ -652,7 +671,8 @@ pub fn legal_actions(
         .filter_map(|position| {
             let actor = state.pokemon_at_position(position.id, &rules.topology)?;
             let pokemon = state.pokemon(actor)?;
-            let free = chooses_its_move(state, rules, dex, actor);
+            let struggling = must_struggle(state, rules, dex, actor);
+            let free = chooses_its_move_with(state, rules, actor, struggling);
             let mut move_targets = [0u8; 4];
             for (index, _) in pokemon.move_slots().iter().enumerate().take(4) {
                 let Some(slot) = u8::try_from(index).ok().and_then(MoveSlot::new) else {
@@ -694,7 +714,7 @@ pub fn legal_actions(
                         ))
                     }),
             );
-            let mechanics = mechanic_options(state, rules, dex, actor);
+            let mechanics = mechanic_options_with(state, rules, dex, actor, struggling);
             Some(ActorActions {
                 actor,
                 position: position.id,
@@ -727,6 +747,74 @@ pub fn validate_side_choice(
     expected_side: SideId,
     choice: &SideChoice,
 ) -> Result<(), ChoiceError> {
+    validate_side_choice_known(state, rules, dex, expected_side, choice, None)
+}
+
+/// `validate_side_choice`, the request's legal actions known (`BattleEngine::legal_actions`,
+/// DESIGN.md §48.5): an action they list is taken as listed, and only one they do not list — or
+/// one they cannot answer for (a gimmick, a switch while maybe trapped) — is checked in full, for
+/// its error. They are made of the very checks it would run.
+pub(crate) fn validate_side_choice_known(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
+    expected_side: SideId,
+    choice: &SideChoice,
+    known: Option<&LegalActions>,
+) -> Result<(), ChoiceError> {
+    let listed = |actor: PokemonId, action: &ActionChoice| -> bool {
+        let Some(actions) = known.and_then(|known| known.actors().find(|a| a.actor == actor))
+        else {
+            return false;
+        };
+        let listed = match action {
+            ActionChoice::Move {
+                slot,
+                target,
+                mechanic: None,
+            } => {
+                let bit = match target {
+                    None => 1u8,
+                    Some(DeclaredTarget(position)) => {
+                        1u8.checked_shl(1 + position.index() as u32).unwrap_or(0)
+                    }
+                };
+                actions.move_targets[slot.index()] & bit != 0
+            }
+            ActionChoice::Switch { pokemon } => {
+                actions.trapped != Trapped::Maybe
+                    && pokemon.0 < 64
+                    && actions.switches & (1 << pokemon.0) != 0
+            }
+            _ => false,
+        };
+        debug_assert!(
+            !listed
+                || match action {
+                    ActionChoice::Move {
+                        slot,
+                        target,
+                        mechanic,
+                    } => validate_move_action(
+                        state,
+                        rules,
+                        dex,
+                        choice.side,
+                        actor,
+                        *slot,
+                        *target,
+                        *mechanic,
+                    )
+                    .is_ok(),
+                    ActionChoice::Switch { pokemon } => {
+                        validate_switch_action(state, rules, choice.side, actor, *pokemon).is_ok()
+                    }
+                    ActionChoice::Pass => true,
+                },
+            "a listed action the full check refuses: {action:?}"
+        );
+        listed
+    };
     if choice.side != expected_side {
         return Err(ChoiceError::WrongSide {
             expected: expected_side,
@@ -762,16 +850,18 @@ pub fn validate_side_choice(
                 target,
                 mechanic,
             } => {
-                validate_move_action(
-                    state,
-                    rules,
-                    dex,
-                    choice.side,
-                    slot_choice.actor,
-                    *slot,
-                    *target,
-                    *mechanic,
-                )?;
+                if !listed(slot_choice.actor, &slot_choice.action) {
+                    validate_move_action(
+                        state,
+                        rules,
+                        dex,
+                        choice.side,
+                        slot_choice.actor,
+                        *slot,
+                        *target,
+                        *mechanic,
+                    )?;
+                }
                 if let Some(mechanic) = mechanic {
                     if seen_mechanics.contains(mechanic) {
                         return Err(ChoiceError::DuplicateMechanic(*mechanic));
@@ -780,7 +870,9 @@ pub fn validate_side_choice(
                 }
             }
             ActionChoice::Switch { pokemon } => {
-                validate_switch_action(state, rules, choice.side, slot_choice.actor, *pokemon)?;
+                if !listed(slot_choice.actor, &slot_choice.action) {
+                    validate_switch_action(state, rules, choice.side, slot_choice.actor, *pokemon)?;
+                }
                 if seen_switch_targets.contains(pokemon) {
                     return Err(ChoiceError::DuplicateSwitchTarget(*pokemon));
                 }
@@ -860,9 +952,17 @@ fn chooses_its_move(
     dex: &ResolvedDex,
     actor: PokemonId,
 ) -> bool {
-    !recharging(state, actor)
-        && !must_struggle(state, rules, dex, actor)
-        && !gen1_fight_only(state, rules, actor)
+    chooses_its_move_with(state, rules, actor, must_struggle(state, rules, dex, actor))
+}
+
+/// `chooses_its_move`, whether the Pokémon must Struggle known.
+fn chooses_its_move_with(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    actor: PokemonId,
+    struggling: bool,
+) -> bool {
+    !recharging(state, actor) && !struggling && !gen1_fight_only(state, rules, actor)
 }
 
 /// One switch on its own, as `validate_side_choice` checks it — all but the side's own limit
@@ -1110,9 +1210,9 @@ fn target_valid(
 ) -> Result<(), ChoiceError> {
     match rules
         .targeting
-        .resolve(&rules.topology, state, actor, pattern, target)
+        .accepts(&rules.topology, state, actor, pattern, target)
     {
-        Ok(_) => Ok(()),
+        Ok(()) => Ok(()),
         // Showdown `randomNormal` / `scripted` (Counter, Metal Burst): no target is chosen;
         // the Shell draws a random adjacent foe as the move starts.
         Err(TargetError::TargetRequired)

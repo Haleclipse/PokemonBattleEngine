@@ -9,7 +9,7 @@ use crate::state::{BattleOutcome, BattlePhase, BattleState, MechanicUsage};
 use super::{
     ActionChoice, BattleError, BattleInitError, BattleSnapshot, BattleTrace, ChoiceError,
     EngineStep, ForcedSwitchChoice, PendingExecution, PriorityChance, QueuedAction, SideChoice,
-    TraceEvent, validate_side_choice,
+    TraceEvent,
 };
 
 mod binding;
@@ -126,6 +126,12 @@ pub struct BattleEngine {
     /// The active Pokémon's HP as the residual began, kept for its Emergency Exit checks, which
     /// wait for the `Update` after it (`residual_emergency_exits`, R-M11-213); empty otherwise.
     residual_hp_before: Vec<(PokemonId, u16)>,
+    /// What each side may choose at the turn's request the battle waits at (`legal_actions`),
+    /// worked out at its first query and kept until the battle moves on (DESIGN.md §48.5) — as
+    /// Showdown's `endTurn` fixes a request's disabled moves and traps once. Not the state's: no
+    /// snapshot holds it, and every call that can change the battle forgets it
+    /// (`forget_request`).
+    legal: std::sync::OnceLock<[super::LegalActions; 2]>,
 }
 
 impl BattleEngine {
@@ -247,6 +253,7 @@ impl BattleEngine {
                 pending: PendingExecution::Idle,
                 residual_speeds: Vec::new(),
                 residual_hp_before: Vec::new(),
+                legal: std::sync::OnceLock::new(),
             };
             engine.handed_back("create_new");
             Ok(engine)
@@ -296,6 +303,7 @@ impl BattleEngine {
                 pending: snapshot.pending,
                 residual_speeds: Vec::new(),
                 residual_hp_before: Vec::new(),
+                legal: std::sync::OnceLock::new(),
             })
         }
     );
@@ -305,6 +313,7 @@ impl BattleEngine {
     /// engine's state and what it was in the middle of; the trace starts empty, in the mode it
     /// had.
     pub fn rewind(&mut self, snapshot: &BattleSnapshot) -> Result<(), BattleInitError> {
+        self.forget_request();
         validate_snapshot_integrity(&self.rules, &self.dex, snapshot)?;
         validate_battle_invariants(&self.rules, &self.dex, &snapshot.state)?;
         self.state.clone_from(&snapshot.state);
@@ -398,7 +407,14 @@ impl BattleEngine {
         expected_side: SideId,
         choice: &SideChoice,
     ) -> Result<(), ChoiceError> {
-        validate_side_choice(&self.state, &self.rules, &self.dex, expected_side, choice)
+        super::choice::validate_side_choice_known(
+            &self.state,
+            &self.rules,
+            &self.dex,
+            expected_side,
+            choice,
+            self.known_legal_actions(expected_side),
+        )
     }
 
     /// What `side` can choose (DESIGN.md §47.0 items 10-11): at a turn's request, the options
@@ -415,8 +431,31 @@ impl BattleEngine {
     /// loop that asks at every request; `None` while the battle asks for something else, or is
     /// over.
     pub fn legal_actions(&self, side: SideId) -> Option<super::LegalActions> {
+        (self.state.phase == BattlePhase::TurnChoice).then(|| {
+            let legal = self.legal.get_or_init(|| {
+                [SideId::P1, SideId::P2]
+                    .map(|side| super::legal_actions(&self.state, &self.rules, &self.dex, side))
+            })[side.index()]
+            .clone();
+            debug_assert_eq!(
+                legal,
+                super::legal_actions(&self.state, &self.rules, &self.dex, side),
+                "a request's legal actions kept past a change"
+            );
+            legal
+        })
+    }
+
+    /// The legal actions of the request the battle waits at, if a query has worked them out.
+    fn known_legal_actions(&self, side: SideId) -> Option<&super::LegalActions> {
         (self.state.phase == BattlePhase::TurnChoice)
-            .then(|| super::legal_actions(&self.state, &self.rules, &self.dex, side))
+            .then(|| self.legal.get().map(|legal| &legal[side.index()]))
+            .flatten()
+    }
+
+    /// The battle is about to move on: the request's legal actions no longer hold.
+    pub(super) fn forget_request(&mut self) {
+        self.legal = std::sync::OnceLock::new();
     }
 
     /// The generation gimmicks this Pokémon may ask for right now (DESIGN.md §44.9, the user's
@@ -434,12 +473,16 @@ impl BattleEngine {
     }
 
     pub fn submit_turn_choices(&mut self, choices: [SideChoice; 2]) -> Result<(), BattleError> {
+        // Validated against the request's legal actions first (`submit_turn_choices_inner`),
+        // forgotten once the turn starts.
         let result = self.submit_turn_choices_inner(choices);
+        self.forget_request();
         self.handed_back("submit_turn_choices");
         result
     }
 
     pub fn step(&mut self) -> Result<EngineStep, BattleError> {
+        self.forget_request();
         let result = self.step_inner();
         if let Ok(step) = &result {
             self.handed_back(match step {
@@ -467,6 +510,7 @@ impl BattleEngine {
         &mut self,
         choices: [ForcedSwitchChoice; 2],
     ) -> Result<TurnResult, BattleError> {
+        self.forget_request();
         let result = self.resolve_forced_switches_inner(choices);
         if result.is_ok() {
             self.handed_back("resolve_forced_switches");
@@ -745,6 +789,7 @@ impl BattleEngine {
         /// views: an open team sheet's item, ability and moves known of the Pokémon brought from
         /// the start. Call once, before `run_lead_switch_ins`.
         pub fn show_team_preview(&mut self, preview: crate::state::TeamPreview) {
+            self.forget_request();
             self.state.knowledge.show_team_preview(preview);
         }
     );
