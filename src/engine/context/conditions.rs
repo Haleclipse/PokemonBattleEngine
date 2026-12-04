@@ -660,12 +660,11 @@ impl<'a> BattleContext<'a> {
         }
         // Destiny Knot (`onAttract`, last in the `Attract` event, before the holder's own
         // infatuation starts): whoever caused it is infatuated with the holder in turn.
-        if crate::engine::held_item(self.state, self.rules, target)
-            .is_some_and(|(_, item)| item.reciprocates_infatuation)
-            && self.state.pokemon(source).is_some_and(|p| {
-                !p.volatiles.contains(VolatileConditionKind::Attract) && source != target
-            })
-        {
+        if crate::engine::item_handler(self.state, self.rules, target, |b| {
+            b.reciprocates_infatuation
+        }) && self.state.pokemon(source).is_some_and(|p| {
+            !p.volatiles.contains(VolatileConditionKind::Attract) && source != target
+        }) {
             let _ = self.set_attract(source, target);
         }
         self.start_timed(target, VolatileConditionKind::Attract, |v| {

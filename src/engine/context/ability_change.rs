@@ -175,9 +175,9 @@ impl BattleContext<'_> {
         }) {
             return true;
         }
-        let Some((item, _)) = crate::engine::held_item(self.state, self.rules, pokemon)
-            .filter(|(_, behavior)| behavior.refuses_ability_change)
-        else {
+        let Some((item, _)) = crate::engine::held_item_with(self.state, self.rules, pokemon, |b| {
+            b.refuses_ability_change
+        }) else {
             return false;
         };
         if item == crate::ids::ItemId::ABILITY_SHIELD {

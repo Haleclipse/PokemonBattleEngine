@@ -200,17 +200,13 @@ fn accuracy_modifiers(
     }
     add(
         &mut modifiers,
-        held_item(state, rules, target).and_then(|(_, item)| {
-            item.evasion_boost
-                .and_then(|boost| boost.modifier_for(state, rules, target, attacker, move_def))
-        }),
+        item_handler(state, rules, target, |b| b.evasion_boost)
+            .and_then(|boost| boost.modifier_for(state, rules, target, attacker, move_def)),
     );
     add(
         &mut modifiers,
-        held_item(state, rules, attacker).and_then(|(_, item)| {
-            item.accuracy_boost
-                .and_then(|boost| boost.modifier_for(state, rules, attacker, target, move_def))
-        }),
+        item_handler(state, rules, attacker, |b| b.accuracy_boost)
+            .and_then(|boost| boost.modifier_for(state, rules, attacker, target, move_def)),
     );
     steps.sort_by_key(|modifier| modifier.step);
     modifiers.percentages = steps.iter().map(|m| (m.percent(rules), 100)).collect();

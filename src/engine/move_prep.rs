@@ -160,11 +160,9 @@ pub(crate) fn modified_move_cow<'a>(
                 // Z-Crystal types Arceus (Multitype reads its `plate` like a Plate's) but never
                 // the move itself.
                 ItemGift::Plate => {
-                    let z_crystal = crate::engine::held_item(state, rules, pokemon.id())
-                        .is_some_and(|(item, _)| {
-                            crate::engine::item_behavior(rules, item).take_refusal
-                                == Some(crate::effects::items::TakeRefusal::ZCrystal)
-                        });
+                    let z_crystal = crate::engine::item_handler(state, rules, pokemon.id(), |b| {
+                        b.take_refusal == Some(crate::effects::items::TakeRefusal::ZCrystal)
+                    });
                     (!z_crystal)
                         .then(|| crate::engine::plate_type(state, rules, pokemon))
                         .flatten()
@@ -532,7 +530,7 @@ pub(crate) fn modified_move_cow<'a>(
     }
     // The user's item editing the move (`onModifyMove` as data), after the ability: Loaded
     // Dice works on the hits Skill Link left (Showdown counts them in `hitStepMoveHitLoop`).
-    if let Some(edit) = held_item(state, rules, user).and_then(|(_, item)| item.move_edit) {
+    if let Some(edit) = item_handler(state, rules, user, |b| b.move_edit) {
         if edit.punch_no_contact && modified.flags.punch {
             modified.to_mut().flags.contact = false;
         }
@@ -622,10 +620,10 @@ pub(crate) fn active_holder(
             state
                 .pokemon(id)
                 .filter(|pokemon| !pokemon.is_fainted())
-                .and_then(|pokemon| ability_running(state, rules, pokemon))
+                .and_then(|pokemon| ability_running_with(state, rules, pokemon, &pick))
                 .map(|ability| (id, ability))
         })
-        .find(|(_, ability)| pick(ability_behavior(rules, *ability)))
+        .next()
 }
 
 /// Beat Up's members, one hit each, in party order (Showdown `side.pokemon`): neither fainted nor

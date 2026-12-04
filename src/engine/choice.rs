@@ -1352,9 +1352,9 @@ fn max_move_disabled(
 ) -> bool {
     pp == 0
         || (move_def.category == MoveCategory::Status
-            && (crate::engine::held_item(state, rules, pokemon.id())
-                .is_some_and(|(_, behavior)| behavior.disables_status_moves)
-                || pokemon.volatiles.contains(VolatileConditionKind::Taunt)))
+            && (crate::engine::item_handler(state, rules, pokemon.id(), |b| {
+                b.disables_status_moves
+            }) || pokemon.volatiles.contains(VolatileConditionKind::Taunt)))
 }
 
 /// Taunt's refusal (`onDisableMove`, `onBeforeMove`): a status move, but Me First from Gen 5.
@@ -1523,8 +1523,7 @@ fn trapping_condition(
 /// Shed Shell (`onTrapPokemon` / `onMaybeTrapPokemon`, priority −10): whatever trapped the
 /// Pokémon — a move's volatile, Ingrain, an ability, the field — it is free again.
 fn sheds_traps(state: &BattleState, rules: &ResolvedRules, pokemon_id: PokemonId) -> bool {
-    crate::engine::held_item(state, rules, pokemon_id)
-        .is_some_and(|(_, behavior)| behavior.frees_from_traps)
+    crate::engine::item_handler(state, rules, pokemon_id, |b| b.frees_from_traps)
 }
 
 /// Showdown `TrapPokemon` from the abilities around (`onFoeTrapPokemon`, Gen 3 Magnet Pull's
@@ -1550,12 +1549,13 @@ pub fn trapped_by_ability(
     around.into_iter().find_map(|other| {
         let holder_id = state.pokemon_at_position(other, &rules.topology)?;
         let holder = state.pokemon(holder_id).filter(|p| !p.is_fainted())?;
-        let behavior = crate::engine::ability_handlers(state, rules, holder);
-        let filter = if holder.side == pokemon.side {
-            behavior.traps_any
-        } else {
-            behavior.traps_foes.or(behavior.traps_any)
-        }?;
+        let filter = crate::engine::ability_handler(state, rules, holder, |b| {
+            if holder.side == pokemon.side {
+                b.traps_any
+            } else {
+                b.traps_foes.or(b.traps_any)
+            }
+        })?;
         let trapped = match filter {
             crate::effects::abilities::TrapFilter::Anyone => {
                 !rules.conditions.switching.shadow_tag_spares_its_like
@@ -1679,7 +1679,8 @@ fn item_disables(
     pokemon: &PokemonState,
     move_def: &ResolvedMove,
 ) -> Option<ItemId> {
-    let (item, behavior) = crate::engine::held_item(state, rules, pokemon.id())?;
+    let (item, behavior) =
+        crate::engine::held_item_with(state, rules, pokemon.id(), |b| b.disables_status_moves)?;
     (behavior.disables_status_moves
         && move_def.category == MoveCategory::Status
         && move_def.id != crate::ids::MoveId::ME_FIRST)

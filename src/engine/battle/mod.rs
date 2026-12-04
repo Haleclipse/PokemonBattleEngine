@@ -533,7 +533,7 @@ pub fn fractional_priority(
     let Some(pokemon) = state.pokemon(actor) else {
         return (0, Vec::new());
     };
-    let item = super::held_item(state, rules, actor).and_then(|(_, item)| item.fractional_priority);
+    let item = super::item_handler(state, rules, actor, |b| b.fractional_priority);
     let ability = super::ability_handler(state, rules, pokemon, |b| b.fractional_priority);
     let mut fractional = 0;
     if item == Some(FractionalPriority::Delay) {

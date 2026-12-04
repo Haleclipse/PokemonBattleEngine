@@ -158,7 +158,12 @@ impl<'a> BattleContext<'a> {
         let Some(pokemon) = self.state.pokemon(holder) else {
             return;
         };
-        let Some((_, behavior)) = crate::engine::held_item(self.state, self.rules, holder) else {
+        // An item without an `onUpdate` runs here only as Gen 4's Micle Berry (below).
+        let Some((_, behavior)) =
+            crate::engine::held_item_with(self.state, self.rules, holder, |b| {
+                b.update.is_some() || b.eat_effect == Some(EatEffect::NextMoveAccuracy)
+            })
+        else {
             return;
         };
         let gluttony = crate::engine::gluttony(self.state, self.rules, pokemon);

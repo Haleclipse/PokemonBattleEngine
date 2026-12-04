@@ -36,13 +36,11 @@ pub fn critical_roll(
     let Some(pokemon) = state.pokemon(attacker) else {
         return CriticalRoll::Never;
     };
-    let item = held_item(state, rules, attacker).map(|(_, item)| item);
-    let item_boost = item.map_or(0, |item| item.crit_ratio_boost);
+    let item_boost = item_handler(state, rules, attacker, |b| b.crit_ratio_boost);
     let ability_boost = ability_handler(state, rules, pokemon, |b| b.crit_ratio_boost);
     // A species' own item (Leek, Stick, Lucky Punch): +2, or in Gen 2 the whole ratio (the
     // gen2 mod's `return 3` at priority −1; pokecrystal jumps straight to the tally).
-    let species_stages = item
-        .and_then(|item| item.species_crit_boost)
+    let species_stages = item_handler(state, rules, attacker, |b| b.species_crit_boost)
         .and_then(|boost| boost.stages_for(item_species(rules, pokemon)));
     // The critical-hit volatiles' `onModifyCritRatio`: Focus Energy and Dragon Cheer add
     // stages, Laser Focus makes it 5 (certain).

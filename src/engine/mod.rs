@@ -47,9 +47,9 @@ pub use calls::{
 
 pub use ability::{
     Handler, ability_active, ability_handler, ability_handlers, ability_running,
-    active_ability_handler, core_enforcer_suppresses, dancer_target, gluttony, has_ability,
-    ignoring_ability, poison_puppeteer_confuses, raw_ability, suppressing_ability,
-    trace_candidates,
+    ability_running_with, active_ability_handler, core_enforcer_suppresses, dancer_target,
+    gluttony, has_ability, ignoring_ability, poison_puppeteer_confuses, raw_ability,
+    suppressing_ability, trace_candidates,
 };
 pub use action::{ActionOrder, ActionQueue, ActionStep, PriorityChance, QueuedAction};
 pub use battle::{
@@ -94,7 +94,8 @@ pub use gimmicks::{
 };
 pub(crate) use held_item::{fling_item, ignores_items, natural_gift_berry, sets_any_item_aside};
 pub use held_item::{
-    has_item, held_item, held_item_id, held_item_of, holds_choice_item, item_refuses_take,
+    has_item, held_item, held_item_id, held_item_of, held_item_with, holds_choice_item,
+    item_handler, item_refuses_take,
 };
 pub use modifier::{
     ModifierApplication, ModifierDescriptor, ModifierOrder, ModifierSource, ModifierStage,

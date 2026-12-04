@@ -384,12 +384,12 @@ impl<'a> MovePipeline<'a> {
                 }
             }
             // The target's ability (`onSourceModifyAtk` / `onSourceModifySpA`: Thick Fat).
-            if let Some(ability) = self
-                .state
-                .pokemon(target)
-                .and_then(|p| crate::engine::ability_running(self.state, self.rules, p))
-                && let Some(boost) =
-                    crate::engine::ability_behavior(self.rules, ability).foe_offense
+            if let Some(ability) = self.state.pokemon(target).and_then(|p| {
+                crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                    b.foe_offense.is_some()
+                })
+            }) && let Some(boost) =
+                crate::engine::ability_behavior(self.rules, ability).foe_offense
                 && let Some(modifier) =
                     boost.modifier_for(self.state, self.rules, target, actor, move_def)
             {
@@ -529,10 +529,11 @@ impl<'a> MovePipeline<'a> {
         };
         let mut defense_participants: Vec<(ModifierDescriptor, u32)> = Vec::new();
         if defends_with_defense
-            && let Some(ability) = self
-                .state
-                .pokemon(target)
-                .and_then(|p| crate::engine::ability_running(self.state, self.rules, p))
+            && let Some(ability) = self.state.pokemon(target).and_then(|p| {
+                crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                    b.defense_boost.is_some()
+                })
+            })
             && let Some(boost) = crate::engine::ability_behavior(self.rules, ability).defense_boost
             && let Some(modifier) =
                 boost.modifier_for(self.state, self.rules, target, actor, move_def)
@@ -566,7 +567,12 @@ impl<'a> MovePipeline<'a> {
         }
         // The target's item (Metal Powder, Deep Sea Scale, Gen 3-6 Soul Dew).
         if let Some(pokemon) = self.state.pokemon(target)
-            && let Some((item, behavior)) = crate::engine::held_item(self.state, self.rules, target)
+            && let Some((item, behavior)) =
+                crate::engine::held_item_with(self.state, self.rules, target, |b| {
+                    b.defense_boost.is_some()
+                        || b.special_defense_boost.is_some()
+                        || b.unevolved_defenses.is_some()
+                })
         {
             let boost = if defends_with_defense {
                 behavior.defense_boost
@@ -621,8 +627,7 @@ impl<'a> MovePipeline<'a> {
         type_effectiveness: Fraction,
     ) -> bool {
         self.state.pokemon(target).is_some_and(|pokemon| {
-            crate::engine::held_item(self.state, self.rules, target)
-                .and_then(|(_, item)| item.weakening_berry)
+            crate::engine::item_handler(self.state, self.rules, target, |b| b.weakening_berry)
                 .is_some_and(|berry| {
                     move_def.move_type == berry.move_type
                         && (!berry.super_effective_only

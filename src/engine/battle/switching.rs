@@ -146,8 +146,10 @@ impl BattleEngine {
                     b.switch_in_priority
                 })
             });
-            let item_priority = crate::engine::held_item(&self.state, &self.rules, pokemon)
-                .map_or(0, |(_, behavior)| behavior.switch_in_priority);
+            let item_priority =
+                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| {
+                    b.switch_in_priority
+                });
             steps.extend([
                 (0, index, 0, Step::Status),
                 (0, index, 3, Step::SlotHeal),
@@ -162,8 +164,10 @@ impl BattleEngine {
         let mut any: Vec<i8> = self
             .active_pokemon()
             .into_iter()
-            .filter_map(|pokemon| crate::engine::held_item(&self.state, &self.rules, pokemon))
-            .filter_map(|(_, behavior)| behavior.any_switch_in.map(|(priority, _)| priority))
+            .filter_map(|pokemon| {
+                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_switch_in)
+            })
+            .map(|(priority, _)| priority)
             .collect();
         any.extend(self.active_pokemon().into_iter().filter_map(|pokemon| {
             let p = self.state.pokemon(pokemon)?;
@@ -251,8 +255,7 @@ impl BattleEngine {
                 continue;
             }
             if let Some((own, handler)) =
-                crate::engine::held_item(&self.state, &self.rules, pokemon)
-                    .and_then(|(_, behavior)| behavior.any_switch_in)
+                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_switch_in)
                 && (priority == i8::MIN || own == priority)
             {
                 holders.push((pokemon, speed, 1, handler));

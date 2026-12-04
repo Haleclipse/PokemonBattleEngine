@@ -22,8 +22,9 @@ impl<'a> MovePipeline<'a> {
         let MetronomeRules::Cartridge { cap } = self.rules.damage.metronome else {
             return;
         };
-        let holds = crate::engine::held_item(self.state, self.rules, actor)
-            .is_some_and(|(_, item)| item.condition == Some(VolatileConditionKind::Metronome));
+        let holds = crate::engine::item_handler(self.state, self.rules, actor, |b| {
+            b.condition == Some(VolatileConditionKind::Metronome)
+        });
         let Some(pokemon) = self.state.pokemon_mut(actor) else {
             return;
         };
@@ -63,8 +64,9 @@ impl<'a> MovePipeline<'a> {
         let Some(pokemon) = self.state.pokemon(actor) else {
             return;
         };
-        let holds = crate::engine::held_item(self.state, self.rules, actor)
-            .is_some_and(|(_, item)| item.condition == Some(VolatileConditionKind::Metronome));
+        let holds = crate::engine::item_handler(self.state, self.rules, actor, |b| {
+            b.condition == Some(VolatileConditionKind::Metronome)
+        });
         if pokemon.volatiles.metronome().is_some() && !holds {
             BattleContext::new(self.state, self.rules, self.trace)
                 .end_volatile(actor, VolatileConditionKind::Metronome);

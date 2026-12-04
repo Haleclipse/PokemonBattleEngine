@@ -172,16 +172,18 @@ impl<'a> MovePipeline<'a> {
     ) -> Vec<(i16, ModifierSource, PowerParticipant)> {
         use PowerParticipant as Participant;
         let mut participants: Vec<(i16, ModifierSource, Participant)> = Vec::new();
-        let user_ability = self
-            .state
-            .pokemon(actor)
-            .and_then(|p| crate::engine::ability_running(self.state, self.rules, p));
+        let user_ability = self.state.pokemon(actor).and_then(|p| {
+            crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                b.base_power_boost.is_some() || b.base_power.is_some()
+            })
+        });
         // The target's ability as data (`onSourceBasePower`: Gen 3-4 Thick Fat).
-        if let Some(ability) = self
-            .state
-            .pokemon(target)
-            .and_then(|p| crate::engine::ability_running(self.state, self.rules, p))
-            && let Some(boost) = crate::engine::ability_behavior(self.rules, ability).foe_base_power
+        if let Some(ability) = self.state.pokemon(target).and_then(|p| {
+            crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                b.foe_base_power.is_some()
+            })
+        }) && let Some(boost) =
+            crate::engine::ability_behavior(self.rules, ability).foe_base_power
             && let Some(modifier) =
                 boost.modifier_for(self.state, self.rules, target, actor, move_def)
         {
@@ -227,12 +229,12 @@ impl<'a> MovePipeline<'a> {
             ));
         }
         for ally in self.active_allies(actor) {
-            if let Some(ability) = self
-                .state
-                .pokemon(ally)
-                .and_then(|p| crate::engine::ability_running(self.state, self.rules, p))
-                && let Some(ordered) =
-                    crate::engine::ability_behavior(self.rules, ability).ally_base_power
+            if let Some(ability) = self.state.pokemon(ally).and_then(|p| {
+                crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                    b.ally_base_power.is_some()
+                })
+            }) && let Some(ordered) =
+                crate::engine::ability_behavior(self.rules, ability).ally_base_power
             {
                 participants.push((
                     ordered.priority,
@@ -246,12 +248,12 @@ impl<'a> MovePipeline<'a> {
         }
         // Steely Spirit (`onAllyBasePower` as data): the holder's own moves and its partners'.
         for holder in std::iter::once(actor).chain(self.active_allies(actor)) {
-            if let Some(ability) = self
-                .state
-                .pokemon(holder)
-                .and_then(|p| crate::engine::ability_running(self.state, self.rules, p))
-                && let Some(boost) =
-                    crate::engine::ability_behavior(self.rules, ability).team_base_power
+            if let Some(ability) = self.state.pokemon(holder).and_then(|p| {
+                crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                    b.team_base_power.is_some()
+                })
+            }) && let Some(boost) =
+                crate::engine::ability_behavior(self.rules, ability).team_base_power
                 && let Some(modifier) =
                     boost.modifier_for(self.state, self.rules, holder, target, move_def)
             {

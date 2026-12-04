@@ -182,7 +182,9 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
     {
         chain = chain_modifiers(chain, modifier);
     }
-    if let Some((_, behavior)) = super::held_item(state, rules, id) {
+    if let Some((_, behavior)) = super::held_item_with(state, rules, id, |b| {
+        b.modify_speed.is_some() || b.speed_boost.is_some()
+    }) {
         // Choice Scarf's `onModifySpe`: no boost while the holder is Dynamaxed (§44.5).
         if let Some(fraction) = behavior.modify_speed
             && !(behavior.boosts_suspended_by_dynamax && super::dynamaxed(state, id))

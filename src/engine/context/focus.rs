@@ -17,12 +17,9 @@ impl<'a> BattleContext<'a> {
             .pokemon(holder)
             .is_some_and(|pokemon| pokemon.hp == pokemon.max_hp && amount >= pokemon.hp);
         if full_and_lethal
-            && crate::engine::held_item(self.state, self.rules, holder).is_some_and(
-                |(_, behavior)| {
-                    behavior.holds_for_the_move
-                        == Some(crate::effects::items::HoldsForTheMove::FromFullHp)
-                },
-            )
+            && crate::engine::item_handler(self.state, self.rules, holder, |b| {
+                b.holds_for_the_move == Some(crate::effects::items::HoldsForTheMove::FromFullHp)
+            })
             && let Some(item) = self.consume_item(holder)
         {
             let held = self

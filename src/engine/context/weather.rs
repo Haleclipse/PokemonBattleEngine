@@ -121,8 +121,7 @@ impl<'a> BattleContext<'a> {
         pokemon: PokemonId,
         leaving: Option<PokemonId>,
     ) -> Option<WeatherKind> {
-        let umbrella = crate::engine::held_item(self.state, self.rules, pokemon)
-            .is_some_and(|(_, item)| item.umbrella);
+        let umbrella = crate::engine::item_handler(self.state, self.rules, pokemon, |b| b.umbrella);
         self.state
             .field
             .weather

@@ -44,7 +44,7 @@ pub fn weather_for(
     pokemon: PokemonId,
 ) -> Option<WeatherKind> {
     let weather = field_weather(state, rules)?;
-    let umbrella = super::held_item(state, rules, pokemon).is_some_and(|(_, item)| item.umbrella);
+    let umbrella = super::item_handler(state, rules, pokemon, |b| b.umbrella);
     match weather {
         WeatherKind::Sun | WeatherKind::Rain if umbrella => None,
         other => Some(other),

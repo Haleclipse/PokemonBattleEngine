@@ -165,8 +165,8 @@ impl BattleEngine {
             }) {
                 holders.push((pokemon, speed, 0, handler));
             }
-            if let Some(handler) = crate::engine::held_item(&self.state, &self.rules, pokemon)
-                .and_then(|(_, behavior)| behavior.any_after_mega)
+            if let Some(handler) =
+                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_after_mega)
             {
                 holders.push((pokemon, speed, 1, handler));
             }
@@ -353,8 +353,10 @@ impl BattleEngine {
             }) {
                 holders.push((pokemon, speed, 0, handler));
             }
-            if let Some(handler) = crate::engine::held_item(&self.state, &self.rules, pokemon)
-                .and_then(|(_, behavior)| behavior.any_after_terastallization)
+            if let Some(handler) =
+                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| {
+                    b.any_after_terastallization
+                })
             {
                 holders.push((pokemon, speed, 1, handler));
             }

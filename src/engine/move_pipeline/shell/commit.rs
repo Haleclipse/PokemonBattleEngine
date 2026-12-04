@@ -234,8 +234,8 @@ impl MovePipeline<'_> {
         if !self.rules.conditions.items.choice_locks_after_the_move
             && !self.bounced
             && !snatched
-            && let Some((_, item)) = crate::engine::held_item(self.state, self.rules, actor)
-            && let Some(handler) = item.move_decided
+            && let Some(handler) =
+                crate::engine::item_handler(self.state, self.rules, actor, |b| b.move_decided)
         {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             handler(&mut ctx, actor, move_id);

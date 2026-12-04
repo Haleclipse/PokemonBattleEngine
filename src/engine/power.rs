@@ -38,8 +38,7 @@ pub fn weight_hg(
     // tie (Heavy Metal 1; Light Metal and Float Stone 0), each step truncated.
     let by_ability = super::ability_handler(state, rules, pokemon, |b| b.weight_modifier)
         .map(|modifier| (modifier.priority, 0, modifier.factor));
-    let by_item = super::held_item(state, rules, pokemon.id())
-        .and_then(|(_, item)| item.weight_modifier)
+    let by_item = super::item_handler(state, rules, pokemon.id(), |b| b.weight_modifier)
         .map(|factor| (0, 1, factor));
     let mut modifiers: Vec<(i16, u8, crate::rules::Fraction)> =
         by_ability.into_iter().chain(by_item).collect();

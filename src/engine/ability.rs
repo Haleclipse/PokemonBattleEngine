@@ -149,6 +149,22 @@ pub fn ability_running(
     })
 }
 
+/// `ability_running` asked only of an ability `wanted` picks, as `ability_handler` asks: whether
+/// any other is suppressed goes unasked (DESIGN.md §48.5) — for the caller that reads several of
+/// a behavior's handlers or names the ability.
+pub fn ability_running_with(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: &PokemonState,
+    wanted: impl FnOnce(&'static AbilityBehavior) -> bool,
+) -> Option<AbilityId> {
+    if wanted(super::ability_behavior(rules, raw_ability(pokemon))) {
+        ability_running(state, rules, pokemon)
+    } else {
+        None
+    }
+}
+
 /// Showdown Dancer's `dancersTarget` (`!target.isAlly(dancer) && pokemon.isAlly(dancer) ? target :
 /// pokemon`): the move's target when it is a foe of the dancer and the user its ally, the user
 /// otherwise. Public: the replay reads it for a dance BeforeMove stopped, which prints no move

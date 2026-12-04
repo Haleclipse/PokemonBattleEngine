@@ -177,8 +177,7 @@ pub fn plate_type(
     rules: &ResolvedRules,
     pokemon: &PokemonState,
 ) -> Option<PokemonType> {
-    crate::engine::held_item(state, rules, pokemon.id())
-        .and_then(|(item, _)| crate::engine::item_behavior(rules, item).plate)
+    crate::engine::item_handler(state, rules, pokemon.id(), |b| b.plate)
 }
 
 /// The type the Memory `pokemon` holds gives its RKS System (Silvally) and its Multi-Attack
@@ -189,8 +188,7 @@ pub fn memory_type(
     rules: &ResolvedRules,
     pokemon: &PokemonState,
 ) -> Option<PokemonType> {
-    crate::engine::held_item(state, rules, pokemon.id())
-        .and_then(|(item, _)| crate::engine::item_behavior(rules, item).memory)
+    crate::engine::item_handler(state, rules, pokemon.id(), |b| b.memory)
 }
 
 /// The type the Drive `pokemon` holds gives its Techno Blast (Showdown `pokemon.getItem()
@@ -200,8 +198,7 @@ pub fn drive_type(
     rules: &ResolvedRules,
     pokemon: &PokemonState,
 ) -> Option<PokemonType> {
-    crate::engine::held_item(state, rules, pokemon.id())
-        .and_then(|(item, _)| crate::engine::item_behavior(rules, item).drive)
+    crate::engine::item_handler(state, rules, pokemon.id(), |b| b.drive)
 }
 
 /// Showdown `getDamage`'s STAB step (DESIGN.md §44.1): the modifier the move's type gets, and

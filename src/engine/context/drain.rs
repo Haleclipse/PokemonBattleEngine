@@ -73,9 +73,9 @@ impl<'a> BattleContext<'a> {
     /// Strength Sap — the callers): Gen 4 truncates `amount × 1.3`, later generations apply
     /// the 4096-based 5324.
     pub fn big_root(&self, receiver: PokemonId, amount: u16) -> u16 {
-        if !crate::engine::held_item(self.state, self.rules, receiver)
-            .is_some_and(|(_, item)| item.boosts_absorbed_heals)
-        {
+        if !crate::engine::item_handler(self.state, self.rules, receiver, |b| {
+            b.boosts_absorbed_heals
+        }) {
             return amount;
         }
         let boosted = if self.rules.conditions.big_root_truncates {

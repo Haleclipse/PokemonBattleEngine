@@ -114,8 +114,8 @@ impl<'a> BattleContext<'a> {
         ) {
             return result;
         }
-        if let Some((_, item)) = crate::engine::held_item(self.state, self.rules, request.target)
-            && let Some(handler) = item.after_boost
+        if let Some(handler) =
+            crate::engine::item_handler(self.state, self.rules, request.target, |b| b.after_boost)
         {
             handler(self, request.target, request, result);
         }
@@ -128,8 +128,8 @@ impl<'a> BattleContext<'a> {
             }) {
                 handler(self, foe, request, result);
             }
-            if let Some((_, item)) = crate::engine::held_item(self.state, self.rules, foe)
-                && let Some(handler) = item.foe_after_boost
+            if let Some(handler) =
+                crate::engine::item_handler(self.state, self.rules, foe, |b| b.foe_after_boost)
             {
                 handler(self, foe, request, result);
             }

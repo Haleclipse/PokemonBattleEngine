@@ -244,7 +244,9 @@ impl<'a> BattleContext<'a> {
             ));
         }
         if let Some((item, item_behavior)) =
-            crate::engine::held_item(self.state, self.rules, request.target)
+            crate::engine::held_item_with(self.state, self.rules, request.target, |b| {
+                b.damage_resolution.is_some()
+            })
             && let Some(ordered) = item_behavior.damage_resolution
         {
             behavior.push((

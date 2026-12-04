@@ -321,8 +321,9 @@ impl BattleEngine {
             let ability = crate::engine::ability_handlers(&self.state, &self.rules, pokemon);
             let weather_proof = ability.weather_and_powder_immune
                 || ability.weather_immunity == Some(weather.kind)
-                || crate::engine::held_item(&self.state, &self.rules, target)
-                    .is_some_and(|(_, item)| item.weather_and_powder_immune);
+                || crate::engine::item_handler(&self.state, &self.rules, target, |b| {
+                    b.weather_and_powder_immune
+                });
             let shielded = immune_types
                 .iter()
                 .any(|t| crate::engine::types_of(&self.state, &self.rules, pokemon).contains(*t))

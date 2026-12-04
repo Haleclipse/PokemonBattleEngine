@@ -2,8 +2,10 @@
 //! entry every reading of a holder's item effect goes through, as Showdown's event dispatch
 //! checks `ignoringItem()` before running an item's handler. Asking what an item is reads the
 //! held item itself: a berry being eaten, the switch-in `Start` a set-aside item still gets,
-//! Gen 4 Embargo's Griseous Orb, Frisk.
+//! Gen 4 Embargo's Griseous Orb, Frisk. A reading of one handler (`item_handler`,
+//! `held_item_with`) asks the item for it first, whether its effects apply only then.
 
+use super::Handler;
 use crate::effects::items::ItemBehavior;
 use crate::ids::{ItemId, PokemonId};
 use crate::rules::ResolvedRules;
@@ -27,6 +29,55 @@ pub fn held_item_of(
     let item = holder.held_item?;
     let behavior = super::item_behavior(rules, item);
     (!ignoring_item(state, rules, holder, behavior)).then_some((item, behavior))
+}
+
+/// `held_item` asked only of an item `wanted` picks, as Showdown's events look up an item's
+/// handler (`getCallback`) before `ignoringItem()`: for an event, most items have none, and
+/// whether Embargo, Magic Room or Klutz sets theirs aside goes unasked (DESIGN.md §48.5).
+pub fn held_item_with(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: PokemonId,
+    wanted: impl FnOnce(&'static ItemBehavior) -> bool,
+) -> Option<(ItemId, &'static ItemBehavior)> {
+    let holder = state.pokemon(pokemon)?;
+    let item = holder.held_item?;
+    let behavior = super::item_behavior(rules, item);
+    let found = (wanted(behavior) && !ignoring_item(state, rules, holder, behavior))
+        .then_some((item, behavior));
+    debug_assert!(
+        found.is_none() || held_item_of(state, rules, holder).is_some(),
+        "an item picked whose effects do not apply"
+    );
+    found
+}
+
+/// One handler of `pokemon`'s held item, looked up as `held_item_with` looks one up — the
+/// item's `ability_handler`. `handler` reads the handler off a behavior and finds none on the
+/// behavior of no item (checked in debug builds), so the answer is `handler` of `held_item`'s
+/// behavior, or of no item's.
+pub fn item_handler<T: Handler>(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: PokemonId,
+    handler: impl Fn(&'static ItemBehavior) -> T,
+) -> T {
+    let none = no_item(rules);
+    debug_assert!(
+        !handler(none).present(),
+        "a handler the behavior of no item has"
+    );
+    match held_item_with(state, rules, pokemon, |behavior| {
+        handler(behavior).present()
+    }) {
+        Some((_, behavior)) => handler(behavior),
+        None => handler(none),
+    }
+}
+
+/// The behavior of no item: no handler at all.
+fn no_item(rules: &ResolvedRules) -> &'static ItemBehavior {
+    crate::effects::BehaviorRegistry::for_generation(rules.generation).no_item()
 }
 
 /// Showdown `hasItem(item)`: `pokemon` holds `item` and its effects apply. The held item is

@@ -451,9 +451,9 @@ impl BattleEngine {
                     .position(|pokemon| *pokemon == action.actor)
                 {
                     self.state.custap_ready.remove(index);
-                    if crate::engine::held_item(&self.state, &self.rules, action.actor)
-                        .is_some_and(|(_, behavior)| behavior.pinch_priority)
-                    {
+                    if crate::engine::item_handler(&self.state, &self.rules, action.actor, |b| {
+                        b.pinch_priority
+                    }) {
                         let mut ctx = crate::engine::BattleContext::new(
                             &mut self.state,
                             &self.rules,
@@ -681,8 +681,8 @@ impl BattleEngine {
                 if self.state.pokemon(holder).is_none_or(|p| p.is_fainted()) {
                     continue;
                 }
-                let Some(handler) = crate::engine::held_item(&self.state, &self.rules, holder)
-                    .and_then(|(_, behavior)| behavior.turn_start)
+                let Some(handler) =
+                    crate::engine::item_handler(&self.state, &self.rules, holder, |b| b.turn_start)
                 else {
                     continue;
                 };

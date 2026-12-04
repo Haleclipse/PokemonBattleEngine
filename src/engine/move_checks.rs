@@ -191,8 +191,7 @@ pub fn powder_holds(
             ability: crate::engine::raw_ability(p),
         });
     }
-    if let Some((item, behavior)) = held_item(state, rules, pokemon)
-        && behavior.weather_and_powder_immune
+    if let Some((item, _)) = held_item_with(state, rules, pokemon, |b| b.weather_and_powder_immune)
     {
         return Some(EffectSource::Item { pokemon, item });
     }
@@ -232,7 +231,7 @@ pub fn holders_try_hit(
     if let Some(reason) = ability_try_hit(state, rules, user, target, move_def) {
         return Some(reason);
     }
-    let (_, item) = held_item(state, rules, target)?;
+    let (_, item) = held_item_with(state, rules, target, |b| b.try_hit.is_some())?;
     let mut ctx = TryHitContext::new(state, rules, user, target, move_def);
     match crate::effects::items::try_hit(item, &mut ctx) {
         TryHitResult::Blocked(reason) => Some(reason),

@@ -577,7 +577,10 @@ impl<'a> MovePipeline<'a> {
         if self.focus_items.iter().any(|armed| armed.holder == target) {
             return None;
         }
-        let (item, behavior) = crate::engine::held_item(self.state, self.rules, target)?;
+        let (item, behavior) =
+            crate::engine::held_item_with(self.state, self.rules, target, |b| {
+                b.holds_for_the_move.is_some()
+            })?;
         Some((item, behavior.holds_for_the_move?))
     }
 
@@ -1135,11 +1138,11 @@ impl<'a> MovePipeline<'a> {
         critical: bool,
         substitute: bool,
     ) {
-        let Some(ability) = self
-            .state
-            .pokemon(target)
-            .and_then(|p| crate::engine::ability_running(self.state, self.rules, p))
-        else {
+        let Some(ability) = self.state.pokemon(target).and_then(|p| {
+            crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                b.after_sub_damage.is_some() || b.on_hit.is_some()
+            })
+        }) else {
             return;
         };
         let behavior = crate::engine::ability_behavior(self.rules, ability);
@@ -1181,8 +1184,7 @@ impl<'a> MovePipeline<'a> {
     /// The holder's Air Balloon on a move's hit its Substitute took (`onAfterSubDamage`): it
     /// pops — on one target or on each of a spread move's (R-M10-50).
     fn substitute_pops_balloon(&mut self, target: PokemonId) {
-        if crate::engine::held_item(self.state, self.rules, target)
-            .is_some_and(|(_, item)| item.pops_on_substitute_hit)
+        if crate::engine::item_handler(self.state, self.rules, target, |b| b.pops_on_substitute_hit)
         {
             BattleContext::new(self.state, self.rules, self.trace).pop_air_balloon(target);
         }
@@ -1202,7 +1204,11 @@ impl<'a> MovePipeline<'a> {
         if !self.holder_item_answers(move_def) {
             return;
         }
-        let Some((_, behavior)) = crate::engine::held_item(self.state, self.rules, target) else {
+        let Some((_, behavior)) =
+            crate::engine::held_item_with(self.state, self.rules, target, |b| {
+                b.sticks_to_contact || b.on_hit.is_some()
+            })
+        else {
             return;
         };
         let sticky = behavior.sticks_to_contact
@@ -1246,7 +1252,10 @@ impl<'a> MovePipeline<'a> {
     /// by one), each an eighth, at least 1 (Showdown `heal`, pokeplatinum `BattleSystem_Divide`),
     /// while the holder stands below its max HP.
     pub(super) fn shell_bell(&mut self, actor: PokemonId, dealt: &[u16]) {
-        let Some((item, share)) = crate::engine::held_item(self.state, self.rules, actor)
+        let Some((item, share)) =
+            crate::engine::held_item_with(self.state, self.rules, actor, |b| {
+                b.heals_off_damage_dealt.is_some()
+            })
             .and_then(|(item, behavior)| behavior.heals_off_damage_dealt.map(|s| (item, s)))
         else {
             return;
@@ -1438,8 +1447,7 @@ impl<'a> MovePipeline<'a> {
             .items
             .sticky_barb_after_contact_abilities
             && self.holder_item_answers(move_def)
-            && crate::engine::held_item(self.state, self.rules, holder)
-                .is_some_and(|(_, behavior)| behavior.sticks_to_contact)
+            && crate::engine::item_handler(self.state, self.rules, holder, |b| b.sticks_to_contact)
         {
             BattleContext::new(self.state, self.rules, self.trace).sticky_barb_transfer(hit);
         }

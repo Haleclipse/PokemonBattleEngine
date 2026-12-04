@@ -25,10 +25,25 @@ pub struct BehaviorRegistry {
 
 impl BehaviorRegistry {
     /// The registry of `generation`, resolved on first use (`BattleEngine` resolves it when a
-    /// battle is created) and shared by every battle of that generation.
+    /// battle is created) and shared by every battle of that generation. Every handler read
+    /// asks for it: once resolved it is one load away, the resolving kept out of line.
+    #[inline]
     pub fn for_generation(generation: Generation) -> &'static BehaviorRegistry {
         static REGISTRIES: [OnceLock<BehaviorRegistry>; 9] = [const { OnceLock::new() }; 9];
-        REGISTRIES[usize::from(generation.number() - 1)].get_or_init(|| Self::resolve(generation))
+        let cell = &REGISTRIES[usize::from(generation.number() - 1)];
+        match cell.get() {
+            Some(registry) => registry,
+            None => Self::first_use(cell, generation),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn first_use(
+        cell: &'static OnceLock<BehaviorRegistry>,
+        generation: Generation,
+    ) -> &'static BehaviorRegistry {
+        cell.get_or_init(|| Self::resolve(generation))
     }
 
     fn resolve(generation: Generation) -> Self {
@@ -136,6 +151,11 @@ impl BehaviorRegistry {
     /// The behavior of no ability (a suppressed one's handlers: none).
     pub fn no_ability(&self) -> &AbilityBehavior {
         &self.no_ability
+    }
+
+    /// The behavior of no item (a set-aside one's handlers: none).
+    pub fn no_item(&self) -> &ItemBehavior {
+        &self.no_item
     }
 
     /// The ability's behavior in this generation (none for an ability the generation does not

@@ -49,8 +49,7 @@ pub fn charge_skip(
     charge_skipped_by(state, rules, user, spec)
         .map(ChargeSkipCause::Weather)
         .or_else(|| {
-            super::held_item(state, rules, user)
-                .filter(|(_, item)| item.skips_charge)
+            super::held_item_with(state, rules, user, |b| b.skips_charge)
                 .map(|(item, _)| ChargeSkipCause::Item(item))
         })
 }

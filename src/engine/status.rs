@@ -330,7 +330,8 @@ pub(crate) fn set_status(
                 held.push((speed(holder), 7, reason, named(holder, reason, shown)));
             }
         }
-        if let Some((_, item)) = super::held_item(state, rules, target)
+        if let Some((_, item)) =
+            super::held_item_with(state, rules, target, |b| b.try_set_status.is_some())
             && let TrySetStatusResult::Blocked { reason, .. } =
                 effects::items::try_set_status(item, &ctx)
         {

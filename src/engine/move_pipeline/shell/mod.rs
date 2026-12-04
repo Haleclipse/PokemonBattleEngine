@@ -109,8 +109,8 @@ impl<'a> MovePipeline<'a> {
             }) {
                 holders.push((pokemon, speed, 0, handler));
             }
-            if let Some(handler) = crate::engine::held_item(self.state, self.rules, pokemon)
-                .and_then(|(_, behavior)| behavior.any_after_move)
+            if let Some(handler) =
+                crate::engine::item_handler(self.state, self.rules, pokemon, |b| b.any_after_move)
             {
                 holders.push((pokemon, speed, 1, handler));
             }
@@ -203,8 +203,8 @@ impl<'a> MovePipeline<'a> {
         if !execution.stopped
             && self.rules.conditions.items.choice_locks_after_the_move
             && !received_in_the_move
-            && let Some((_, item)) = crate::engine::held_item(self.state, self.rules, actor)
-            && let Some(handler) = item.move_decided
+            && let Some(handler) =
+                crate::engine::item_handler(self.state, self.rules, actor, |b| b.move_decided)
         {
             let chosen = self.outermost.unwrap_or(execution.move_id);
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);

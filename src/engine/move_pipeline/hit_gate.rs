@@ -999,11 +999,9 @@ impl<'a> MovePipeline<'a> {
     ) -> Option<HitBlockReason> {
         // Sturdy (Showdown `onTryHit`): one-hit KO moves do not affect the holder.
         if move_def.ohko.is_some()
-            && let Some(ability) = self
-                .state
-                .pokemon(target)
-                .and_then(|p| crate::engine::ability_running(self.state, self.rules, p))
-            && crate::engine::ability_behavior(self.rules, ability).ohko_immune
+            && let Some(ability) = self.state.pokemon(target).and_then(|p| {
+                crate::engine::ability_running_with(self.state, self.rules, p, |b| b.ohko_immune)
+            })
         {
             return Some(HitBlockReason::Ability(ability));
         }
@@ -1288,8 +1286,7 @@ pub fn type_immunity(
             },
         ))
     };
-    let negates = crate::engine::held_item(state, rules, target)
-        .is_some_and(|(_, item)| item.negates_type_immunity)
+    let negates = crate::engine::item_handler(state, rules, target, |b| b.negates_type_immunity)
         || identified_negates(state, rules, pokemon, move_def.move_type);
     if move_def.move_type == crate::dex::PokemonType::Ground {
         // A Ground move's immunity is groundedness alone, so a Flying type rooted by Ingrain
@@ -1323,8 +1320,9 @@ pub fn type_immunity(
                 && !state
                     .field
                     .contains(crate::state::FieldConditionKind::Gravity)
-                && crate::engine::held_item(state, rules, target)
-                    .is_some_and(|(_, item)| item.flying_holder_takes_ground_neutrally);
+                && crate::engine::item_handler(state, rules, target, |b| {
+                    b.flying_holder_takes_ground_neutrally
+                });
             return (
                 if neutral {
                     Fraction::ONE

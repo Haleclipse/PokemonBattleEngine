@@ -110,7 +110,10 @@ impl<'a> MovePipeline<'a> {
                 // a Present that healed it too (Showdown's `move.category !== 'Status'`); Kee
                 // Berry leaves that Present out (`move.id === 'present' && move.heal`), so the
                 // berries want HP taken (R-M11-59).
-                let item_reaction = crate::engine::held_item(self.state, self.rules, target)
+                let item_reaction =
+                    crate::engine::held_item_with(self.state, self.rules, target, |b| {
+                        b.after_hit.is_some()
+                    })
                     .and_then(|(_, item)| {
                         item.after_hit
                             .filter(|_| took_hp || item.eaten_after_a_hit.is_none())
@@ -219,10 +222,10 @@ impl<'a> MovePipeline<'a> {
         {
             return;
         }
-        let Some(handler) = crate::engine::held_item(self.state, self.rules, actor)
-            .filter(|(_, item)| item.damage_phase2.is_some())
-            .and_then(|(_, item)| item.after_move_self)
-        else {
+        let Some(handler) = crate::engine::held_item_with(self.state, self.rules, actor, |b| {
+            b.damage_phase2.is_some()
+        })
+        .and_then(|(_, item)| item.after_move_self) else {
             return;
         };
         let Some(move_def) = self.dex.move_by_id(move_id).cloned() else {
@@ -332,19 +335,21 @@ impl<'a> MovePipeline<'a> {
         let body_hit = hits
             .iter()
             .any(|hit| matches!(hit, HitOutcome::Damaged { amount, .. } if amount.0 > 0));
-        let phase2_item =
-            crate::engine::held_item(self.state, self.rules, actor).is_some_and(|(_, item)| {
-                item.damage_phase2.is_some()
-                    && self
-                        .rules
-                        .damage
-                        .modifier_order
-                        .contains(&DamageModifierKind::ModifyDamagePhase2)
-            });
+        let phase2_item = crate::engine::item_handler(self.state, self.rules, actor, |b| {
+            b.damage_phase2.is_some()
+        }) && self
+            .rules
+            .damage
+            .modifier_order
+            .contains(&DamageModifierKind::ModifyDamagePhase2);
         let user_hp = self.state.pokemon(actor).map(|p| p.hp);
         // The event's handlers are gathered before any runs: an item Magician takes now has
         // none this time (its Life Orb, its Shell Bell, its Throat Spray).
-        let held = crate::engine::held_item(self.state, self.rules, actor);
+        let held = crate::engine::held_item_with(self.state, self.rules, actor, |b| {
+            b.after_move_self.is_some()
+                || b.heals_off_damage_dealt.is_some()
+                || b.used_after_a_sound_move.is_some()
+        });
         let item_after_self = held.and_then(|(_, item)| item.after_move_self);
         let shell_bell = held.is_some_and(|(_, item)| item.heals_off_damage_dealt.is_some());
         let throat_spray = held.is_some_and(|(_, item)| item.used_after_a_sound_move.is_some());

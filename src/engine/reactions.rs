@@ -53,8 +53,7 @@ pub fn chance_reactors(
 pub fn shields_secondaries(state: &BattleState, rules: &ResolvedRules, pokemon: PokemonId) -> bool {
     state.pokemon(pokemon).is_some_and(|p| {
         super::ability_handler(state, rules, p, |b| b.shields_secondaries)
-            || super::held_item(state, rules, pokemon)
-                .is_some_and(|(_, item)| item.shields_secondaries)
+            || super::item_handler(state, rules, pokemon, |b| b.shields_secondaries)
     })
 }
 
@@ -69,8 +68,7 @@ pub fn move_makes_contact(
     move_def: &ResolvedMove,
 ) -> bool {
     move_def.flags.contact
-        && !crate::engine::held_item(state, rules, attacker)
-            .is_some_and(|(_, behavior)| behavior.pads_no_contact)
+        && !crate::engine::item_handler(state, rules, attacker, |b| b.pads_no_contact)
 }
 
 /// How Effect Spore draws on a hit by `move_def` that dealt `damage` to its holder, when it
