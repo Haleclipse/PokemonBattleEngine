@@ -37,12 +37,14 @@ pub const MAX_POKEMON_PER_BATTLE: usize = NO_POKEMON as usize;
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Roster {
     pokemon: Vec<PokemonState>,
-    lookup: Box<[u8; 256]>,
+    /// Inline, not boxed (DESIGN.md §48.5): one load less at every lookup, one allocation less
+    /// at every clone.
+    lookup: [u8; 256],
 }
 
 impl Roster {
     fn new(pokemon: Vec<PokemonState>) -> Self {
-        let mut lookup = Box::new([NO_POKEMON; 256]);
+        let mut lookup = [NO_POKEMON; 256];
         for (index, entry) in pokemon.iter().enumerate() {
             let slot = &mut lookup[usize::from(entry.id().0)];
             // Duplicate ids are rejected by engine validation; keeping the first occurrence

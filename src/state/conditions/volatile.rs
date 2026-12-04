@@ -10,16 +10,17 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VolatileState {
-    pub(super) entries: Vec<VolatileCondition>,
+    /// The conditions, their kinds kept alongside (`Entries`, DESIGN.md §48.5).
+    pub(super) entries: super::volatile_entries::Entries,
 }
 
 impl VolatileState {
     pub fn entries(&self) -> &[VolatileCondition] {
-        &self.entries
+        self.entries.as_slice()
     }
 
     pub fn contains(&self, kind: VolatileConditionKind) -> bool {
-        self.entries.iter().any(|entry| entry.kind() == kind)
+        self.entries.has_kind(kind)
     }
 
     pub fn set_protect(&mut self, source: PokemonId, turn: u32, kind: ProtectKind) {
@@ -66,7 +67,7 @@ impl VolatileState {
 
     /// A permanent forme change's new `baseMaxhp` under the Dynamax (`updateMaxHp`).
     pub fn set_dynamax_base_max_hp(&mut self, value: u16) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Dynamax { base_max_hp, .. } = entry {
                 *base_max_hp = value;
             }
@@ -99,7 +100,7 @@ impl VolatileState {
     /// Gen 2 Toxic (`residualdmg` `onStart`): the counter starts over at 0, the volatile is
     /// added if missing. Returns whether it was added.
     pub fn start_residual_damage(&mut self) -> bool {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::ResidualDamage { counter } = entry {
                 *counter = 0;
                 return false;
@@ -119,7 +120,7 @@ impl VolatileState {
 
     /// One after-action tick of a statused holder (`residualdmg` `onAfterMoveSelf`).
     pub fn advance_residual_damage(&mut self) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::ResidualDamage { counter } = entry {
                 *counter = counter.saturating_add(1);
             }
@@ -151,7 +152,7 @@ impl VolatileState {
 
     /// Showdown `helpinghand` onStart (×1.5) / onRestart (`multiplier *= 1.5`).
     pub fn add_helping_hand(&mut self) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::HelpingHand { multiplier } = entry {
                 *multiplier = *multiplier * 3 / 2;
                 return;
@@ -342,7 +343,7 @@ impl VolatileState {
     /// Pursuit's mark (`addVolatile('pursuit')`, then `sources.push`): `source` joins the
     /// holder's pursuers.
     pub fn mark_pursuit(&mut self, source: PokemonId) -> bool {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Pursuit { sources } = entry {
                 return match sources.iter_mut().find(|slot| slot.is_none()) {
                     Some(slot) => {
@@ -389,7 +390,7 @@ impl VolatileState {
 
     /// A Lock-On on `from` follows it to `to` (Gen 3-4 Baton Pass), its turns kept or set.
     pub fn retarget_lock_on(&mut self, from: PokemonId, to: PokemonId, turns: Option<u8>) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::LockOn {
                 target,
                 turns: left,
@@ -476,7 +477,7 @@ impl VolatileState {
 
     /// Autotomize once more (the first one starts it): `lighter` counts another 100 kg off.
     pub fn add_autotomize(&mut self, lighter: bool) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Autotomize { count } = entry {
                 *count += u8::from(lighter);
                 return;
@@ -507,7 +508,7 @@ impl VolatileState {
 
     /// One more Stockpile layer (the first one starts it); returns the layers.
     pub fn add_stockpile_layer(&mut self) -> u8 {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Stockpile { layers, .. } = entry {
                 *layers += 1;
                 return *layers;
@@ -523,7 +524,7 @@ impl VolatileState {
 
     /// Stockpile's end will take back one more stage of `defense` / `special_defense`.
     pub fn count_stockpile_stages(&mut self, defense: bool, special_defense: bool) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Stockpile {
                 defense: def,
                 special_defense: spd,
@@ -614,7 +615,7 @@ impl VolatileState {
     /// Showdown `allyswitch`'s `onStart` (3) and `onRestart` (×3, at most 729): a fresh counter
     /// or the next one, with the duration reset. False when the chance failed (no counter).
     pub fn bump_ally_switch(&mut self, turns: u8) -> u16 {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::AllySwitch {
                 counter,
                 turns: left,
@@ -641,7 +642,7 @@ impl VolatileState {
     /// Showdown `stall` onStart / onRestart: a fresh counter (`start`), or the live one
     /// advanced by `next` with its duration reset.
     pub fn bump_stall(&mut self, start: u16, next: impl FnOnce(u16) -> u16, turns: u8) -> u16 {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Stall {
                 counter,
                 turns: left,
@@ -702,7 +703,7 @@ impl VolatileState {
     /// condition when it reaches 0 (the caller traces the end).
     pub fn tick_timed(&mut self, kind: VolatileConditionKind) -> Option<u8> {
         let index = self.entries.iter().position(|entry| entry.kind() == kind)?;
-        let turns = timed_turns(&mut self.entries[index])?;
+        let turns = timed_turns(self.entries.entry_mut(index))?;
         *turns = turns.saturating_sub(1);
         let left = *turns;
         if left == 0 {
@@ -858,7 +859,7 @@ impl VolatileState {
             .entries
             .iter()
             .position(|entry| matches!(entry, VolatileCondition::Confusion { .. }))?;
-        let remaining = match &mut self.entries[index] {
+        let remaining = match self.entries.entry_mut(index) {
             VolatileCondition::Confusion { time, .. } => {
                 *time = time.saturating_sub(1);
                 *time
@@ -885,7 +886,7 @@ impl VolatileState {
             .iter()
             .position(|entry| matches!(entry, VolatileCondition::Substitute { .. }))?;
 
-        let (applied, before, after, broken) = match &mut self.entries[index] {
+        let (applied, before, after, broken) = match self.entries.entry_mut(index) {
             VolatileCondition::Substitute { hp, .. } => {
                 let before = *hp;
                 let applied = amount.min(before);

@@ -183,7 +183,7 @@ impl VolatileState {
     /// Gen 2-4 Baton Pass (`copyVolatileFrom` moves the links): the holder is now trapped by
     /// `to`, which took `from`'s place.
     pub fn retarget_trap(&mut self, from: PokemonId, to: PokemonId) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Trapped { source } = entry
                 && *source == from
             {

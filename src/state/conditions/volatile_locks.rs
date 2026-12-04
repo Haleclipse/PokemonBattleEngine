@@ -111,7 +111,7 @@ impl VolatileState {
     /// Gen 7 Disguise takes a hit of `move_id`'s chain (`contactHitCount--`): the hit counts,
     /// its doubling does not.
     pub fn delay_rolling(&mut self, move_id: MoveId) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Rolling {
                 move_id: rolling,
                 doublings,
@@ -143,7 +143,7 @@ impl VolatileState {
 
     /// A Rollout / Ice Ball starts on the storage: no chain, and a failure clears it.
     pub fn arm_rollout_storage(&mut self) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::RolloutStorage { armed, .. } = entry {
                 *armed = true;
             }
@@ -154,7 +154,7 @@ impl VolatileState {
     /// stored one (the fifth hit's) — else the next waits for the power after it.
     pub fn take_rollout_storage(&mut self) -> Option<(u8, bool)> {
         let (doublings, _) = self.rollout_storage()?;
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::RolloutStorage { next, armed } = entry {
                 *next = next.saturating_add(1);
                 *armed = false;
@@ -179,7 +179,7 @@ impl VolatileState {
     /// A Rollout / Ice Ball hit computed its damage (`basePowerCallback`): one more hit and
     /// doubling, and before the fifth hit the chain lasts another turn (`duration = 2`).
     pub fn advance_rolling(&mut self, max_hits: u8) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Rolling {
                 hits,
                 doublings,
@@ -264,7 +264,7 @@ impl VolatileState {
     /// The charge is over: the attack goes out this action (Showdown removes the move's own
     /// condition; `twoturnmove` stays until the end of the turn).
     pub fn release_two_turn_move(&mut self) -> bool {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::TwoTurnMove { charging, .. } = entry
                 && *charging
             {
@@ -304,7 +304,7 @@ impl VolatileState {
 
     /// Sets the Metronome item's count, where there is one.
     pub fn set_metronome(&mut self, move_id: Option<MoveId>, count: u8) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Metronome {
                 last_move,
                 consecutive,
@@ -366,7 +366,7 @@ impl VolatileState {
 
     /// Starts Fury Cutter's chain at `level`, or sets the one there; true when it started.
     pub fn set_fury_cutter(&mut self, level: u8, turns: Option<u8>) -> bool {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::FuryCutter {
                 level: current,
                 turns: left,
@@ -425,7 +425,7 @@ impl VolatileState {
 
     /// Gen 1 Rage's lock: the byte this use's check ended with.
     pub fn set_rage_lock(&mut self, byte: u8) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::Rage {
                 accuracy: Some(accuracy),
                 ..
@@ -476,7 +476,7 @@ impl VolatileState {
 
     /// Focus Punch's volatile: a damaging hit landed on the holder (`lostFocus`).
     pub fn lose_focus(&mut self) {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::FocusPunch { lost_focus, .. } = entry {
                 *lost_focus = true;
             }
@@ -498,7 +498,7 @@ impl VolatileState {
     /// Shell Trap's volatile: a foe's physical hit armed it (`gotHit`); false when it already
     /// was, or there is none.
     pub fn arm_shell_trap(&mut self) -> bool {
-        for entry in &mut self.entries {
+        for entry in self.entries.iter_mut() {
             if let VolatileCondition::ShellTrap { got_hit, .. } = entry {
                 let fresh = !*got_hit;
                 *got_hit = true;

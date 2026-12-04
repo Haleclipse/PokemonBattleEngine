@@ -6,22 +6,19 @@
 
 use std::sync::OnceLock;
 
-use crate::ids::{AbilityId, DenseRows, ItemId};
+use crate::ids::{AbilityId, ItemId};
 use crate::spec::Generation;
 
 use super::abilities::{self, AbilityBehavior};
 use super::items::{self, ItemBehavior};
 
 pub struct BehaviorRegistry {
-    /// Abilities with some active component, sorted by id.
-    abilities: Vec<(AbilityId, AbilityBehavior)>,
-    /// Items with some active component, sorted by id.
-    items: Vec<(ItemId, ItemBehavior)>,
-    /// Dense tables (DESIGN.md §47, R-M10-7): an ability's or item's id → its row in `abilities`
-    /// / `items`. Every battle asks them all the time — whether an ability or item is in effect,
-    /// its handlers — so the lookup is one index, not a search.
-    ability_rows: DenseRows,
-    item_rows: DenseRows,
+    /// The behavior of each ability by its id, and of each item (DESIGN.md §47 R-M10-7, §48.5):
+    /// every battle asks them all the time — whether an ability or item is in effect, its
+    /// handlers — so the lookup is one index, not a search nor a row table in between. An id
+    /// with no active component (or none of the generation's) holds the behavior of none.
+    abilities: Vec<AbilityBehavior>,
+    items: Vec<ItemBehavior>,
     no_ability: AbilityBehavior,
     no_item: ItemBehavior,
 }
@@ -128,13 +125,9 @@ impl BehaviorRegistry {
             })
             .collect();
         items.sort_by_key(|(id, _)| *id);
-        let ability_rows = DenseRows::new(abilities.iter().map(|(id, _)| id.0));
-        let item_rows = DenseRows::new(items.iter().map(|(id, _)| id.0));
         Self {
-            abilities,
-            items,
-            ability_rows,
-            item_rows,
+            abilities: by_id(abilities, |id| usize::from(id.0)),
+            items: by_id(items, |id| usize::from(id.0)),
             no_ability: AbilityBehavior::default(),
             no_item: ItemBehavior::default(),
         }
@@ -148,17 +141,29 @@ impl BehaviorRegistry {
     /// The ability's behavior in this generation (none for an ability the generation does not
     /// have, or whose components it declares no callback for).
     pub fn ability(&self, id: AbilityId) -> &AbilityBehavior {
-        match self.ability_rows.get(id.0) {
-            Some(row) => &self.abilities[row].1,
-            None => &self.no_ability,
-        }
+        self.abilities
+            .get(usize::from(id.0))
+            .unwrap_or(&self.no_ability)
     }
 
     /// The item's behavior in this generation (Gen 2's Dragon Fang: none).
     pub fn item(&self, id: ItemId) -> &ItemBehavior {
-        match self.item_rows.get(id.0) {
-            Some(row) => &self.items[row].1,
-            None => &self.no_item,
+        self.items.get(usize::from(id.0)).unwrap_or(&self.no_item)
+    }
+}
+
+/// The behaviors of `rows` (sorted by id) by id: the first row of an id where several are, the
+/// behavior of none where there is no row.
+fn by_id<Id: Copy, B: Default>(rows: Vec<(Id, B)>, index: impl Fn(Id) -> usize) -> Vec<B> {
+    let len = rows.iter().map(|(id, _)| index(*id) + 1).max().unwrap_or(0);
+    let mut table: Vec<B> = std::iter::repeat_with(B::default).take(len).collect();
+    let mut taken = vec![false; len];
+    for (id, behavior) in rows {
+        let at = index(id);
+        if !taken[at] {
+            taken[at] = true;
+            table[at] = behavior;
         }
     }
+    table
 }

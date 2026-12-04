@@ -5,6 +5,7 @@ mod field;
 mod side;
 mod volatile;
 mod volatile_choices;
+mod volatile_entries;
 mod volatile_kinds;
 mod volatile_locks;
 mod volatile_traps;
