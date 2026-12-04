@@ -305,6 +305,16 @@ impl BattleEngine {
         Ok(())
     }
 
+    /// The battle from this moment, its random numbers from `seed` (DESIGN.md §48.5): a clone
+    /// whose generator starts afresh — a rollout's or a search's fork, each with chance of its
+    /// own, where clones would all draw the same. The same battle forked with the same seed goes
+    /// on the same. A plan of random values given for a replay is not carried over.
+    pub fn fork(&self, seed: u64) -> Self {
+        let mut fork = self.clone();
+        fork.state.rng = crate::state::BattleRng::new(seed);
+        fork
+    }
+
     pub fn snapshot(&self) -> BattleSnapshot {
         // The state's knowledge copied once, with what the trace disclosed since control last
         // went back (none, at any moment a caller sees).

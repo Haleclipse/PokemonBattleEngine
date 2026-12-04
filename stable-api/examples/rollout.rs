@@ -1,8 +1,8 @@
 //! An AI's rollouts (DESIGN.md §47.0 item 10): at the battle's first turn, every action P1 may
-//! take is tried in random playouts to the end — each a clone of the battle, its trace off — and
+//! take is tried in random playouts to the end — each a fork of the battle, its trace off — and
 //! scored by the playouts P1 wins. A flat Monte Carlo search, to show the parts: `choice_options`
-//! for what may be chosen, `Clone` to fork the battle, `TraceMode::Off` for speed, `names` to
-//! show the result.
+//! for what may be chosen, `fork` to branch the battle with chance of its own (§48.5),
+//! `TraceMode::Off` for speed, `names` to show the result.
 //!
 //!     cargo run --release --manifest-path stable-api/Cargo.toml --example rollout [playouts]
 
@@ -76,8 +76,9 @@ fn main() {
     for (index, action) in actions.iter().enumerate() {
         let mut wins = 0;
         for playout in 0..playouts {
-            // A fork of the battle: the root stays as it is.
-            let mut battle = root.clone();
+            // A fork of the battle, its chance from the playout's seed — the same seeds for every
+            // action, so their scores differ by the action, not by luck; the root stays as it is.
+            let mut battle = root.fork(u64::from(playout));
             battle.set_trace_mode(TraceMode::Off);
             let mut policy = Policy(1000 * index as u64 + u64::from(playout));
             let p2 = policy.turn(&battle, SideId::P2);

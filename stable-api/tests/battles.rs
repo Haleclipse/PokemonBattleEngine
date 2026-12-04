@@ -1,8 +1,9 @@
 //! Whole battles through the stable API alone (DESIGN.md §47.0 items 10-11, M10.4b): a policy
 //! that reads nothing but the requests and `choice_options` plays real formats' battles — a
-//! singles and a doubles one — to their end, and a rollout forked by clone replays the same. The
-//! same seed and inputs give the same battle; another seed another one (the crate documentation's
-//! "Randomness and reproducibility").
+//! singles and a doubles one — to their end, and a rollout forked by clone replays the same, one
+//! forked with a seed of its own (`fork`) as that seed says. The same seed and inputs give the
+//! same battle; another seed another one (the crate documentation's "Randomness and
+//! reproducibility").
 
 mod common;
 
@@ -34,6 +35,29 @@ fn a_rollout_forked_by_clone_plays_the_same_twice() {
     let b = Policy(99).play_out(&mut second, 1000);
     assert_eq!(a, b);
     assert!(a.0.is_some(), "the rollout ends");
+}
+
+#[test]
+fn a_rollout_forked_with_a_seed_plays_as_its_seed_says() {
+    let mut engine = started("gen9vgc2025regi");
+    let (outcome, _) = Policy(5).play_out(&mut engine, 3);
+    assert!(outcome.is_none(), "over before the rollout");
+    let root = engine.snapshot();
+    let rollout = |seed: u64| {
+        let mut fork = engine.fork(seed);
+        fork.set_trace_mode(TraceMode::Off);
+        let played = Policy(99).play_out(&mut fork, 1000);
+        (played, fork.snapshot())
+    };
+    let first = rollout(1);
+    assert_eq!(first, rollout(1));
+    // The same policy, other seeds: chance alone sets them apart.
+    assert!((2..10).any(|seed| rollout(seed) != first));
+    assert_eq!(
+        engine.snapshot(),
+        root,
+        "a fork moved the battle it was forked from"
+    );
 }
 
 /// A whole battle of `format_id` from a session seeded `seed`, the policy's seed `policy`: every

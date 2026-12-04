@@ -24,7 +24,9 @@
 //!   what is public; unknown things are [`Seen::Unknown`](view::Seen). [`BattleEngine::
 //!   omniscient_view`] shows everything, for trusted hosts, research and AI alone.
 //!   [`BattleEngine::names`] names the ids the views give.
-//! - **Forking it:** a [`BattleEngine`] is `Clone` (a rollout's fork), and
+//! - **Forking it:** a [`BattleEngine`] is `Clone` — the same battle, its random numbers
+//!   included — and [`BattleEngine::fork`] is a clone whose random numbers come from a seed of
+//!   its own (a rollout's or a search's fork, each with chance of its own);
 //!   [`BattleEngine::snapshot`] / [`BattleEngine::rewind`] go back to a moment, its random
 //!   numbers included; [`TraceMode::Off`] keeps no trace, for speed.
 //! - **Storing it:** a snapshot — a session's ([`BattleSession::snapshot`], for a server to keep
@@ -91,7 +93,8 @@
 //! - **Guaranteed:** with the same build of this crate, the same format, the same seed and the
 //!   same inputs in the same order (registrations, team choices, turn choices), a battle runs the
 //!   same — the same requests, views and outcome. A [`BattleEngine::snapshot`] holds the random
-//!   state too, so a [`BattleEngine::rewind`] or a clone goes on exactly as the original would;
+//!   state too, so a [`BattleEngine::rewind`] or a clone goes on exactly as the original would,
+//!   and a [`BattleEngine::fork`] with the same seed as any other fork of that moment with it;
 //!   a snapshot taken under other rules or another dex is refused.
 //! - **Not guaranteed:** the same battle across versions of this crate — a rule fixed or a draw
 //!   reordered changes what a seed gives, and the random generator itself is an implementation

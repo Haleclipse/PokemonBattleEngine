@@ -1,13 +1,14 @@
 //! Forking a battle and rewinding one (DESIGN.md §47.5 item 8, M10.4a): a clone is a battle of
-//! its own from the same moment, and `rewind` puts an engine back at a snapshot exactly as
-//! `restore` builds one from it — so a rollout never has to take a snapshot.
+//! its own from the same moment, a `fork` one with chance of its own (§48.5), and `rewind` puts
+//! an engine back at a snapshot exactly as `restore` builds one from it — so a rollout never has
+//! to take a snapshot.
 
 #[path = "support/policy.rs"]
 mod policy;
 
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::engine::{BattleInitError, TraceMode};
-use pokemon_battle_engine::state::BattleState;
+use pokemon_battle_engine::state::{BattleRng, BattleState};
 use policy::{Policy, answer, play_out, start_battle};
 
 /// The states at every request of `engine`'s battle, played to the end by `policy`.
@@ -49,6 +50,40 @@ fn a_clone_leaves_the_battle_it_was_cloned_from_alone() {
     play_out(&mut fork, &mut Policy(policy.0));
     assert!(engine.state() == &before, "the fork moved the original");
     assert_eq!(engine.trace_mode(), TraceMode::Full);
+}
+
+/// A fork is the clone with a fresh generator from its seed — a replay's plan of random values
+/// left behind — and nothing else apart: the same seed plays on the same, other seeds other
+/// ways, the same policy all along.
+#[test]
+fn a_fork_plays_on_with_chance_of_its_own() {
+    let (rules, dex, mut start) = start_battle("gen9ou");
+    start.state.rng = BattleRng::with_tape(1, vec![0; 4]);
+    let mut engine = BattleEngine::restore(rules, dex, start).expect("the battle's start");
+    let mut policy = Policy(1);
+    while engine.state().turn < 10 {
+        answer(&mut engine, &mut policy).expect("a battle longer than ten turns");
+    }
+    let fork = engine.fork(7);
+    assert!(
+        fork.state().rng == BattleRng::new(7),
+        "not a fresh generator"
+    );
+    let mut unseeded = fork.state().clone();
+    unseeded.rng = engine.state().rng.clone();
+    assert!(
+        &unseeded == engine.state(),
+        "a fork is a clone but for its generator"
+    );
+
+    let played = |seed: u64| states(&mut engine.fork(seed), &mut Policy(policy.0));
+    let seven = played(7);
+    assert!(seven.len() > 1, "the battle went on");
+    assert!(seven == played(7), "one seed, two battles");
+    assert!(
+        (8..16).any(|seed| played(seed) != seven),
+        "eight other seeds, all the same battle"
+    );
 }
 
 #[test]
