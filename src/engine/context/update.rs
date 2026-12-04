@@ -9,7 +9,8 @@ use crate::effects::items::{EatEffect, ItemUpdate};
 use crate::ids::PokemonId;
 
 use super::BattleContext;
-use crate::rules::HpShare;
+use crate::inline_vec::InlineVec;
+use crate::rules::{HpShare, MAX_POSITIONS, OnField};
 
 /// Whether an `Update` comes before or after Showdown processes the faints of the step it
 /// follows (`faintMessages`): a Pokémon at 0 HP whose faint is still pending is on the field
@@ -37,7 +38,7 @@ impl<'a> BattleContext<'a> {
         // Showdown shuffles a tie; no participant so far changes what another one does (a
         // volatile ends silently, a berry cures its own holder), so the order shows in no frame
         // and a tie keeps position order, drawing nothing.
-        let mut order: Vec<(PokemonId, u32)> = on_field
+        let mut order: InlineVec<(PokemonId, u32), MAX_POSITIONS> = on_field
             .iter()
             .filter(|id| self.state.pokemon(**id).is_some_and(|p| !p.is_fainted()))
             .map(|id| (*id, crate::engine::stats::handler_speed(self.state, *id)))
@@ -52,7 +53,7 @@ impl<'a> BattleContext<'a> {
 
     /// The Pokémon on the field for an `Update` (`isActive`): in an active slot and, once
     /// Showdown has processed the step's faints, with HP left.
-    fn update_field(&self, faints: PendingFaints) -> Vec<PokemonId> {
+    fn update_field(&self, faints: PendingFaints) -> OnField {
         self.state
             .sides
             .iter()

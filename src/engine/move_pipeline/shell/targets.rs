@@ -37,7 +37,7 @@ impl MovePipeline<'_> {
         // takes it). The TryMove checks below (a charge, Damp, Shell Trap, a strong weather) do
         // not depend on them; the no-target failure comes after those.
         let mut targets = resolved.clone().unwrap_or(crate::rules::ResolvedTargets {
-            targets: Vec::new(),
+            targets: Default::default(),
         });
         // Counter / Mirror Coat (their volatile's `onRedirectTarget`), Metal Burst / Comeuppance
         // (`onModifyTarget`): the move goes where the attacker it answers stood — whoever
@@ -60,7 +60,7 @@ impl MovePipeline<'_> {
                         .is_some_and(|p| !p.is_fainted())
                 });
             match answered {
-                Some(answered) => targets.targets = vec![ResolvedTarget::Pokemon(answered)],
+                Some(answered) => targets.targets = [ResolvedTarget::Pokemon(answered)].into(),
                 None if kind != crate::dex::Retaliation::MetalBurst
                     && self.rules.topology.active_slots_per_side() > 1 =>
                 {
@@ -97,7 +97,7 @@ impl MovePipeline<'_> {
                 TraceEvent::TargetsResolved {
                     actor,
                     move_id,
-                    targets: targets.targets.clone(),
+                    targets: targets.targets.to_vec(),
                 }
             });
         Ok(ControlFlow::Continue((targets, smart)))
@@ -167,7 +167,7 @@ impl MovePipeline<'_> {
                 match self.foreseen_spot(actor, run.declared_target, targets) {
                     Some((target, ..)) => {
                         fallen = crate::rules::ResolvedTargets {
-                            targets: vec![crate::rules::ResolvedTarget::Pokemon(target)],
+                            targets: [crate::rules::ResolvedTarget::Pokemon(target)].into(),
                         };
                         &fallen
                     }

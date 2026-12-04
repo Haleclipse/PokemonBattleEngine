@@ -482,7 +482,7 @@ fn only_doubles_ask_for_a_target() {
                 pattern,
                 None,
             )
-            .map(|resolved| resolved.targets)
+            .map(|resolved| resolved.targets.to_vec())
     };
     assert_eq!(
         resolve(TargetPattern::AllyOrSelf),
@@ -532,7 +532,7 @@ fn a_random_normal_move_ignores_its_declaration() {
     };
     let own_slot = DeclaredTarget(arena.rules.topology().position(SideId::P1, 0).unwrap());
     assert_eq!(
-        resolve(&arena, Some(own_slot)).map(|r| r.targets),
+        resolve(&arena, Some(own_slot)).map(|r| r.targets.to_vec()),
         Ok(vec![ResolvedTarget::Pokemon(P2A)])
     );
     let arena = doubles(
@@ -547,7 +547,7 @@ fn a_random_normal_move_ignores_its_declaration() {
         |_| {},
     );
     assert_eq!(
-        resolve(&arena, None).map(|r| r.targets),
+        resolve(&arena, None).map(|r| r.targets.to_vec()),
         Err(TargetError::TargetRequired)
     );
 }

@@ -1,7 +1,8 @@
 use crate::ids::{PokemonId, PositionId, SideId};
+use crate::inline_vec::{InlineItem, InlineVec};
 use crate::state::BattleState;
 
-use super::BattleTopology;
+use super::{BattleTopology, MAX_POSITIONS, Positions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetPattern {
@@ -41,12 +42,23 @@ pub enum ResolvedTarget {
     Field,
 }
 
+impl InlineItem for ResolvedTarget {
+    const FILLER: Self = ResolvedTarget::Field;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedTargets {
-    pub targets: Vec<ResolvedTarget>,
+    /// At most one per position, or the one side or field (DESIGN.md §48.5: inline).
+    pub targets: InlineVec<ResolvedTarget, MAX_POSITIONS>,
 }
 
 impl ResolvedTargets {
+    pub fn one(target: ResolvedTarget) -> Self {
+        Self {
+            targets: [target].into(),
+        }
+    }
+
     pub fn pokemon_ids(&self) -> impl Iterator<Item = PokemonId> + '_ {
         self.targets.iter().filter_map(|target| match target {
             ResolvedTarget::Pokemon(pokemon) => Some(*pokemon),
@@ -160,9 +172,7 @@ impl TargetingRules {
             .side;
 
         match pattern {
-            TargetPattern::SelfOnly => Ok(ResolvedTargets {
-                targets: vec![ResolvedTarget::Pokemon(actor)],
-            }),
+            TargetPattern::SelfOnly => Ok(ResolvedTargets::one(ResolvedTarget::Pokemon(actor))),
             // Whatever was declared: the foe in a single battle; with several, the Shell picks
             // one at random (`TargetRequired` → `random_retarget_candidates`).
             TargetPattern::RandomAdjacentFoe => self.resolve(
@@ -191,22 +201,21 @@ impl TargetingRules {
             }),
             // Showdown `alliesAndSelf()`: the user's side in position order.
             TargetPattern::UserAndAllies => {
-                let mut positions = vec![actor_position];
+                let mut positions = Positions::new();
+                positions.push(actor_position);
                 positions.extend(topology.adjacent_allies(actor_position));
                 positions.sort();
                 Ok(ResolvedTargets {
                     targets: self.resolve_positions(positions, topology, state),
                 })
             }
-            TargetPattern::UserSide | TargetPattern::UserTeam => Ok(ResolvedTargets {
-                targets: vec![ResolvedTarget::Side(actor_side)],
-            }),
-            TargetPattern::OpponentSide => Ok(ResolvedTargets {
-                targets: vec![ResolvedTarget::Side(actor_side.other())],
-            }),
-            TargetPattern::Field => Ok(ResolvedTargets {
-                targets: vec![ResolvedTarget::Field],
-            }),
+            TargetPattern::UserSide | TargetPattern::UserTeam => {
+                Ok(ResolvedTargets::one(ResolvedTarget::Side(actor_side)))
+            }
+            TargetPattern::OpponentSide => Ok(ResolvedTargets::one(ResolvedTarget::Side(
+                actor_side.other(),
+            ))),
+            TargetPattern::Field => Ok(ResolvedTargets::one(ResolvedTarget::Field)),
             TargetPattern::SelectedAny
             | TargetPattern::SelectedAdjacent
             | TargetPattern::SelectedFoe
@@ -220,13 +229,11 @@ impl TargetingRules {
                     Some(declared) => declared,
                     None if topology.active_slots_per_side() == 1 => match pattern {
                         TargetPattern::AllyOrSelf => {
-                            return Ok(ResolvedTargets {
-                                targets: vec![ResolvedTarget::Pokemon(actor)],
-                            });
+                            return Ok(ResolvedTargets::one(ResolvedTarget::Pokemon(actor)));
                         }
                         TargetPattern::Ally => {
                             return Ok(ResolvedTargets {
-                                targets: Vec::new(),
+                                targets: InlineVec::new(),
                             });
                         }
                         _ => DeclaredTarget(
@@ -290,19 +297,17 @@ impl TargetingRules {
                     _ => unreachable!(),
                 }
 
-                Ok(ResolvedTargets {
-                    targets: vec![ResolvedTarget::Pokemon(target)],
-                })
+                Ok(ResolvedTargets::one(ResolvedTarget::Pokemon(target)))
             }
         }
     }
 
     fn resolve_positions(
         &self,
-        positions: Vec<PositionId>,
+        positions: Positions,
         topology: &BattleTopology,
         state: &BattleState,
-    ) -> Vec<ResolvedTarget> {
+    ) -> InlineVec<ResolvedTarget, MAX_POSITIONS> {
         positions
             .into_iter()
             .filter_map(|position| state.pokemon_at_position(position, topology))

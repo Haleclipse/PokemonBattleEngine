@@ -42,7 +42,7 @@ impl<'a> MovePipeline<'a> {
             by: EffectSource::Rule,
         });
         Some(crate::rules::ResolvedTargets {
-            targets: vec![ResolvedTarget::Pokemon(to)],
+            targets: [ResolvedTarget::Pokemon(to)].into(),
         })
     }
 
@@ -80,7 +80,7 @@ impl<'a> MovePipeline<'a> {
                 to: holder,
                 by,
             });
-            targets.targets = vec![ResolvedTarget::Pokemon(holder)];
+            targets.targets = [ResolvedTarget::Pokemon(holder)].into();
         }
         redirector_cancels_smart_target(by)
     }
@@ -135,9 +135,9 @@ impl<'a> MovePipeline<'a> {
     }
 
     /// The Pokémon's partners on the field (doubles and up), standing.
-    pub(super) fn active_allies(&self, pokemon: PokemonId) -> Vec<PokemonId> {
+    pub(super) fn active_allies(&self, pokemon: PokemonId) -> crate::rules::OnField {
         let Some(side) = self.state.pokemon(pokemon).map(|p| p.side) else {
-            return Vec::new();
+            return Default::default();
         };
         self.state
             .side(side)

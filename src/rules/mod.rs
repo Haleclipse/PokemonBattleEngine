@@ -76,7 +76,7 @@ pub use targeting::{
     DeclaredTarget, ResolvedTarget, ResolvedTargets, TargetError, TargetPattern, TargetingRules,
 };
 pub use terrain::TerrainRules;
-pub use topology::{BattleTopology, PositionSpec};
+pub use topology::{BattleTopology, MAX_POSITIONS, OnField, PositionSpec, Positions};
 pub use truant::{TruantModel, TruantRules};
 pub use type_chart::TypeChart;
 pub use update::{MoveUpdates, UpdateRules};

@@ -182,6 +182,10 @@ pub mod ids;
 #[cfg(not(feature = "internals"))]
 pub(crate) mod ids;
 #[cfg(feature = "internals")]
+pub mod inline_vec;
+#[cfg(not(feature = "internals"))]
+pub(crate) mod inline_vec;
+#[cfg(feature = "internals")]
 pub mod rules;
 #[cfg(not(feature = "internals"))]
 pub(crate) mod rules;

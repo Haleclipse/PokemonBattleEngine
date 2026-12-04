@@ -1,5 +1,16 @@
-use crate::ids::{PositionId, SideId};
+use crate::ids::{PokemonId, PositionId, SideId};
+use crate::inline_vec::InlineVec;
 use crate::spec::BattleMode;
+
+/// The most positions a battle has (doubles: four; six leaves room for triples): what a list of
+/// positions, or of the Pokémon on them, holds inline (DESIGN.md §48.5).
+pub const MAX_POSITIONS: usize = 6;
+
+/// Positions, as the topology lists them.
+pub type Positions = InlineVec<PositionId, MAX_POSITIONS>;
+
+/// Pokémon on the field, at most one per position.
+pub type OnField = InlineVec<PokemonId, MAX_POSITIONS>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PositionSpec {
@@ -66,9 +77,9 @@ impl BattleTopology {
             .find(|candidate| candidate.id == position)
     }
 
-    pub fn all_foes(&self, source: PositionId) -> Vec<PositionId> {
+    pub fn all_foes(&self, source: PositionId) -> Positions {
         let Some(source) = self.spec(source) else {
-            return Vec::new();
+            return Positions::new();
         };
 
         self.positions
@@ -78,7 +89,7 @@ impl BattleTopology {
             .collect()
     }
 
-    pub fn adjacent_foes(&self, source: PositionId) -> Vec<PositionId> {
+    pub fn adjacent_foes(&self, source: PositionId) -> Positions {
         // Singles and Doubles both treat all opposing active slots as adjacent.
         // Triples can later replace this with a real adjacency graph without changing effects.
         self.all_foes(source)
@@ -86,15 +97,15 @@ impl BattleTopology {
 
     /// Allies first, then foes: the order Showdown resolves `allAdjacent` targets in (and
     /// reports a spread move's hits).
-    pub fn all_adjacent(&self, source: PositionId) -> Vec<PositionId> {
+    pub fn all_adjacent(&self, source: PositionId) -> Positions {
         let mut positions = self.adjacent_allies(source);
         positions.extend(self.adjacent_foes(source));
         positions
     }
 
-    pub fn adjacent_allies(&self, source: PositionId) -> Vec<PositionId> {
+    pub fn adjacent_allies(&self, source: PositionId) -> Positions {
         let Some(source) = self.spec(source) else {
-            return Vec::new();
+            return Positions::new();
         };
 
         self.positions

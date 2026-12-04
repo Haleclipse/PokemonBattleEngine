@@ -19,7 +19,7 @@ echo "== the stable API's docs and examples"
 # The default build's docs show the stable API alone (DESIGN.md §47.5): no internal module has a
 # page of its own (rustdoc keeps redirects at a re-exported item's own path), and every link holds.
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --target-dir target/stable-doc
-for module in data dex digest effects engine format ids rules session spec state; do
+for module in data dex digest effects engine format ids inline_vec rules session spec state; do
   if [ -e "target/stable-doc/doc/pokemon_battle_engine/$module/index.html" ]; then
     echo "the default build's docs show the internal module $module" >&2
     exit 1

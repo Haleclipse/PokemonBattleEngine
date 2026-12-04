@@ -327,8 +327,8 @@ impl BattleEngine {
         }
     );
 
-    pub(super) fn active_pokemon(&self) -> Vec<PokemonId> {
-        let mut active = Vec::new();
+    pub(super) fn active_pokemon(&self) -> crate::rules::OnField {
+        let mut active = crate::rules::OnField::new();
         for side in [SideId::P1, SideId::P2] {
             active.extend(self.state.side(side).active.iter().copied().flatten());
         }

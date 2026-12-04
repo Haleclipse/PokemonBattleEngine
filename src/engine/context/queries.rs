@@ -476,16 +476,16 @@ impl<'a> BattleContext<'a> {
     }
 
     /// Every active Pokémon, side by side and slot by slot (Showdown `getAllActive`).
-    pub fn active_pokemon(&self) -> Vec<PokemonId> {
+    pub fn active_pokemon(&self) -> crate::rules::OnField {
         [SideId::P1, SideId::P2]
             .into_iter()
             .flat_map(|side| self.state.side(side).active.iter().copied().flatten())
             .collect()
     }
 
-    pub fn adjacent_foes(&self, source: PokemonId) -> Vec<PokemonId> {
+    pub fn adjacent_foes(&self, source: PokemonId) -> crate::rules::OnField {
         let Some(position) = self.state.active_position(source, &self.rules.topology) else {
-            return Vec::new();
+            return Default::default();
         };
 
         self.rules
@@ -504,9 +504,9 @@ impl<'a> BattleContext<'a> {
             .collect()
     }
 
-    pub fn adjacent_allies(&self, source: PokemonId) -> Vec<PokemonId> {
+    pub fn adjacent_allies(&self, source: PokemonId) -> crate::rules::OnField {
         let Some(position) = self.state.active_position(source, &self.rules.topology) else {
-            return Vec::new();
+            return Default::default();
         };
 
         self.rules

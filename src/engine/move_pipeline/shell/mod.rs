@@ -434,7 +434,7 @@ impl<'a> MovePipeline<'a> {
                         .is_some()
                 })
                 .map(|_| crate::rules::ResolvedTargets {
-                    targets: vec![ResolvedTarget::Pokemon(target)],
+                    targets: [ResolvedTarget::Pokemon(target)].into(),
                 }),
         };
         self.execute_called_with(call, move_def, declared, resolved)

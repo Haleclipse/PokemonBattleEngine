@@ -101,7 +101,7 @@ impl MovePipeline<'_> {
                     0
                 };
                 Some(crate::rules::ResolvedTargets {
-                    targets: vec![ResolvedTarget::Pokemon(candidates[index])],
+                    targets: [ResolvedTarget::Pokemon(candidates[index])].into(),
                 })
             }
             _ => resolved,

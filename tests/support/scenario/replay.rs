@@ -1443,7 +1443,7 @@ pub(super) fn drive_to_boundary(
                     // retargets, and Showdown's `move` event below names where it went.
                     .or_else(|| {
                         Some(pokemon_battle_engine::rules::ResolvedTargets {
-                            targets: Vec::new(),
+                            targets: Default::default(),
                         })
                     })
             })
