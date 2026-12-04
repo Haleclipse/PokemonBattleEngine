@@ -15,7 +15,8 @@
 //!   [`BattleSession::register_validated`]).
 //! - **During it:** [`BattleEngine::step`] runs the battle until it asks for something
 //!   ([`EngineStep::Awaiting`] a [`BattleRequest`]) or ends ([`EngineStep::Finished`]). What a
-//!   side may choose is [`BattleEngine::choice_options`]; its choices go to
+//!   side may choose is [`BattleEngine::choice_options`] — or, compact, for a loop that asks
+//!   at every request, [`BattleEngine::legal_actions`]; its choices go to
 //!   [`BattleEngine::submit_turn_choices`], [`BattleEngine::resolve_forced_switches`],
 //!   [`BattleEngine::resolve_revive`], checked first if one likes
 //!   ([`BattleEngine::validate_choice`]).
@@ -216,11 +217,11 @@ pub use spec::BattleSpec;
 pub use dex::PokemonType;
 pub use dex::SetError;
 pub use engine::{
-    ActionChoice, ActorOptions, BattleEngine, BattleError, BattleInitError, BattleRequest,
-    BattleSnapshot, ChoiceError, ChoiceOptions, EngineStep, ForcedReplacement, ForcedSwitchChoice,
-    MaxMoveOption, MechanicChoice, MechanicOptions, MoveOption, ReplacementRequirement,
-    ReplacementSlot, ReviveChoice, SideChoice, SlotChoice, TraceCategory, TraceFilter, TraceMode,
-    Trapped, TurnResult, ZMoveOption,
+    ActionChoice, ActorActions, ActorOptions, BattleEngine, BattleError, BattleInitError,
+    BattleRequest, BattleSnapshot, ChoiceError, ChoiceOptions, EngineStep, ForcedReplacement,
+    ForcedSwitchChoice, LegalActions, MaxMoveOption, MechanicChoice, MechanicOptions, MoveOption,
+    ReplacementRequirement, ReplacementSlot, ReviveChoice, SideChoice, SlotChoice, TraceCategory,
+    TraceFilter, TraceMode, Trapped, TurnResult, ZMoveOption,
 };
 pub use format::{
     DataError, FormatError, FormatLibrary, Problem, ProblemKind, ProblemLocation, SetField, Stats,

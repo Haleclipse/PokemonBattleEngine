@@ -399,19 +399,10 @@ pub fn choice_options(
                 .enumerate()
                 .filter_map(|(index, slot_state)| {
                     let slot = MoveSlot::new(u8::try_from(index).ok()?)?;
-                    let usable = free.then(|| usable_move(state, rules, dex, actor, slot, None));
+                    let check = SlotCheck::of(state, rules, dex, actor, free, slot);
                     let outcomes: Vec<(Option<DeclaredTarget>, Result<(), ChoiceError>)> = targets
                         .iter()
-                        .map(|target| {
-                            let outcome = match &usable {
-                                Some(Err(error)) => Err(error.clone()),
-                                Some(Ok(Some(pattern))) => {
-                                    target_valid(state, rules, actor, *pattern, *target)
-                                }
-                                Some(Ok(None)) | None => Ok(()),
-                            };
-                            (*target, outcome)
-                        })
+                        .map(|target| (*target, check.outcome(state, rules, actor, *target)))
                         .collect();
                     let accepted: Vec<Option<DeclaredTarget>> = outcomes
                         .iter()
@@ -443,61 +434,21 @@ pub fn choice_options(
                     })
                 })
                 .collect();
-            let trapped = if trapped_by(state, rules, actor).is_some()
-                || field_traps(state, rules, actor).is_some()
-            {
-                Trapped::Yes
-            } else if maybe_trapped(state, rules, dex, actor) {
-                Trapped::Maybe
-            } else {
-                Trapped::No
-            };
-            // A trap an ability may set is the player's to find by switching.
+            let trapped = actor_trapped(state, rules, dex, actor);
             let switches: Vec<PokemonId> = state
                 .side(side)
                 .team
                 .iter()
                 .copied()
-                .filter(|member| {
-                    trapped != Trapped::Yes && switch_target_valid(state, side, *member).is_ok()
-                })
+                .filter(|member| may_switch_to(state, side, trapped, *member))
                 .collect();
-            // Held to one action: the move it is locked into, else the first accepted.
-            let held =
-                !free || pokemon.hard_lock().is_some() || pokemon.semi_locked_move().is_some();
-            let locked = held
-                .then(|| {
-                    let lock = pokemon
-                        .hard_lock()
-                        .map(|lock| lock.move_id)
-                        .or_else(|| pokemon.semi_locked_move());
-                    let mut order: Vec<&MoveOption> = moves.iter().collect();
-                    order.sort_by_key(|option| Some(option.move_id) != lock);
-                    order.into_iter().find_map(|option| {
-                        let target = option.targets.first().copied().or_else(|| {
-                            // Recharging, struggling, "Fight" alone: any move is taken.
-                            targets.iter().copied().find(|target| {
-                                validate_move_action(
-                                    state,
-                                    rules,
-                                    dex,
-                                    side,
-                                    actor,
-                                    option.slot,
-                                    *target,
-                                    None,
-                                )
-                                .is_ok()
-                            })
-                        })?;
-                        Some(ActionChoice::Move {
-                            slot: option.slot,
-                            target,
-                            mechanic: None,
-                        })
-                    })
-                })
-                .flatten();
+            let locked = held_action(
+                pokemon,
+                free,
+                moves
+                    .iter()
+                    .map(|option| (option.slot, option.move_id, option.targets.first().copied())),
+            );
             Some(ActorOptions {
                 actor,
                 position: position.id,
@@ -510,6 +461,263 @@ pub fn choice_options(
         })
         .collect();
     ChoiceOptions { side, actors }
+}
+
+/// One move slot's check for a move action without a mechanic (`validate_move_action`), whatever
+/// the target: refused, any target, or the targets its pattern accepts (`target_valid`) — what
+/// `choice_options` and `legal_actions` both read (DESIGN.md §48.5).
+enum SlotCheck {
+    Refused(ChoiceError),
+    AnyTarget,
+    Pattern(crate::rules::TargetPattern),
+}
+
+impl SlotCheck {
+    /// `free`: whether the Pokémon chooses its move at all (`chooses_its_move`).
+    fn of(
+        state: &BattleState,
+        rules: &ResolvedRules,
+        dex: &ResolvedDex,
+        actor: PokemonId,
+        free: bool,
+        slot: MoveSlot,
+    ) -> Self {
+        if !free {
+            return Self::AnyTarget;
+        }
+        match usable_move(state, rules, dex, actor, slot, None) {
+            Err(error) => Self::Refused(error),
+            Ok(None) => Self::AnyTarget,
+            Ok(Some(pattern)) => Self::Pattern(pattern),
+        }
+    }
+
+    fn outcome(
+        &self,
+        state: &BattleState,
+        rules: &ResolvedRules,
+        actor: PokemonId,
+        target: Option<DeclaredTarget>,
+    ) -> Result<(), ChoiceError> {
+        match self {
+            Self::Refused(error) => Err(error.clone()),
+            Self::AnyTarget => Ok(()),
+            Self::Pattern(pattern) => target_valid(state, rules, actor, *pattern, target),
+        }
+    }
+}
+
+/// Whether a Pokémon is trapped as its player knows it (`ActorOptions::trapped`).
+fn actor_trapped(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
+    actor: PokemonId,
+) -> Trapped {
+    if trapped_by(state, rules, actor).is_some() || field_traps(state, rules, actor).is_some() {
+        Trapped::Yes
+    } else if maybe_trapped(state, rules, dex, actor) {
+        Trapped::Maybe
+    } else {
+        Trapped::No
+    }
+}
+
+/// A team member a Pokémon `trapped` so may switch to: a trap an ability may set is the
+/// player's to find by switching.
+fn may_switch_to(state: &BattleState, side: SideId, trapped: Trapped, member: PokemonId) -> bool {
+    trapped != Trapped::Yes && switch_target_valid(state, side, member).is_ok()
+}
+
+/// The one action a Pokémon's request holds (`ActorOptions::locked`), when it is held to one —
+/// not free to choose its move, or locked into one: the move it is locked into, else the first
+/// slot with an accepted target, at its first. `slots`: each slot, its move, its first accepted
+/// target.
+fn held_action(
+    pokemon: &crate::state::PokemonState,
+    free: bool,
+    slots: impl Iterator<Item = (MoveSlot, MoveId, Option<Option<DeclaredTarget>>)>,
+) -> Option<ActionChoice> {
+    let lock = pokemon
+        .hard_lock()
+        .map(|lock| lock.move_id)
+        .or_else(|| pokemon.semi_locked_move());
+    if free && lock.is_none() {
+        return None;
+    }
+    let mut first = None;
+    for (slot, move_id, target) in slots {
+        let Some(target) = target else {
+            continue;
+        };
+        let action = ActionChoice::Move {
+            slot,
+            target,
+            mechanic: None,
+        };
+        if Some(move_id) == lock {
+            return Some(action);
+        }
+        first = first.or(Some(action));
+    }
+    first
+}
+
+/// What a side can choose at a turn's request, compact (DESIGN.md §48.5): what
+/// [`BattleEngine::choice_options`](crate::BattleEngine::choice_options) lists — each move's
+/// declared targets, the switches, the gimmicks, the action
+/// a Pokémon is held to — as bit masks, without the reasons a move is refused and without
+/// allocating, for rollouts, search and training, which ask at every request. The same checks
+/// decide both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegalActions {
+    pub side: SideId,
+    actors: [Option<ActorActions>; MAX_ACTORS],
+}
+
+/// The most Pokémon a side has on the field (a triple battle's three).
+const MAX_ACTORS: usize = crate::rules::MAX_POSITIONS / 2;
+
+impl LegalActions {
+    /// The side's Pokémon on the field, in position order.
+    pub fn actors(&self) -> impl Iterator<Item = &ActorActions> {
+        self.actors.iter().flatten()
+    }
+}
+
+/// What one Pokémon on the field can choose ([`ActorOptions`], compact).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActorActions {
+    pub actor: PokemonId,
+    pub position: PositionId,
+    /// Per move slot, the declared targets a move action without a mechanic accepts: bit 0 for
+    /// no target named, bit `1 + i` for the position whose `PositionId::index` is `i`; 0 for a
+    /// move it cannot choose, or a slot it does not have.
+    pub move_targets: [u8; 4],
+    /// The team members it can switch to: bit `n` for `PokemonId(n)`.
+    pub switches: u64,
+    pub trapped: Trapped,
+    /// The gimmicks it may ask for (`MechanicOptions`): Terastallization, Mega Evolution, Ultra
+    /// Burst, Dynamax, and the slots whose move has a Z-Move (bit per slot).
+    pub tera: bool,
+    pub mega: bool,
+    pub ultra_burst: bool,
+    pub dynamax: bool,
+    pub z_moves: u8,
+    /// The one action its request holds, when it is held to one ([`ActorOptions::locked`]).
+    pub locked: Option<ActionChoice>,
+}
+
+impl ActorActions {
+    /// The declared targets a move action of `slot` accepts, in position order (none named
+    /// first).
+    pub fn targets(&self, slot: MoveSlot) -> impl Iterator<Item = Option<DeclaredTarget>> {
+        let bits = self.move_targets[slot.index()];
+        (0..8u8)
+            .filter(move |bit| bits & (1 << bit) != 0)
+            .map(|bit| {
+                bit.checked_sub(1)
+                    .map(|index| DeclaredTarget(PositionId::new_unchecked(index)))
+            })
+    }
+
+    /// The team members it can switch to.
+    pub fn switch_targets(&self) -> impl Iterator<Item = PokemonId> {
+        let bits = self.switches;
+        (0..64u8)
+            .filter(move |n| bits & (1 << n) != 0)
+            .map(PokemonId)
+    }
+}
+
+/// [`choice_options`], compact ([`LegalActions`]).
+pub fn legal_actions(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
+    side: SideId,
+) -> LegalActions {
+    let positions = rules.topology.positions();
+    let target_bit = |target: Option<DeclaredTarget>| match target {
+        None => 1u8,
+        Some(DeclaredTarget(position)) => 1 << (1 + position.index()),
+    };
+    let mut legal = LegalActions {
+        side,
+        actors: Default::default(),
+    };
+    let actors = positions
+        .iter()
+        .filter(|position| position.side == side)
+        .filter_map(|position| {
+            let actor = state.pokemon_at_position(position.id, &rules.topology)?;
+            let pokemon = state.pokemon(actor)?;
+            let free = chooses_its_move(state, rules, dex, actor);
+            let mut move_targets = [0u8; 4];
+            for (index, _) in pokemon.move_slots().iter().enumerate().take(4) {
+                let Some(slot) = u8::try_from(index).ok().and_then(MoveSlot::new) else {
+                    continue;
+                };
+                let check = SlotCheck::of(state, rules, dex, actor, free, slot);
+                move_targets[index] = std::iter::once(None)
+                    .chain(positions.iter().map(|p| Some(DeclaredTarget(p.id))))
+                    .filter(|target| check.outcome(state, rules, actor, *target).is_ok())
+                    .fold(0, |bits, target| bits | target_bit(target));
+            }
+            let trapped = actor_trapped(state, rules, dex, actor);
+            let switches = state
+                .side(side)
+                .team
+                .iter()
+                .filter(|member| may_switch_to(state, side, trapped, **member))
+                .fold(0u64, |bits, member| bits | (1 << member.0));
+            let first_target = |bits: u8| {
+                (bits != 0).then(|| {
+                    let bit = bits.trailing_zeros() as u8;
+                    bit.checked_sub(1)
+                        .map(|index| DeclaredTarget(PositionId::new_unchecked(index)))
+                })
+            };
+            let locked = held_action(
+                pokemon,
+                free,
+                pokemon
+                    .move_slots()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, slot_state)| {
+                        let slot = MoveSlot::new(u8::try_from(index).ok()?)?;
+                        Some((
+                            slot,
+                            slot_state.move_id,
+                            first_target(*move_targets.get(index)?),
+                        ))
+                    }),
+            );
+            let mechanics = mechanic_options(state, rules, dex, actor);
+            Some(ActorActions {
+                actor,
+                position: position.id,
+                move_targets,
+                switches,
+                trapped,
+                tera: mechanics.tera.is_some(),
+                mega: mechanics.mega.is_some(),
+                ultra_burst: mechanics.ultra_burst.is_some(),
+                dynamax: mechanics.dynamax,
+                z_moves: mechanics
+                    .z_moves
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, z)| z.is_some())
+                    .fold(0, |bits, (index, _)| bits | (1 << index)),
+                locked,
+            })
+        });
+    for (place, actor) in legal.actors.iter_mut().zip(actors) {
+        *place = Some(actor);
+    }
+    legal
 }
 
 pub fn validate_side_choice(

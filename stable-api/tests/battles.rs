@@ -97,3 +97,31 @@ fn the_same_seed_and_inputs_give_the_same_battle() {
         assert_ne!(first, transcript(format_id, 2027, 3), "{format_id}");
     }
 }
+
+/// `legal_actions` through the stable API: at the first turn of a doubles battle, each
+/// Pokémon's targets per slot and switches are `choice_options`' (DESIGN.md §48.5), and between
+/// requests there is none.
+#[test]
+fn the_legal_actions_are_the_choice_options_compact() {
+    let mut engine = started("gen9vgc2025regi");
+    let EngineStep::Awaiting(BattleRequest::TurnChoices { .. }) = next_request(&mut engine) else {
+        panic!("the first turn's choices");
+    };
+    for side in [SideId::P1, SideId::P2] {
+        let options = engine.choice_options(side).expect("a turn's request");
+        let legal = engine.legal_actions(side).expect("a turn's request");
+        let actors: Vec<_> = legal.actors().collect();
+        assert_eq!(actors.len(), options.actors.len());
+        for (compact, full) in actors.into_iter().zip(&options.actors) {
+            assert_eq!(compact.actor, full.actor);
+            for option in &full.moves {
+                assert_eq!(
+                    compact.targets(option.slot).collect::<Vec<_>>(),
+                    option.targets
+                );
+            }
+            assert_eq!(compact.switch_targets().collect::<Vec<_>>(), full.switches);
+            assert_eq!(compact.locked, full.locked);
+        }
+    }
+}

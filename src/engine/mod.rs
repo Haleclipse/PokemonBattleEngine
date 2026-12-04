@@ -60,10 +60,11 @@ pub use before_move::{
     BeforeMoveBlockReason, CanMoveResult, choice_lock_refuses, rolls_full_paralysis,
 };
 pub use choice::{
-    ActionChoice, ActorOptions, ChoiceError, ChoiceOptions, ForcedReplacement, ForcedSwitchChoice,
-    MaxMoveOption, MechanicChoice, MechanicOptions, MoveOption, ReviveChoice, SideChoice,
-    SlotChoice, Trapped, ZMoveOption, choice_options, mechanic_options, must_struggle,
-    trapped_at_turn_end, trapped_by, trapped_by_ability, validate_side_choice,
+    ActionChoice, ActorActions, ActorOptions, ChoiceError, ChoiceOptions, ForcedReplacement,
+    ForcedSwitchChoice, LegalActions, MaxMoveOption, MechanicChoice, MechanicOptions, MoveOption,
+    ReviveChoice, SideChoice, SlotChoice, Trapped, ZMoveOption, choice_options, legal_actions,
+    mechanic_options, must_struggle, trapped_at_turn_end, trapped_by, trapped_by_ability,
+    validate_side_choice,
 };
 pub(crate) use context::PendingFaints;
 pub use context::STAGED_STATS;

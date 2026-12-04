@@ -410,6 +410,15 @@ impl BattleEngine {
             .then(|| super::choice_options(&self.state, &self.rules, &self.dex, side))
     }
 
+    /// `choice_options`, compact (DESIGN.md §48.5): the same checks as bit masks, without the
+    /// reasons a move is refused and without allocating — for a rollout, a search or a training
+    /// loop that asks at every request; `None` while the battle asks for something else, or is
+    /// over.
+    pub fn legal_actions(&self, side: SideId) -> Option<super::LegalActions> {
+        (self.state.phase == BattlePhase::TurnChoice)
+            .then(|| super::legal_actions(&self.state, &self.rules, &self.dex, side))
+    }
+
     /// The generation gimmicks this Pokémon may ask for right now (DESIGN.md §44.9, the user's
     /// Q3 answer): a read-only view of what `validate_choice` would accept for it, so a client
     /// need not probe. Empty for a Pokémon that is not active.

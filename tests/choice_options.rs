@@ -2,7 +2,7 @@
 //! what `validate_choice` accepts. Real formats' battles, played to the end by the benches'
 //! random policy; at every turn's request, for each Pokémon on the field, each move with each
 //! target it could name and each team member, alone (the others pass, which is always taken):
-//! accepted if and only if listed.
+//! accepted if and only if listed. `legal_actions` is the same, compact (DESIGN.md §48.5).
 
 #[path = "support/policy.rs"]
 mod policy;
@@ -180,5 +180,74 @@ fn the_options_are_what_validate_choice_accepts() {
             assert!(engine.choice_options(SideId::P1).is_none());
         }
         assert!(checked > 100, "{format_id}: {checked} actions checked");
+    }
+}
+
+/// `legal_actions` is `choice_options` compact (DESIGN.md §48.5): at every request of every
+/// format's battles, each Pokémon's accepted targets per slot, its switches, its trap, its
+/// gimmicks and the action it is held to read the same.
+#[test]
+fn the_legal_actions_are_the_options_compact() {
+    let target_bit = |target: &Option<DeclaredTarget>| match target {
+        None => 1u8,
+        Some(DeclaredTarget(position)) => 1 << (1 + position.index()),
+    };
+    for format_id in FORMATS {
+        let (rules, dex, start) = start_battle(format_id);
+        let mut compared = 0;
+        for seed in 5..10 {
+            let mut engine = BattleEngine::restore(rules.clone(), dex.clone(), start.clone())
+                .expect("the battle's start");
+            let mut policy = Policy(seed);
+            while advance(&mut engine, &mut policy).is_some() {
+                for side in [SideId::P1, SideId::P2] {
+                    let options = engine.choice_options(side).expect("a turn's request");
+                    let legal = engine.legal_actions(side).expect("a turn's request");
+                    assert_eq!(legal.side, side);
+                    let actors: Vec<_> = legal.actors().collect();
+                    assert_eq!(actors.len(), options.actors.len(), "{format_id}");
+                    for (compact, full) in actors.into_iter().zip(&options.actors) {
+                        assert_eq!(compact.actor, full.actor);
+                        assert_eq!(compact.position, full.position);
+                        let mut move_targets = [0u8; 4];
+                        for option in &full.moves {
+                            move_targets[option.slot.index()] = option
+                                .targets
+                                .iter()
+                                .fold(0, |bits, t| bits | target_bit(t));
+                            let decoded: Vec<_> = compact.targets(option.slot).collect();
+                            assert_eq!(decoded, option.targets, "{format_id}");
+                        }
+                        assert_eq!(compact.move_targets, move_targets, "{format_id}: {full:?}");
+                        let switches: Vec<PokemonId> = compact.switch_targets().collect();
+                        assert_eq!(switches, full.switches, "{format_id}");
+                        assert_eq!(compact.trapped, full.trapped);
+                        assert_eq!(compact.tera, full.mechanics.tera.is_some());
+                        assert_eq!(compact.mega, full.mechanics.mega.is_some());
+                        assert_eq!(compact.ultra_burst, full.mechanics.ultra_burst.is_some());
+                        assert_eq!(compact.dynamax, full.mechanics.dynamax);
+                        let z_moves = full
+                            .mechanics
+                            .z_moves
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, z)| z.is_some())
+                            .fold(0u8, |bits, (index, _)| bits | (1 << index));
+                        assert_eq!(compact.z_moves, z_moves);
+                        assert_eq!(compact.locked, full.locked, "{format_id}");
+                        compared += 1;
+                    }
+                }
+                let choices = [
+                    policy.turn_choice(&engine, SideId::P1),
+                    policy.turn_choice(&engine, SideId::P2),
+                ];
+                engine
+                    .submit_turn_choices(choices)
+                    .expect("valid turn choices");
+                assert!(engine.legal_actions(SideId::P1).is_none());
+            }
+        }
+        assert!(compared > 100, "{format_id}: {compared} Pokémon compared");
     }
 }
