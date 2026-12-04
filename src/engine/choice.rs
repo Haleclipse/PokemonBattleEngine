@@ -361,8 +361,9 @@ pub struct MoveOption {
 }
 
 /// What `side` can choose at a turn's request: built from `validate_side_choice`'s own checks
-/// of one action (`validate_move_action`, `validate_switch_action`), so every move, target and
-/// switch it lists is one `validate_choice` accepts, and none it leaves out is. What it does not
+/// of one action (`validate_move_action` — a slot's move once, `usable_move`, then each target,
+/// `target_valid` — and `validate_switch_action`), so every move, target and switch it lists is
+/// one `validate_choice` accepts, and none it leaves out is. What it does not
 /// show are the side's own limits on its actions together: a mechanic of a kind once, a team
 /// member switched in once. A `Pass` is accepted for any Pokémon.
 pub fn choice_options(
@@ -389,18 +390,26 @@ pub fn choice_options(
         .filter_map(|position| {
             let actor = state.pokemon_at_position(position.id, &rules.topology)?;
             let pokemon = state.pokemon(actor)?;
+            // `validate_move_action` without a mechanic, for every slot and target: whether the
+            // Pokémon chooses its move at all, asked once; each slot's move once; each target.
+            let free = chooses_its_move(state, rules, dex, actor);
             let moves: Vec<MoveOption> = pokemon
                 .move_slots()
                 .iter()
                 .enumerate()
                 .filter_map(|(index, slot_state)| {
                     let slot = MoveSlot::new(u8::try_from(index).ok()?)?;
+                    let usable = free.then(|| usable_move(state, rules, dex, actor, slot, None));
                     let outcomes: Vec<(Option<DeclaredTarget>, Result<(), ChoiceError>)> = targets
                         .iter()
                         .map(|target| {
-                            let outcome = validate_move_action(
-                                state, rules, dex, side, actor, slot, *target, None,
-                            );
+                            let outcome = match &usable {
+                                Some(Err(error)) => Err(error.clone()),
+                                Some(Ok(Some(pattern))) => {
+                                    target_valid(state, rules, actor, *pattern, *target)
+                                }
+                                Some(Ok(None)) | None => Ok(()),
+                            };
                             (*target, outcome)
                         })
                         .collect();
@@ -454,11 +463,8 @@ pub fn choice_options(
                 })
                 .collect();
             // Held to one action: the move it is locked into, else the first accepted.
-            let held = recharging(state, actor)
-                || must_struggle(state, rules, dex, actor)
-                || gen1_fight_only(state, rules, actor)
-                || pokemon.hard_lock().is_some()
-                || pokemon.semi_locked_move().is_some();
+            let held =
+                !free || pokemon.hard_lock().is_some() || pokemon.semi_locked_move().is_some();
             let locked = held
                 .then(|| {
                     let lock = pokemon
@@ -598,10 +604,7 @@ fn validate_move_action(
     // Pokémon asleep or frozen is offered "Fight" alone (Showdown gen1
     // `getMoveRequestData`): whatever slot it names — a disabled one too — it acts
     // with its side's last selected move.
-    if !recharging(state, actor)
-        && !must_struggle(state, rules, dex, actor)
-        && !gen1_fight_only(state, rules, actor)
-    {
+    if chooses_its_move(state, rules, dex, actor) {
         validate_move(state, rules, dex, actor, slot, target, mechanic)?;
     }
 
@@ -639,6 +642,19 @@ fn validate_move_action(
         }
     }
     Ok(())
+}
+
+/// Whether the move a Pokémon declares is its own to choose (`validate_move_action`): not
+/// recharging, not left to Struggle, not a Gen 1 Pokémon offered "Fight" alone.
+fn chooses_its_move(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
+    actor: PokemonId,
+) -> bool {
+    !recharging(state, actor)
+        && !must_struggle(state, rules, dex, actor)
+        && !gen1_fight_only(state, rules, actor)
 }
 
 /// One switch on its own, as `validate_side_choice` checks it — all but the side's own limit
@@ -702,7 +718,9 @@ fn gen1_fight_only(state: &BattleState, rules: &ResolvedRules, actor: PokemonId)
 
 /// The declared move itself: its slot, PP, support, the locks that keep it off the request and
 /// its target position — the Max Move's when the actor is Dynamaxed or Dynamaxes now, the
-/// Z-Move's when the choice asks for one (`mechanic`).
+/// Z-Move's when the choice asks for one (`mechanic`). The move first, whatever the target
+/// (`usable_move`), then the target (`target_valid`): `choice_options` asks the one once per
+/// slot and the other once per target, the same checks (DESIGN.md §48.5).
 fn validate_move(
     state: &BattleState,
     rules: &ResolvedRules,
@@ -712,6 +730,22 @@ fn validate_move(
     target: Option<DeclaredTarget>,
     mechanic: Option<MechanicChoice>,
 ) -> Result<(), ChoiceError> {
+    match usable_move(state, rules, dex, actor, slot, mechanic)? {
+        Some(pattern) => target_valid(state, rules, actor, pattern, target),
+        None => Ok(()),
+    }
+}
+
+/// `validate_move`'s checks of the move whatever the target: the target pattern a choice of it
+/// answers to, or `None` for a locked move, whose target is not asked.
+fn usable_move(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
+    actor: PokemonId,
+    slot: MoveSlot,
+    mechanic: Option<MechanicChoice>,
+) -> Result<Option<crate::rules::TargetPattern>, ChoiceError> {
     let dynamax = mechanic == Some(MechanicChoice::Dynamax);
     let move_slot = state
         .pokemon(actor)
@@ -806,71 +840,84 @@ fn validate_move(
 
     // A locked two-turn move aims where its charge aimed (Showdown fills the locked action's
     // `targetLoc` itself); the submitted target is not asked.
-    // Showdown validates the target *position* at choice time; a slot emptied by a faint is a
-    // legal choice, settled at execution (retarget or fail).
-    if !locked {
-        // Showdown `chooseMove`: a Pokémon Dynamaxed, or Dynamaxing with this choice, aims its
-        // Max Move (`getMaxMove`: Max Guard for a status move, the type's Max Move otherwise),
-        // whatever the base move's target.
-        let dynamaxed = dynamax
-            || state
-                .pokemon(actor)
-                .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Dynamax));
-        let max_target = dynamaxed
-            .then(|| crate::dex::max_move_for(dex, move_def))
-            .flatten()
-            .and_then(|max_move| dex.move_by_id(max_move))
-            .map(|max_move| max_move.target);
-        // ... and a Z-Move its own (`targetType = dex.moves.get(zMove).target`): a damaging
-        // move's Z-Move takes a target where the base move had none (Mirror Coat's Shattered
-        // Psyche, R-M9-34); a status move's is the move itself.
-        let z_target = (mechanic == Some(MechanicChoice::ZMove))
-            .then(|| crate::engine::z_move_execution(state, rules, dex, actor, move_def))
-            .flatten()
-            .map(|z| z.move_def.target);
-        // Showdown `getMoves`: Pollen Puff aims only at a foe while its user is under Heal Block.
-        let pattern = if let Some(pattern) = max_target.or(z_target) {
-            pattern
-        } else if move_def.behavior.ally_heal.is_some()
-            && state
-                .pokemon(actor)
-                .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::HealBlock))
-        {
-            crate::rules::TargetPattern::SelectedAdjacentFoe
-        } else if let Some(pattern) = move_def.non_ghost_target
-            && state.pokemon(actor).is_some_and(|p| {
-                !crate::engine::has_type(state, rules, p, crate::dex::PokemonType::Ghost)
-            })
-        {
-            // Showdown `getMoves`: Curse as its user's type has it (`nonGhostTarget`).
-            pattern
-        } else {
-            // Showdown `moveSlot.target`: a copy keeps where the use it copied went
-            // (`MoveSlotState::target`).
-            locked_outside
-                .is_none()
-                .then_some(move_slot.target)
-                .flatten()
-                .unwrap_or(move_def.target)
-        };
-        match rules
-            .targeting
-            .resolve(&rules.topology, state, actor, pattern, target)
-        {
-            Ok(_) => {}
-            // Showdown `randomNormal` / `scripted` (Counter, Metal Burst): no target is chosen;
-            // the Shell draws a random adjacent foe as the move starts.
-            Err(TargetError::TargetRequired)
-                if pattern == crate::rules::TargetPattern::RandomAdjacentFoe
-                    && target.is_none() => {}
-            Err(TargetError::TargetUnavailable(_)) => rules
-                .targeting
-                .validate_position(&rules.topology, state, actor, pattern, target)
-                .map_err(ChoiceError::InvalidTarget)?,
-            Err(error) => return Err(ChoiceError::InvalidTarget(error)),
-        }
+    if locked {
+        return Ok(None);
     }
-    Ok(())
+    // Showdown `chooseMove`: a Pokémon Dynamaxed, or Dynamaxing with this choice, aims its
+    // Max Move (`getMaxMove`: Max Guard for a status move, the type's Max Move otherwise),
+    // whatever the base move's target.
+    let dynamaxed = dynamax
+        || state
+            .pokemon(actor)
+            .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Dynamax));
+    let max_target = dynamaxed
+        .then(|| crate::dex::max_move_for(dex, move_def))
+        .flatten()
+        .and_then(|max_move| dex.move_by_id(max_move))
+        .map(|max_move| max_move.target);
+    // ... and a Z-Move its own (`targetType = dex.moves.get(zMove).target`): a damaging
+    // move's Z-Move takes a target where the base move had none (Mirror Coat's Shattered
+    // Psyche, R-M9-34); a status move's is the move itself.
+    let z_target = (mechanic == Some(MechanicChoice::ZMove))
+        .then(|| crate::engine::z_move_execution(state, rules, dex, actor, move_def))
+        .flatten()
+        .map(|z| z.move_def.target);
+    // Showdown `getMoves`: Pollen Puff aims only at a foe while its user is under Heal Block.
+    let pattern = if let Some(pattern) = max_target.or(z_target) {
+        pattern
+    } else if move_def.behavior.ally_heal.is_some()
+        && state
+            .pokemon(actor)
+            .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::HealBlock))
+    {
+        crate::rules::TargetPattern::SelectedAdjacentFoe
+    } else if let Some(pattern) = move_def.non_ghost_target
+        && state.pokemon(actor).is_some_and(|p| {
+            !crate::engine::has_type(state, rules, p, crate::dex::PokemonType::Ghost)
+        })
+    {
+        // Showdown `getMoves`: Curse as its user's type has it (`nonGhostTarget`).
+        pattern
+    } else {
+        // Showdown `moveSlot.target`: a copy keeps where the use it copied went
+        // (`MoveSlotState::target`).
+        locked_outside
+            .is_none()
+            .then_some(move_slot.target)
+            .flatten()
+            .unwrap_or(move_def.target)
+    };
+    Ok(Some(pattern))
+}
+
+/// The declared target of a move aimed by `pattern`. Showdown validates the target *position*
+/// at choice time; a slot emptied by a faint is a legal choice, settled at execution (retarget
+/// or fail).
+fn target_valid(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    actor: PokemonId,
+    pattern: crate::rules::TargetPattern,
+    target: Option<DeclaredTarget>,
+) -> Result<(), ChoiceError> {
+    match rules
+        .targeting
+        .resolve(&rules.topology, state, actor, pattern, target)
+    {
+        Ok(_) => Ok(()),
+        // Showdown `randomNormal` / `scripted` (Counter, Metal Burst): no target is chosen;
+        // the Shell draws a random adjacent foe as the move starts.
+        Err(TargetError::TargetRequired)
+            if pattern == crate::rules::TargetPattern::RandomAdjacentFoe && target.is_none() =>
+        {
+            Ok(())
+        }
+        Err(TargetError::TargetUnavailable(_)) => rules
+            .targeting
+            .validate_position(&rules.topology, state, actor, pattern, target)
+            .map_err(ChoiceError::InvalidTarget),
+        Err(error) => Err(ChoiceError::InvalidTarget(error)),
+    }
 }
 
 /// Showdown `getMoves`: when no move is left to choose (each out of PP, or kept off the request
