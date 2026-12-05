@@ -1,0 +1,267 @@
+//! The public events (DESIGN.md §48.4.5, E1): the trace's events rendered for every observer by
+//! the views' rules. Recording them changes nothing in the battle, they follow one another, and
+//! each observer's copy is what its eye may see — a foe's PP and the moves its Transform took
+//! never, a volatile no line shows never, an Illusion's disguise to the ones it fools.
+
+#[path = "support/choices.rs"]
+mod choices;
+#[path = "support/policy.rs"]
+mod policy;
+
+use std::sync::Arc;
+
+use pokemon_battle_engine::BattleEngine;
+use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
+use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
+use pokemon_battle_engine::events::{BattleEvent, EventMode, EventRecord, Lasts};
+use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
+use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
+use pokemon_battle_engine::state::{BattleState, SideState, Stat, VolatileConditionKind};
+use pokemon_battle_engine::view::Observer;
+use policy::{Policy, advance, start_battle};
+
+/// Singles and doubles, of the newest generation and of older ones.
+const FORMATS: [&str; 8] = [
+    "gen9ou",
+    "gen9vgc2025regi",
+    "gen8ou",
+    "gen7ou",
+    "gen6doublesou",
+    "gen4ou",
+    "gen3ou",
+    "gen1ou",
+];
+
+const P1: Observer = Observer::Side(SideId::P1);
+const P2: Observer = Observer::Side(SideId::P2);
+const SPECTATOR: Observer = Observer::Spectator;
+
+/// A battle played to the end with the events `mode`: the state at every request, the trace's
+/// events, the records.
+fn play(format_id: &str, mode: EventMode) -> (Vec<BattleState>, Vec<TraceEvent>, Vec<EventRecord>) {
+    let (rules, dex, start) = start_battle(format_id);
+    let mut engine = BattleEngine::restore(rules, dex, start).expect("the battle's start");
+    engine.set_event_mode(mode);
+    let mut policy = Policy(3);
+    let mut states = Vec::new();
+    let mut records = Vec::new();
+    while advance(&mut engine, &mut policy).is_some() {
+        states.push(engine.state().clone());
+        records.extend(engine.take_events());
+        let choices = [
+            policy.turn_choice(&engine, SideId::P1),
+            policy.turn_choice(&engine, SideId::P2),
+        ];
+        engine
+            .submit_turn_choices(choices)
+            .expect("valid turn choices");
+    }
+    states.push(engine.state().clone());
+    records.extend(engine.take_events());
+    (states, engine.take_trace_events(), records)
+}
+
+#[test]
+fn recording_the_events_changes_nothing_in_the_battle() {
+    for format_id in FORMATS {
+        let (states, trace, records) = play(format_id, EventMode::Off);
+        assert!(records.is_empty(), "{format_id}: events recorded while off");
+        let (states_on, trace_on, records_on) = play(format_id, EventMode::On);
+        assert!(states == states_on, "{format_id}: the battle changed");
+        assert!(trace == trace_on, "{format_id}: the trace changed");
+        assert!(
+            records_on.len() > 20,
+            "{format_id}: {} events",
+            records_on.len()
+        );
+    }
+}
+
+#[test]
+fn records_follow_one_another_and_no_observer_sees_more_than_its_eye_may() {
+    for format_id in FORMATS {
+        let (_, _, records) = play(format_id, EventMode::On);
+        let mut turn = 0;
+        for (index, record) in records.iter().enumerate() {
+            assert_eq!(record.seq() as usize, index, "{format_id}: {record:?}");
+            assert!(
+                record.turn() >= turn,
+                "{format_id}: {record:?} after turn {turn}"
+            );
+            turn = record.turn();
+            let [p1, p2, spectator] = [P1, P2, SPECTATOR].map(|eye| record.seen_by(eye));
+            // What a spectator sees, each player sees as much of.
+            if spectator.is_some() {
+                assert!(p1.is_some() && p2.is_some(), "{format_id}: {record:?}");
+            }
+            match spectator {
+                Some(BattleEvent::PpChanged {
+                    remaining: Some(_), ..
+                }) => panic!("{format_id}: a spectator sees PP: {record:?}"),
+                Some(BattleEvent::Transformed { moves, .. })
+                    if moves.iter().any(Option::is_some) =>
+                {
+                    panic!("{format_id}: a spectator sees a Transform's moves: {record:?}")
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+const ZOROARK: PokemonId = PokemonId(1);
+const SNORLAX: PokemonId = PokemonId(2);
+const FOE: PokemonId = PokemonId(3);
+
+/// Zoroark (Illusion, Harden) and Snorlax, whom it shows itself as, against `foe`: Gen 9
+/// singles, the events on from before the leads come in.
+fn illusion_battle(foe: &[&str]) -> BattleEngine {
+    let generation = Generation::Gen9;
+    let rules = Arc::new(
+        RulesResolver::resolve(&BattleSpec::new(generation, BattleMode::Singles, "custom"))
+            .expect("the rules"),
+    );
+    let dex = Arc::new(DexResolver::resolve(generation));
+    let set = |species: &str, moves: &[&str], ability: &str| {
+        let mut set = PokemonSet::new(species, moves.iter().copied());
+        set.ability = Some(ability.into());
+        set.level = 50;
+        set
+    };
+    let sets = [
+        (ZOROARK, SideId::P1, set("Zoroark", &["Harden"], "Illusion")),
+        (
+            SNORLAX,
+            SideId::P1,
+            set("Snorlax", &["Harden"], "Thick Fat"),
+        ),
+        (FOE, SideId::P2, set("Blissey", foe, "Natural Cure")),
+    ];
+    let pokemon = sets
+        .iter()
+        .map(|(id, side, set)| build_pokemon(&dex, *id, *side, set).expect("a set"))
+        .collect();
+    let mut p1 = SideState::new(vec![ZOROARK, SNORLAX], 1);
+    p1.active[0] = Some(ZOROARK);
+    let mut p2 = SideState::new(vec![FOE], 1);
+    p2.active[0] = Some(FOE);
+    let state = BattleState::new(pokemon, [p1, p2], 1);
+    let mut engine = BattleEngine::try_new(rules, dex, state).expect("the battle");
+    engine.set_event_mode(EventMode::On);
+    engine.run_lead_switch_ins();
+    engine
+}
+
+/// Each side uses its first move on the other; the turn's records.
+fn turn(engine: &mut BattleEngine) -> Vec<EventRecord> {
+    engine.take_events();
+    let choice = |side: SideId, actor: PokemonId| SideChoice {
+        side,
+        actions: vec![SlotChoice {
+            actor,
+            action: ActionChoice::Move {
+                slot: MoveSlot::new(0).expect("a slot"),
+                target: Some(DeclaredTarget(
+                    engine
+                        .rules()
+                        .topology()
+                        .position(side.other(), 0)
+                        .expect("the foe's position"),
+                )),
+                mechanic: None,
+            },
+        }],
+    };
+    let choices = [choice(SideId::P1, ZOROARK), choice(SideId::P2, FOE)]
+        .map(|choice| choices::named_only(engine, choice));
+    engine.submit_turn_choices(choices).expect("the choices");
+    while let EngineStep::Progressed { .. } = engine.step().expect("a step") {}
+    engine.take_events()
+}
+
+#[test]
+fn an_illusion_shows_its_disguise_to_the_ones_it_fools() {
+    let mut engine = illusion_battle(&["Harden"]);
+    let records = turn(&mut engine);
+    let boost = records
+        .iter()
+        .find(|record| {
+            matches!(
+                record.omniscient(),
+                BattleEvent::StatStageChanged {
+                    stat: Stat::Defense,
+                    pokemon: ZOROARK,
+                    ..
+                }
+            )
+        })
+        .expect("Zoroark's Harden");
+    let pokemon = |eye| match boost.seen_by(eye) {
+        Some(BattleEvent::StatStageChanged { pokemon, stage, .. }) => (*pokemon, *stage),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(pokemon(P1), (ZOROARK, 1));
+    assert_eq!(pokemon(P2), (SNORLAX, 1));
+    assert_eq!(pokemon(SPECTATOR), (SNORLAX, 1));
+    let used = records
+        .iter()
+        .find(|record| {
+            matches!(
+                record.omniscient(),
+                BattleEvent::MoveUsed { user: ZOROARK, .. }
+            )
+        })
+        .expect("Zoroark's move");
+    assert!(matches!(
+        used.seen_by(SPECTATOR),
+        Some(BattleEvent::MoveUsed { user: SNORLAX, .. })
+    ));
+}
+
+#[test]
+fn a_volatile_no_line_shows_and_a_pp_count_are_the_holders_sides_alone() {
+    let mut engine = illusion_battle(&["Protect"]);
+    let records = turn(&mut engine);
+    let started = |kind| {
+        records
+            .iter()
+            .find(|record| {
+                matches!(record.omniscient(),
+                    BattleEvent::VolatileStarted { pokemon: FOE, kind: started, .. } if *started == kind)
+            })
+            .unwrap_or_else(|| panic!("{kind:?} started: {records:#?}"))
+    };
+    let protect = started(VolatileConditionKind::Protect);
+    for (eye, lasts) in [
+        (P2, Lasts::UntilEnded),
+        (P1, Lasts::ForTheTurn),
+        (SPECTATOR, Lasts::ForTheTurn),
+    ] {
+        assert!(
+            matches!(protect.seen_by(eye), Some(BattleEvent::VolatileStarted { lasts: seen, .. }) if *seen == lasts),
+            "{eye:?}: {protect:?}"
+        );
+    }
+    let stall = started(VolatileConditionKind::Stall);
+    assert!(stall.seen_by(P2).is_some());
+    assert_eq!(stall.seen_by(P1), None);
+    assert_eq!(stall.seen_by(SPECTATOR), None);
+    let pp = records
+        .iter()
+        .find(|record| {
+            matches!(
+                record.omniscient(),
+                BattleEvent::PpChanged { pokemon: FOE, .. }
+            )
+        })
+        .expect("Protect's PP");
+    assert!(matches!(
+        pp.seen_by(P2),
+        Some(BattleEvent::PpChanged {
+            remaining: Some(_),
+            ..
+        })
+    ));
+    assert_eq!(pp.seen_by(P1), None);
+}

@@ -7,6 +7,11 @@
 #
 # Usage: scripts/self-diff.sh <checkout of the base commit> [battles per format, default 100]
 # Output: target/self-diff/{base,head}.txt and the first differences.
+#
+# `SELF_DIFF_PARTS=1` (both checkouts at R-M11-267 or later): each battle and replay digested in
+# two parts, the trace apart, for a batch that adds to the trace's events (DESIGN.md §48.4.5).
+# The batch changed nothing but the trace when everything else is equal; how many traces differ
+# is reported.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 base=$(cd "${1:?usage: scripts/self-diff.sh <checkout of the base commit> [battles]}" && pwd)
@@ -35,7 +40,20 @@ echo "== base: $(git -C "$base" log --oneline -1)"
 digests "$base" base
 echo "== head: $(git log --oneline -1) + working tree"
 digests "$head" head
-if cmp -s "$out/base.txt" "$out/head.txt"; then
+if [ -n "${SELF_DIFF_PARTS:-}" ]; then
+  # Every column but a battle's or a replay's last (its trace's digest).
+  battle_part() {
+    awk '$1 == "battle" { $NF = ""; print; next } $1 ~ /-rules$/ { print; next } { $NF = ""; print }' "$1"
+  }
+  if cmp -s <(battle_part "$out/base.txt") <(battle_part "$out/head.txt"); then
+    traces=$(diff "$out/base.txt" "$out/head.txt" | grep -c '^>' || true)
+    echo "self-diff: identical but the trace ($(wc -l < "$out/head.txt" | tr -d ' ') digests, $traces traces differ)"
+  else
+    echo "self-diff: DIFFERENT beyond the trace" >&2
+    diff <(battle_part "$out/base.txt") <(battle_part "$out/head.txt") | head -20 >&2
+    exit 1
+  fi
+elif cmp -s "$out/base.txt" "$out/head.txt"; then
   echo "self-diff: identical ($(wc -l < "$out/head.txt" | tr -d ' ') digests)"
 else
   echo "self-diff: DIFFERENT" >&2

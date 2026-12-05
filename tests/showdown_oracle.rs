@@ -9,6 +9,7 @@ mod support;
 
 use std::path::PathBuf;
 
+use pokemon_battle_engine::digest::sha256_hex;
 use serde_json::Value;
 use support::{
     FAILURE_BUNDLE_FILES, Scenario, load_json, replay_against_oracle, write_failure_bundle,
@@ -31,7 +32,8 @@ fn showdown_scenarios_replay_frame_by_frame() {
     // `SCENARIO=<substring>` replays only the matching scenario files (debugging aid).
     let only = std::env::var("SCENARIO").ok();
     // `REPLAY_DIGESTS=<file>` writes each replay's digest — its full trace and its frames — for
-    // the structural refactor's old-against-new check (DESIGN.md §48.3).
+    // the structural refactor's old-against-new check (DESIGN.md §48.3); with
+    // `SELF_DIFF_PARTS=1`, two: its frames', then its trace's (§48.4.5).
     let digests_path = std::env::var_os("REPLAY_DIGESTS").map(std::path::PathBuf::from);
     let mut digests = digests_path.as_ref().map(|_| String::new());
     for path in entries {
@@ -51,16 +53,18 @@ fn showdown_scenarios_replay_frame_by_frame() {
         let report = replay_against_oracle(&scenario, &oracle);
         ran += 1;
         if let Some(out) = digests.as_mut() {
-            let replayed = format!(
-                "{}\n{}",
-                report.trace.join("\n"),
-                serde_json::Value::from(report.rust_frames.clone())
-            );
-            out.push_str(&format!(
-                "{} {}\n",
-                scenario.id,
-                pokemon_battle_engine::digest::sha256_hex(replayed.as_bytes())
-            ));
+            let trace = report.trace.join("\n");
+            let frames = serde_json::Value::from(report.rust_frames.clone()).to_string();
+            let digest = if std::env::var_os("SELF_DIFF_PARTS").is_some() {
+                format!(
+                    "{} {}",
+                    sha256_hex(frames.as_bytes()),
+                    sha256_hex(trace.as_bytes())
+                )
+            } else {
+                sha256_hex(format!("{trace}\n{frames}").as_bytes())
+            };
+            out.push_str(&format!("{} {digest}\n", scenario.id));
         }
         println!(
             "{}: {} frames compared, {} actions replayed, {} divergence(s)",

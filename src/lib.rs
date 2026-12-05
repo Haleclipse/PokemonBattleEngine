@@ -172,8 +172,15 @@ pub mod effects;
 pub(crate) mod effects;
 #[cfg(feature = "internals")]
 pub mod engine;
+// The public events (DESIGN.md §48.4): the internals' until the views' states fold from them
+// (§48.4.5, E6), the stable API's then.
 #[cfg(not(feature = "internals"))]
 pub(crate) mod engine;
+#[cfg(feature = "internals")]
+pub mod events;
+#[cfg(not(feature = "internals"))]
+#[allow(dead_code)]
+pub(crate) mod events;
 #[cfg(feature = "internals")]
 pub mod format;
 #[cfg(not(feature = "internals"))]

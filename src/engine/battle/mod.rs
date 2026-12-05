@@ -318,7 +318,7 @@ impl BattleEngine {
         validate_battle_invariants(&self.rules, &self.dex, &snapshot.state)?;
         self.state.clone_from(&snapshot.state);
         self.pending.clone_from(&snapshot.pending);
-        self.trace = BattleTrace::with_mode(self.trace.mode());
+        self.trace = self.trace.fresh();
         self.residual_speeds.clear();
         self.residual_hp_before.clear();
         Ok(())
@@ -399,6 +399,30 @@ impl BattleEngine {
         /// them after each step.
         pub fn take_trace_events(&mut self) -> Vec<TraceEvent> {
             self.trace.take_events()
+        }
+    );
+
+    internal!(
+        /// Whether the battle records its public events (DESIGN.md §48.4.5): off by default.
+        pub fn event_mode(&self) -> crate::events::EventMode {
+            self.trace.event_mode()
+        }
+    );
+
+    internal!(
+        /// Records the public events from now on, or stops (the ones not taken dropped). The
+        /// trace's mode does not change them, nor they the battle. A `rewind` keeps the mode; a
+        /// `restore`d battle starts with them off.
+        pub fn set_event_mode(&mut self, mode: crate::events::EventMode) {
+            self.trace.set_event_mode(mode, self.state.turn);
+        }
+    );
+
+    internal!(
+        /// The public events since they were last taken, in order, each with what every observer
+        /// sees of it (`EventRecord::seen_by`).
+        pub fn take_events(&mut self) -> Vec<crate::events::EventRecord> {
+            self.trace.take_records()
         }
     );
 
@@ -796,10 +820,17 @@ impl BattleEngine {
     /// knowledge (DESIGN.md §47.0 item 12), and debug builds check the moment is one a snapshot
     /// may be taken at.
     pub(super) fn handed_back(&mut self, after: &str) {
-        for disclosure in self.trace.drain_disclosed() {
-            self.state
-                .knowledge
-                .learn(disclosure, &self.rules.conditions.volatile_visibility);
+        // The public events, where the battle records them, render as the knowledge learns
+        // (DESIGN.md §48.4.5).
+        if !self
+            .trace
+            .render_events(&mut self.state, &self.rules, &self.dex)
+        {
+            for disclosure in self.trace.drain_disclosed() {
+                self.state
+                    .knowledge
+                    .learn(disclosure, &self.rules.conditions.volatile_visibility);
+            }
         }
         self.debug_assert_observable(after);
     }

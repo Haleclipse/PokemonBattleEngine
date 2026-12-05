@@ -54,16 +54,16 @@ impl<T> Seen<T> {
     }
 }
 
-/// The eye a view looks with.
+/// The eye a view looks with, and an event is rendered for (`events`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Eye {
+pub(crate) enum Eye {
     Observer(Observer),
     Omniscient,
 }
 
 impl Eye {
     /// Whether this eye sees everything of `side`.
-    fn knows(self, side: SideId) -> bool {
+    pub(crate) fn knows(self, side: SideId) -> bool {
         match self {
             Self::Observer(Observer::Side(own)) => own == side,
             Self::Observer(Observer::Spectator) => false,

@@ -1,0 +1,808 @@
+//! A trace event rendered for one observer (DESIGN.md §48.4.5): what the views show, by the same
+//! rules — a Pokémon under the identity it shows the observer, an ability or item named where the
+//! battle has shown it, a volatile where its generation shows it.
+
+use crate::dex::ResolvedDex;
+use crate::engine::{
+    AbilityChangeLine, BeforeMoveBlockReason, CanMoveResult, CureReason, EffectSource,
+    HitBlockReason, MoveFailReason, TraceEvent,
+};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SpeciesId};
+use crate::rules::ResolvedRules;
+use crate::state::{
+    BattleState, CallSource, Disclosure, FieldConditionKind, VolatileConditionKind,
+};
+use crate::view::Eye;
+
+use super::battle_event::{
+    BattleEvent, BlockReason, CantReason, Cause, FailReason, ItemLoss, Lasts,
+};
+
+/// Whether `event` may show an observer something: the log notes it as it is pushed, the
+/// renderer says what (`Renderer::render`). Exhaustive with it: an event noted here and rendered
+/// as nothing is the renderer's choice, one rendered and not noted here a bug (checked in debug
+/// builds).
+pub(crate) fn noted(event: &TraceEvent) -> bool {
+    matches!(
+        event,
+        TraceEvent::TurnStarted { .. }
+            | TraceEvent::Upkeep
+            | TraceEvent::BattleFinished { .. }
+            | TraceEvent::MoveUsed { .. }
+            | TraceEvent::BeforeMoveResolved {
+                result: CanMoveResult::Blocked(_),
+                ..
+            }
+            | TraceEvent::MoveFailed { .. }
+            | TraceEvent::MovedWithoutPp { .. }
+            | TraceEvent::ChargeStarted { .. }
+            | TraceEvent::FutureAttackForeseen { .. }
+            | TraceEvent::FutureAttackStruck { .. }
+            | TraceEvent::HitBlocked { shown: true, .. }
+            | TraceEvent::MoveForewarned {
+                identified: true,
+                ..
+            }
+            | TraceEvent::MoveSlotsRewritten { .. }
+            | TraceEvent::MoveReflected { .. }
+            | TraceEvent::TargetRedirected { .. }
+            | TraceEvent::PpSpent { .. }
+            | TraceEvent::PpRestored { .. }
+            | TraceEvent::PpReduced { .. }
+            | TraceEvent::Fainted { .. }
+            | TraceEvent::StatusApplied { .. }
+            | TraceEvent::StatusCured { .. }
+            | TraceEvent::StatChanged { .. }
+            | TraceEvent::VolatileStarted { .. }
+            | TraceEvent::VolatileEnded { .. }
+            | TraceEvent::PassedOn { .. }
+            | TraceEvent::DamageReduced { .. }
+            | TraceEvent::DragOutBlocked { .. }
+            | TraceEvent::Transformed { .. }
+            | TraceEvent::FormeChanged { .. }
+            | TraceEvent::MegaEvolved { .. }
+            | TraceEvent::Terastallized { .. }
+            | TraceEvent::ZPower { .. }
+            | TraceEvent::AbilityActivated { .. }
+            | TraceEvent::DancerActivated { .. }
+            | TraceEvent::AbilityChanged { .. }
+            | TraceEvent::AbilitiesSwapped { .. }
+            | TraceEvent::ItemActivated { .. }
+            | TraceEvent::ItemRevealed { .. }
+            | TraceEvent::ItemAnnounced { .. }
+            | TraceEvent::ItemRestored { .. }
+            | TraceEvent::ItemReceived { .. }
+            | TraceEvent::ItemConsumed { .. }
+            | TraceEvent::ItemEaten { .. }
+            | TraceEvent::ItemTaken { .. }
+            | TraceEvent::ItemSwappedAway { .. }
+            | TraceEvent::WeatherChanged { .. }
+            | TraceEvent::WeatherUpkeep { .. }
+            | TraceEvent::TerrainChanged { .. }
+            | TraceEvent::FieldConditionStarted { .. }
+            | TraceEvent::FieldConditionEnded { .. }
+            | TraceEvent::SideConditionStarted { .. }
+            | TraceEvent::SideConditionLayered { .. }
+            | TraceEvent::SideConditionEnded { .. }
+            | TraceEvent::SideConditionsSwapped
+    )
+}
+
+/// The battle as an event is rendered: the state with its knowledge up to the event (the
+/// disclosures pushed before it learned, its own not yet), the rules, the dex.
+pub(crate) struct Renderer<'a> {
+    pub(crate) state: &'a BattleState,
+    pub(crate) rules: &'a ResolvedRules,
+    pub(crate) dex: &'a ResolvedDex,
+}
+
+impl Renderer<'_> {
+    /// `event` as `eye` sees it; `None` where it sees nothing of it.
+    pub(crate) fn render(&self, event: &TraceEvent, eye: Eye) -> Option<BattleEvent> {
+        let id = |pokemon: &PokemonId| self.id(eye, *pokemon);
+        let cause = |source: &EffectSource| self.cause(eye, *source, event);
+        let rendered = match event {
+            TraceEvent::Upkeep => BattleEvent::TurnEnded,
+            TraceEvent::BattleFinished { outcome } => {
+                BattleEvent::BattleEnded { outcome: *outcome }
+            }
+
+            TraceEvent::MoveUsed {
+                actor,
+                move_id,
+                declared_target,
+                called_by,
+                ..
+            } => BattleEvent::MoveUsed {
+                user: id(actor),
+                move_id: *move_id,
+                target: *declared_target,
+                called_by: called_by.and_then(|call| self.call(eye, *actor, call, event)),
+            },
+            TraceEvent::BeforeMoveResolved {
+                actor,
+                own_move,
+                result: CanMoveResult::Blocked(reason),
+            } => match reason {
+                // Gen 7+ `choicelock.onBeforeMove`: a `move` line, `[still]`, then `-fail`.
+                BeforeMoveBlockReason::ChoiceLock => BattleEvent::MoveUsed {
+                    user: id(actor),
+                    move_id: (*own_move)?,
+                    target: None,
+                    called_by: None,
+                },
+                // A `cant` naming the action's move (the disclosures' table, `MoveShown`).
+                BeforeMoveBlockReason::Disabled
+                | BeforeMoveBlockReason::Gravity
+                | BeforeMoveBlockReason::Taunt
+                | BeforeMoveBlockReason::Imprison
+                | BeforeMoveBlockReason::HealBlock => BattleEvent::CantMove {
+                    pokemon: id(actor),
+                    reason: cant_reason(*reason)?,
+                    move_id: *own_move,
+                },
+                reason => BattleEvent::CantMove {
+                    pokemon: id(actor),
+                    reason: cant_reason(*reason)?,
+                    move_id: None,
+                },
+            },
+            TraceEvent::MoveFailed {
+                actor,
+                move_id,
+                reason,
+            } => self.move_failed(eye, *actor, *move_id, *reason)?,
+            TraceEvent::MovedWithoutPp { actor, move_id } => BattleEvent::CantMove {
+                pokemon: id(actor),
+                reason: CantReason::NoPp,
+                move_id: Some(*move_id),
+            },
+            TraceEvent::ChargeStarted { actor, move_id } => BattleEvent::MoveCharging {
+                user: id(actor),
+                move_id: *move_id,
+            },
+            TraceEvent::FutureAttackForeseen {
+                actor,
+                target,
+                move_id,
+            } => BattleEvent::FutureAttackForeseen {
+                user: id(actor),
+                target: id(target),
+                move_id: *move_id,
+            },
+            TraceEvent::FutureAttackStruck {
+                target, move_id, ..
+            } => BattleEvent::FutureAttackStruck {
+                target: id(target),
+                move_id: *move_id,
+            },
+            TraceEvent::HitBlocked {
+                actor,
+                target,
+                move_id,
+                reason,
+                shown: true,
+            } => BattleEvent::MoveBlocked {
+                user: id(actor),
+                target: id(target),
+                move_id: *move_id,
+                reason: block_reason(*reason),
+            },
+            TraceEvent::MoveForewarned {
+                holder,
+                foe,
+                move_id,
+                identified: true,
+            } => BattleEvent::MoveRevealed {
+                pokemon: id(foe),
+                move_id: *move_id,
+                cause: cause(&EffectSource::Ability {
+                    pokemon: *holder,
+                    ability: AbilityId::FOREWARN,
+                }),
+            },
+            TraceEvent::MoveSlotsRewritten {
+                pokemon,
+                move_id,
+                by,
+                ..
+            } => BattleEvent::MoveCopied {
+                pokemon: id(pokemon),
+                move_id: *move_id,
+                by: *by,
+            },
+            TraceEvent::MoveReflected { reflector, by } => BattleEvent::MoveReflected {
+                pokemon: id(reflector),
+                cause: cause(by),
+            },
+            // A move drawn by an ability or item says so (`-activate|p|ability: Lightning Rod`);
+            // one that went to another target for want of its own, or to Follow Me, not.
+            TraceEvent::TargetRedirected {
+                actor,
+                move_id,
+                to,
+                by: by @ (EffectSource::Ability { .. } | EffectSource::Item { .. }),
+                ..
+            } => BattleEvent::MoveRedirected {
+                user: id(actor),
+                move_id: *move_id,
+                to: id(to),
+                cause: cause(by),
+            },
+            TraceEvent::PpSpent {
+                actor,
+                move_id,
+                remaining,
+            } if self.knows(eye, *actor) => BattleEvent::PpChanged {
+                pokemon: *actor,
+                move_id: *move_id,
+                remaining: Some(*remaining),
+                cause: None,
+            },
+            // Pressure's PP goes unseen; a Leppa Berry's, Spite's, Grudge's names the move.
+            TraceEvent::PpReduced {
+                pokemon,
+                source: EffectSource::Ability { .. },
+                ..
+            } if !self.knows(eye, *pokemon) => return None,
+            TraceEvent::PpRestored {
+                pokemon,
+                move_id,
+                remaining,
+                source,
+            }
+            | TraceEvent::PpReduced {
+                pokemon,
+                move_id,
+                remaining,
+                source,
+            } => BattleEvent::PpChanged {
+                pokemon: id(pokemon),
+                move_id: *move_id,
+                remaining: self.knows(eye, *pokemon).then_some(*remaining),
+                cause: cause(source),
+            },
+
+            TraceEvent::Fainted { pokemon, .. } => BattleEvent::Fainted {
+                pokemon: id(pokemon),
+            },
+            TraceEvent::StatusApplied {
+                target,
+                status,
+                source,
+            } => BattleEvent::StatusApplied {
+                pokemon: id(target),
+                status: *status,
+                cause: cause(source),
+            },
+            // A faint takes the status with no line of its own.
+            TraceEvent::StatusCured {
+                reason: CureReason::Fainted,
+                ..
+            } => return None,
+            // The line names the disguise an Illusion's holder still wears off the field.
+            TraceEvent::StatusCured {
+                target,
+                seen_as,
+                status,
+                ..
+            } => BattleEvent::StatusCured {
+                pokemon: if self.knows(eye, *target) {
+                    *target
+                } else {
+                    *seen_as
+                },
+                status: *status,
+            },
+            TraceEvent::StatChanged {
+                target,
+                stat,
+                from,
+                to,
+                source,
+            } => BattleEvent::StatStageChanged {
+                pokemon: id(target),
+                stat: *stat,
+                stage: *to,
+                change: to - from,
+                cause: cause(source),
+            },
+            TraceEvent::VolatileStarted { target, kind } => {
+                let lasts = if self.knows(eye, *target) {
+                    Lasts::UntilEnded
+                } else if self.volatile_unseen(*kind) {
+                    return None;
+                } else {
+                    self.lasts(*kind)
+                };
+                BattleEvent::VolatileStarted {
+                    pokemon: id(target),
+                    kind: *kind,
+                    lasts,
+                }
+            }
+            TraceEvent::VolatileEnded { target, kind, seen } => {
+                let shown = *seen
+                    && !self
+                        .rules
+                        .conditions
+                        .volatile_visibility
+                        .ending_unseen
+                        .contains(*kind);
+                if !shown && !self.knows(eye, *target) {
+                    return None;
+                }
+                BattleEvent::VolatileEnded {
+                    pokemon: id(target),
+                    kind: *kind,
+                }
+            }
+            TraceEvent::PassedOn { from, to, .. } => BattleEvent::VolatilesPassed {
+                from: id(from),
+                to: id(to),
+            },
+            // Sturdy, a Focus Sash, Endure say so; False Swipe's hold does not.
+            TraceEvent::DamageReduced {
+                target,
+                by:
+                    by @ (EffectSource::Ability { .. }
+                    | EffectSource::Item { .. }
+                    | EffectSource::Volatile(_)),
+                ..
+            } => BattleEvent::Endured {
+                pokemon: id(target),
+                cause: cause(by),
+            },
+            TraceEvent::DragOutBlocked { target, by } => BattleEvent::DragBlocked {
+                pokemon: id(target),
+                cause: cause(by),
+            },
+
+            // The moves it took are seen by its side and the side of the one it copied, which
+            // knows them (DESIGN.md §47.0 item 13).
+            TraceEvent::Transformed {
+                user,
+                into,
+                by,
+                copied,
+            } => BattleEvent::Transformed {
+                pokemon: id(user),
+                into: id(into),
+                moves: if self.knows(eye, *user) || self.knows(eye, *into) {
+                    *copied
+                } else {
+                    [None; 4]
+                },
+                cause: by.and_then(|ability| {
+                    cause(&EffectSource::Ability {
+                        pokemon: *user,
+                        ability,
+                    })
+                }),
+            },
+            TraceEvent::FormeChanged {
+                pokemon,
+                species,
+                permanent,
+                source,
+                ..
+            } => BattleEvent::FormeChanged {
+                pokemon: id(pokemon),
+                species: self.species(eye, *pokemon, *species),
+                permanent: *permanent,
+                cause: cause(source),
+            },
+            TraceEvent::MegaEvolved {
+                pokemon,
+                species,
+                ultra,
+                item,
+            } => BattleEvent::MegaEvolved {
+                pokemon: id(pokemon),
+                species: *species,
+                ultra: *ultra,
+                stone: *item,
+            },
+            TraceEvent::Terastallized { pokemon, tera_type } => BattleEvent::Terastallized {
+                pokemon: id(pokemon),
+                tera_type: *tera_type,
+            },
+            TraceEvent::ZPower { actor, z_move, .. } => BattleEvent::ZPowered {
+                pokemon: id(actor),
+                z_move: *z_move,
+            },
+
+            TraceEvent::AbilityActivated { source, ability } => BattleEvent::AbilityShown {
+                pokemon: id(source),
+                ability: *ability,
+            },
+            TraceEvent::DancerActivated { dancer, .. } => BattleEvent::AbilityShown {
+                pokemon: id(dancer),
+                ability: AbilityId::DANCER,
+            },
+            // A Transform's copy is told by the Transform, to the sides that know either.
+            TraceEvent::AbilityChanged {
+                line: AbilityChangeLine::Copied,
+                pokemon,
+                ..
+            } if !self.knows(eye, *pokemon) => return None,
+            TraceEvent::AbilityChanged {
+                pokemon, to, line, ..
+            } => BattleEvent::AbilityChanged {
+                pokemon: id(pokemon),
+                ability: *to,
+                // The one whose ability it took (Role Play's target, Mummy's holder) has it.
+                cause: match line {
+                    AbilityChangeLine::Named {
+                        source: Some(source),
+                    } => cause(&EffectSource::Ability {
+                        pokemon: *source,
+                        ability: *to,
+                    }),
+                    _ => None,
+                },
+            },
+            TraceEvent::AbilitiesSwapped {
+                source,
+                target,
+                named,
+            } => BattleEvent::AbilitiesSwapped {
+                source: id(source),
+                target: id(target),
+                abilities: *named,
+            },
+            TraceEvent::ItemActivated { holder, item } => BattleEvent::ItemActivated {
+                pokemon: id(holder),
+                item: *item,
+            },
+            // Gen 4-5 Frisk among two foes names no holder: the frisker's ability alone shows.
+            TraceEvent::ItemRevealed {
+                holder,
+                item,
+                by,
+                identified,
+            } => {
+                let frisk = EffectSource::Ability {
+                    pokemon: *by,
+                    ability: AbilityId::FRISK,
+                };
+                if *identified || self.knows(eye, *holder) {
+                    BattleEvent::ItemShown {
+                        pokemon: id(holder),
+                        item: *item,
+                        cause: cause(&frisk),
+                    }
+                } else {
+                    BattleEvent::AbilityShown {
+                        pokemon: id(by),
+                        ability: AbilityId::FRISK,
+                    }
+                }
+            }
+            TraceEvent::ItemAnnounced { holder, item } => BattleEvent::ItemShown {
+                pokemon: id(holder),
+                item: *item,
+                cause: None,
+            },
+            TraceEvent::ItemRestored {
+                holder,
+                item,
+                source,
+            } => BattleEvent::ItemGained {
+                pokemon: id(holder),
+                item: *item,
+                cause: cause(source),
+            },
+            // An item changing hands unannounced (Sticky Barb) is seen by the two sides.
+            TraceEvent::ItemReceived {
+                receiver,
+                item,
+                from,
+                seen,
+            } if *seen || self.knows(eye, *receiver) || self.knows(eye, *from) => {
+                BattleEvent::ItemGained {
+                    pokemon: id(receiver),
+                    item: *item,
+                    cause: None,
+                }
+            }
+            TraceEvent::ItemConsumed { holder, item, seen }
+                if *seen || self.knows(eye, *holder) =>
+            {
+                BattleEvent::ItemRemoved {
+                    pokemon: id(holder),
+                    item: *item,
+                    how: ItemLoss::Consumed,
+                }
+            }
+            TraceEvent::ItemEaten { holder, item } => BattleEvent::ItemRemoved {
+                pokemon: id(holder),
+                item: *item,
+                how: ItemLoss::Eaten,
+            },
+            TraceEvent::ItemTaken {
+                holder,
+                item,
+                taker,
+                seen,
+                ..
+            } if *seen || self.knows(eye, *holder) || self.knows(eye, *taker) => {
+                BattleEvent::ItemRemoved {
+                    pokemon: id(holder),
+                    item: *item,
+                    how: ItemLoss::Taken { by: id(taker) },
+                }
+            }
+            TraceEvent::ItemSwappedAway { holder, item } => BattleEvent::ItemRemoved {
+                pokemon: id(holder),
+                item: *item,
+                how: ItemLoss::SwappedAway,
+            },
+
+            TraceEvent::WeatherChanged { to, .. } => BattleEvent::WeatherChanged { weather: *to },
+            TraceEvent::WeatherUpkeep { weather, .. } => {
+                BattleEvent::WeatherContinues { weather: *weather }
+            }
+            TraceEvent::TerrainChanged { to, .. } => BattleEvent::TerrainChanged { terrain: *to },
+            // Echoed Voice's count is one Showdown keeps without a word, as the views do.
+            TraceEvent::FieldConditionStarted {
+                kind: FieldConditionKind::EchoedVoice,
+            }
+            | TraceEvent::FieldConditionEnded {
+                kind: FieldConditionKind::EchoedVoice,
+            } => return None,
+            TraceEvent::FieldConditionStarted { kind } => {
+                BattleEvent::FieldConditionStarted { kind: *kind }
+            }
+            TraceEvent::FieldConditionEnded { kind } => {
+                BattleEvent::FieldConditionEnded { kind: *kind }
+            }
+            TraceEvent::SideConditionStarted { side, kind } => BattleEvent::SideConditionStarted {
+                side: *side,
+                kind: *kind,
+            },
+            TraceEvent::SideConditionLayered { side, kind, layers } => {
+                BattleEvent::SideConditionLayered {
+                    side: *side,
+                    kind: *kind,
+                    layers: *layers,
+                }
+            }
+            TraceEvent::SideConditionEnded { side, kind } => BattleEvent::SideConditionEnded {
+                side: *side,
+                kind: *kind,
+            },
+            TraceEvent::SideConditionsSwapped => BattleEvent::SideConditionsSwapped,
+            _ => return None,
+        };
+        debug_assert!(noted(event), "{event:?} rendered, not noted");
+        Some(rendered)
+    }
+
+    fn move_failed(
+        &self,
+        eye: Eye,
+        actor: PokemonId,
+        move_id: MoveId,
+        reason: MoveFailReason,
+    ) -> Option<BattleEvent> {
+        let user = self.id(eye, actor);
+        let failed = |reason| BattleEvent::MoveFailed {
+            user,
+            move_id,
+            reason,
+        };
+        Some(match reason {
+            // The `-fail` after a Choice lock's `move` line.
+            MoveFailReason::BeforeMove(BeforeMoveBlockReason::ChoiceLock) => {
+                failed(FailReason::Failed)
+            }
+            // A `cant` past BeforeMove (Focus Punch's lost focus), or one that stopped a dance
+            // (the log drops the one a BeforeMove verdict already rendered).
+            MoveFailReason::BeforeMove(reason) => BattleEvent::CantMove {
+                pokemon: user,
+                reason: cant_reason(reason)?,
+                move_id: (reason == BeforeMoveBlockReason::LostFocus).then_some(move_id),
+            },
+            MoveFailReason::NoPp => BattleEvent::CantMove {
+                pokemon: user,
+                reason: CantReason::NoPp,
+                move_id: Some(move_id),
+            },
+            MoveFailReason::NoLegalTarget => failed(FailReason::NoTarget),
+            MoveFailReason::NoEffect | MoveFailReason::Condition(_) => failed(FailReason::Failed),
+            MoveFailReason::Ability { holder, ability } => failed(FailReason::Ability {
+                holder: self.id(eye, holder),
+                ability,
+            }),
+            MoveFailReason::Weather(weather) => failed(FailReason::Weather(weather)),
+            MoveFailReason::Powder => failed(FailReason::Powder),
+            // Bide's lines, Gen 1's zero-damage miss: the message events' (§48.4.5, E5).
+            MoveFailReason::Bide { .. }
+            | MoveFailReason::ZeroDamage
+            | MoveFailReason::Desync
+            | MoveFailReason::Unsupported => return None,
+        })
+    }
+
+    /// What called a move (`[from]`): the caller is its user's.
+    fn call(
+        &self,
+        eye: Eye,
+        user: PokemonId,
+        call: CallSource,
+        event: &TraceEvent,
+    ) -> Option<Cause> {
+        let source = match call {
+            CallSource::Move(move_id) => EffectSource::Move {
+                pokemon: user,
+                move_id,
+            },
+            CallSource::Ability(ability) => EffectSource::Ability {
+                pokemon: user,
+                ability,
+            },
+        };
+        self.cause(eye, source, event)
+    }
+
+    /// Whether `eye` knows `pokemon`'s side in full.
+    fn knows(&self, eye: Eye, pokemon: PokemonId) -> bool {
+        self.state
+            .pokemon(pokemon)
+            .is_some_and(|holder| eye.knows(holder.side))
+    }
+
+    /// `pokemon` as `eye` sees it: an Illusion's disguise, where the eye does not know its side.
+    fn id(&self, eye: Eye, pokemon: PokemonId) -> PokemonId {
+        if self.knows(eye, pokemon) {
+            return pokemon;
+        }
+        self.state.knowledge.seen_as(pokemon).unwrap_or(pokemon)
+    }
+
+    /// `species` as `eye` sees `pokemon` take it: a forme its details hide as its base species,
+    /// where the eye does not know its side (`PokemonView::species`).
+    fn species(&self, eye: Eye, pokemon: PokemonId, species: SpeciesId) -> SpeciesId {
+        if self.knows(eye, pokemon) {
+            return species;
+        }
+        self.dex
+            .species_by_id(species)
+            .map_or(species, |resolved| self.dex.shown_species(resolved).id)
+    }
+
+    /// What `source` shows `eye` of where an event came from: an ability or an item named where
+    /// the eye knows the side, the event shows it or the battle has (its disclosures, §47.0
+    /// item 12); nothing for the rules' own.
+    fn cause(&self, eye: Eye, source: EffectSource, event: &TraceEvent) -> Option<Cause> {
+        Some(match source {
+            EffectSource::Ability { pokemon, ability } => {
+                if !self.knows(eye, pokemon) && !self.ability_shown(eye, pokemon, ability, event) {
+                    return None;
+                }
+                Cause::Ability {
+                    pokemon: self.id(eye, pokemon),
+                    ability,
+                }
+            }
+            EffectSource::Item { pokemon, item } => {
+                if !self.knows(eye, pokemon) && !self.item_shown(eye, pokemon, item, event) {
+                    return None;
+                }
+                Cause::Item {
+                    pokemon: self.id(eye, pokemon),
+                    item,
+                }
+            }
+            EffectSource::Move { pokemon, move_id } => Cause::Move {
+                user: self.id(eye, pokemon),
+                move_id,
+            },
+            EffectSource::Status(status) => Cause::Status(status),
+            EffectSource::Volatile(kind) => Cause::Volatile(kind),
+            EffectSource::SideCondition(kind) => Cause::SideCondition(kind),
+            EffectSource::Weather(weather) => Cause::Weather(weather),
+            EffectSource::Terrain(terrain) => Cause::Terrain(terrain),
+            EffectSource::Rule => return None,
+        })
+    }
+
+    fn ability_shown(
+        &self,
+        eye: Eye,
+        pokemon: PokemonId,
+        ability: AbilityId,
+        event: &TraceEvent,
+    ) -> bool {
+        let disclosed = event.disclosures().into_iter().flatten().any(|disclosure| {
+            matches!(disclosure, Disclosure::AbilityShown(shown, named)
+                if shown == pokemon && named == ability)
+        });
+        disclosed
+            || self
+                .state
+                .knowledge
+                .revealed(self.id(eye, pokemon))
+                .ability()
+                == Some(ability)
+    }
+
+    fn item_shown(&self, eye: Eye, pokemon: PokemonId, item: ItemId, event: &TraceEvent) -> bool {
+        let disclosed = event.disclosures().into_iter().flatten().any(|disclosure| {
+            matches!(disclosure, Disclosure::ItemShown(shown, named) | Disclosure::ItemActed(shown, named)
+                if shown == pokemon && named == item)
+        });
+        disclosed || self.state.knowledge.revealed(self.id(eye, pokemon)).item() == Some(Some(item))
+    }
+
+    /// Whether the observers see nothing of `kind` start (the battle's counters and locks, a
+    /// generation's silent ones).
+    fn volatile_unseen(&self, kind: VolatileConditionKind) -> bool {
+        self.rules
+            .conditions
+            .volatile_visibility
+            .unseen
+            .contains(kind)
+    }
+
+    /// How long the observers see `kind` last, by its generation's lines.
+    fn lasts(&self, kind: VolatileConditionKind) -> Lasts {
+        let visibility = &self.rules.conditions.volatile_visibility;
+        if visibility.until_it_acts.contains(kind) {
+            Lasts::UntilItActs
+        } else if visibility.for_the_turn.contains(kind) {
+            Lasts::ForTheTurn
+        } else if visibility.ending_unseen.contains(kind) {
+            Lasts::UntilItLeaves
+        } else {
+            Lasts::UntilEnded
+        }
+    }
+}
+
+/// The `cant` a BeforeMove verdict prints; `None` for the silent ones (Sky Drop's carried
+/// Pokémon, Commander's Tatsugiri, a confused Pokémon's self-hit, the turn it wakes).
+fn cant_reason(reason: BeforeMoveBlockReason) -> Option<CantReason> {
+    Some(match reason {
+        BeforeMoveBlockReason::Sleep => CantReason::Sleep,
+        BeforeMoveBlockReason::Freeze => CantReason::Freeze,
+        BeforeMoveBlockReason::Paralysis => CantReason::Paralysis,
+        BeforeMoveBlockReason::Flinch => CantReason::Flinch,
+        BeforeMoveBlockReason::Recharge => CantReason::Recharge,
+        BeforeMoveBlockReason::Disabled => CantReason::Disabled,
+        BeforeMoveBlockReason::Gravity => CantReason::Gravity,
+        BeforeMoveBlockReason::Taunt => CantReason::Taunt,
+        BeforeMoveBlockReason::Imprison => CantReason::Imprison,
+        BeforeMoveBlockReason::HealBlock => CantReason::HealBlock,
+        BeforeMoveBlockReason::ThroatChop => CantReason::ThroatChop,
+        BeforeMoveBlockReason::Attract => CantReason::Attract,
+        BeforeMoveBlockReason::PartiallyTrapped => CantReason::PartiallyTrapped,
+        BeforeMoveBlockReason::LostFocus => CantReason::LostFocus,
+        BeforeMoveBlockReason::Truant => CantReason::Truant,
+        BeforeMoveBlockReason::VolatileRule => CantReason::Other,
+        BeforeMoveBlockReason::ChoiceLock
+        | BeforeMoveBlockReason::WakingTurn
+        | BeforeMoveBlockReason::Confusion
+        | BeforeMoveBlockReason::SkyDropped
+        | BeforeMoveBlockReason::Commanding => return None,
+    })
+}
+
+fn block_reason(reason: HitBlockReason) -> BlockReason {
+    match reason {
+        HitBlockReason::TypeImmunity | HitBlockReason::Airborne => BlockReason::Immune,
+        HitBlockReason::Protect => BlockReason::Protected,
+        HitBlockReason::Ability(ability) => BlockReason::Ability(ability),
+        HitBlockReason::Item(item) => BlockReason::Item(item),
+        HitBlockReason::Substitute => BlockReason::Substitute,
+        HitBlockReason::WideGuard => BlockReason::WideGuard,
+        HitBlockReason::QuickGuard => BlockReason::QuickGuard,
+        HitBlockReason::CraftyShield => BlockReason::CraftyShield,
+        HitBlockReason::MatBlock => BlockReason::MatBlock,
+        HitBlockReason::Powder => BlockReason::Powder,
+        HitBlockReason::Ohko => BlockReason::Ohko,
+        HitBlockReason::PsychicTerrain => BlockReason::PsychicTerrain,
+        HitBlockReason::MoveRule => BlockReason::Other,
+    }
+}

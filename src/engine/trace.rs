@@ -1725,6 +1725,9 @@ pub struct BattleTrace {
     /// What the events since control last went back to the caller disclosed, whatever the mode
     /// keeps (DESIGN.md §47.0 item 12): the engine moves it into the state's knowledge then.
     disclosed: Vec<crate::state::Disclosure>,
+    /// The public events (DESIGN.md §48.4.5), where the battle records them: noted here whatever
+    /// the mode keeps, rendered as control goes back.
+    log: Option<Box<crate::events::EventLog>>,
 }
 
 impl BattleTrace {
@@ -1734,6 +1737,16 @@ impl BattleTrace {
             events: Vec::new(),
             mode,
             disclosed: Vec::new(),
+            log: None,
+        }
+    }
+
+    /// An empty trace in this one's modes, the event log's count and turn going on: a rewound
+    /// battle's.
+    pub(crate) fn fresh(&self) -> Self {
+        Self {
+            log: self.log.as_ref().map(|log| Box::new(log.fresh())),
+            ..Self::with_mode(self.mode)
         }
     }
 
@@ -1743,6 +1756,10 @@ impl BattleTrace {
             event.may_disclose() || event.disclosures() == [None, None],
             "{event:?}"
         );
+        // Noted before its own disclosures, which it is rendered without (DESIGN.md §48.4.5).
+        if let Some(log) = &mut self.log {
+            log.note(self.disclosed.len(), &event);
+        }
         if event.may_disclose() {
             self.disclosed
                 .extend(event.disclosures().into_iter().flatten());
@@ -1760,6 +1777,51 @@ impl BattleTrace {
     /// Takes the disclosures out, for the state's knowledge (the list kept for the next ones).
     pub fn drain_disclosed(&mut self) -> std::vec::Drain<'_, crate::state::Disclosure> {
         self.disclosed.drain(..)
+    }
+
+    /// Whether the trace notes the public events (DESIGN.md §48.4.5).
+    pub(crate) fn event_mode(&self) -> crate::events::EventMode {
+        match self.log {
+            Some(_) => crate::events::EventMode::On,
+            None => crate::events::EventMode::Off,
+        }
+    }
+
+    /// Notes the public events from now on (`On`, a battle at `turn`), or stops, dropping the
+    /// ones not taken (`Off`).
+    pub(crate) fn set_event_mode(&mut self, mode: crate::events::EventMode, turn: u32) {
+        match mode {
+            crate::events::EventMode::On if self.log.is_none() => {
+                self.log = Some(Box::new(crate::events::EventLog::new(turn)));
+            }
+            crate::events::EventMode::On => {}
+            crate::events::EventMode::Off => self.log = None,
+        }
+    }
+
+    /// Renders the events noted since control last went back, the state's knowledge learning
+    /// the disclosures in order with them (DESIGN.md §48.4.5); `false`, with nothing done, where
+    /// there are none.
+    pub(crate) fn render_events(
+        &mut self,
+        state: &mut crate::state::BattleState,
+        rules: &crate::rules::ResolvedRules,
+        dex: &crate::dex::ResolvedDex,
+    ) -> bool {
+        let Some(log) = self.log.as_mut().filter(|log| log.has_pending()) else {
+            return false;
+        };
+        log.render(&self.disclosed, state, rules, dex);
+        self.disclosed.clear();
+        true
+    }
+
+    /// The public events rendered so far, leaving none (empty where the trace notes none).
+    pub(crate) fn take_records(&mut self) -> Vec<crate::events::EventRecord> {
+        self.log
+            .as_mut()
+            .map(|log| log.take_records())
+            .unwrap_or_default()
     }
 
     /// `push` for an event that allocates to be built (DESIGN.md §47.5 item 5): built only

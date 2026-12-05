@@ -6,7 +6,8 @@
 //!   Burst, Z-Moves, Dynamax, Terastallization) when offered, with the trace in full. At every
 //!   request boundary: the request, the trace's events since the last one and the battle's
 //!   random state; at the end, the whole state. One line per battle: format, seed, turns,
-//!   digest.
+//!   digest — or, with `SELF_DIFF_PARTS=1`, two: everything but the trace, then the trace (a
+//!   batch that adds to the trace's events, DESIGN.md §48.4.5, keeps the first).
 //! - Every format's resolved rules and every generation's `GenerationRules`, in full.
 //!
 //! At every boundary the state must also be one a battle can be in: a copy restores its
@@ -204,9 +205,12 @@ fn turn_choice(engine: &BattleEngine, side: SideId, policy: &mut Policy) -> Side
     policy.turn_choice(engine, side)
 }
 
-/// The battle's digest: its boundaries', then its end's. `None` past `MAX_TURNS`.
+/// The battle's digest: its boundaries', then its end's — with `SELF_DIFF_PARTS`, apart: the
+/// battle's without its trace, then the trace's.
 fn play(engine: &mut BattleEngine, policy: &mut Policy) -> (u32, String) {
     let mut boundaries = String::new();
+    let mut battle = String::new();
+    let mut trace = String::new();
     loop {
         let step = engine.step().expect("the engine steps");
         if matches!(step, EngineStep::Progressed { .. }) {
@@ -227,6 +231,8 @@ fn play(engine: &mut BattleEngine, policy: &mut Policy) -> (u32, String) {
         }
         let boundary = format!("{step:?}\n{events:?}\n{:?}", engine.state().rng);
         writeln!(boundaries, "{}", sha256_hex(boundary.as_bytes())).expect("a String");
+        writeln!(battle, "{step:?}\n{:?}", engine.state().rng).expect("a String");
+        writeln!(trace, "{events:?}").expect("a String");
         match step {
             EngineStep::Progressed { .. } => unreachable!(),
             EngineStep::Finished(_) => break,
@@ -275,7 +281,16 @@ fn play(engine: &mut BattleEngine, policy: &mut Policy) -> (u32, String) {
         }
     }
     let end = format!("{boundaries}{:?}", engine.state());
-    (engine.state().turn, sha256_hex(end.as_bytes()))
+    if std::env::var_os("SELF_DIFF_PARTS").is_none() {
+        return (engine.state().turn, sha256_hex(end.as_bytes()));
+    }
+    let battle = format!("{battle}{:?}", engine.state());
+    let digests = format!(
+        "{} {}",
+        sha256_hex(battle.as_bytes()),
+        sha256_hex(trace.as_bytes())
+    );
+    (engine.state().turn, digests)
 }
 
 fn main() {
