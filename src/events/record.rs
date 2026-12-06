@@ -107,11 +107,15 @@ impl EventRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::PokemonAt;
     use crate::ids::{PokemonId, SideId};
 
     fn fainted(pokemon: u8) -> BattleEvent {
         BattleEvent::Fainted {
-            pokemon: PokemonId(pokemon),
+            pokemon: PokemonAt {
+                pokemon: PokemonId(pokemon),
+                at: None,
+            },
         }
     }
 

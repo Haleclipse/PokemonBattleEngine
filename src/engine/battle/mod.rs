@@ -318,7 +318,7 @@ impl BattleEngine {
         validate_battle_invariants(&self.rules, &self.dex, &snapshot.state)?;
         self.state.clone_from(&snapshot.state);
         self.pending.clone_from(&snapshot.pending);
-        self.trace = self.trace.fresh();
+        self.trace = self.trace.fresh(self.positions());
         self.residual_speeds.clear();
         self.residual_hp_before.clear();
         Ok(())
@@ -421,9 +421,23 @@ impl BattleEngine {
                 .pokemon_ids()
                 .any(|pokemon| self.state.knowledge.has_appeared(pokemon));
             let turn = if started { self.state.turn } else { 0 };
-            self.trace.set_event_mode(mode, turn);
+            self.trace.set_event_mode(mode, turn, self.positions());
         }
     );
+
+    /// Where the Pokémon on the field stand, for the event log (DESIGN.md §48.4.5, E3b).
+    fn positions(&self) -> Vec<(PokemonId, crate::ids::PositionId)> {
+        let topology = self.rules.topology();
+        topology
+            .positions()
+            .iter()
+            .filter_map(|position| {
+                self.state
+                    .pokemon_at_position(position.id, topology)
+                    .map(|pokemon| (pokemon, position.id))
+            })
+            .collect()
+    }
 
     internal!(
         /// The public events not taken yet, in order (`take_events` takes them).
@@ -885,7 +899,9 @@ impl BattleEngine {
             || self.trace.disclosed().iter().any(|disclosure| {
                 matches!(
                     disclosure,
-                    crate::state::Disclosure::Appeared { seen_as, .. } if *seen_as == pokemon
+                    crate::state::Disclosure::Appeared { seen_as, .. }
+                        | crate::state::Disclosure::Unmasked { holder: seen_as, .. }
+                        if *seen_as == pokemon
                 )
             })
     }

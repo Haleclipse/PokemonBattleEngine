@@ -9,7 +9,8 @@ mod record;
 mod render;
 
 pub use battle_event::{
-    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, SwitchKind,
+    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, PokemonAt,
+    SwitchKind,
 };
 pub use record::{EventMode, EventRecord};
 

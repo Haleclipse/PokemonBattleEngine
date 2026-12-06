@@ -5,7 +5,7 @@
 
 use crate::dex::ResolvedDex;
 use crate::engine::{BeforeMoveBlockReason, CanMoveResult, MoveFailReason, TraceEvent};
-use crate::ids::{PokemonId, SideId};
+use crate::ids::{PokemonId, PositionId, SideId};
 use crate::rules::ResolvedRules;
 use crate::state::{BattlePhase, BattleState, Disclosure};
 use crate::view::{Eye, Observer};
@@ -27,6 +27,9 @@ pub(crate) struct EventLog {
     cant: Option<PokemonId>,
     /// The Pokémon a drag picked, whose switch-in comes next.
     dragged: Option<PokemonId>,
+    /// Where the Pokémon on the field stand, as the events rendered so far left them (the
+    /// position each event names one at, E3b).
+    positions: Vec<(PokemonId, PositionId)>,
 }
 
 /// The eyes an event is rendered for: the omniscient one, then P1's, P2's and a spectator's.
@@ -38,8 +41,9 @@ const EYES: [Eye; 4] = [
 ];
 
 impl EventLog {
-    /// An empty log of a battle whose turn `turn` has started (0: none yet).
-    pub(crate) fn new(turn: u32) -> Self {
+    /// An empty log of a battle whose turn `turn` has started (0: none yet), with these
+    /// Pokémon standing where they stand.
+    pub(crate) fn new(turn: u32, positions: Vec<(PokemonId, PositionId)>) -> Self {
         Self {
             pending: Vec::new(),
             records: Vec::new(),
@@ -47,6 +51,7 @@ impl EventLog {
             turn,
             cant: None,
             dragged: None,
+            positions,
         }
     }
 
@@ -79,13 +84,18 @@ impl EventLog {
             if self.repeats(&event) {
                 continue;
             }
+            self.arrive(&event);
+            let positions = std::mem::take(&mut self.positions);
             let renderer = Renderer {
                 state: &*state,
                 rules,
                 dex,
                 dragged: self.dragged,
+                positions: &positions,
             };
             self.render_one(&event, &renderer);
+            self.positions = positions;
+            self.depart(&event);
             // The drag's pick came in.
             if let TraceEvent::Switched { incoming, .. } = event
                 && self.dragged == Some(incoming)
@@ -151,17 +161,57 @@ impl EventLog {
         &self.records
     }
 
+    /// A Pokémon coming in stands where it comes in from its event on.
+    fn arrive(&mut self, event: &TraceEvent) {
+        let (TraceEvent::Switched {
+            incoming: pokemon,
+            position,
+            ..
+        }
+        | TraceEvent::LeadSentOut {
+            pokemon, position, ..
+        }) = event
+        else {
+            return;
+        };
+        self.positions
+            .retain(|(standing, at)| standing != pokemon && at != position);
+        self.positions.push((*pokemon, *position));
+    }
+
+    /// A Pokémon leaving stands nowhere after its event; Ally Switch's two trade places.
+    fn depart(&mut self, event: &TraceEvent) {
+        match event {
+            TraceEvent::LeftTheField { pokemon, .. } | TraceEvent::Fainted { pokemon, .. } => {
+                self.positions.retain(|(standing, _)| standing != pokemon);
+            }
+            TraceEvent::PositionsSwapped {
+                pokemon: [first, second],
+                ..
+            } => {
+                for (standing, _) in &mut self.positions {
+                    if standing == first {
+                        *standing = *second;
+                    } else if standing == second {
+                        *standing = *first;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// The records rendered so far, leaving the log empty.
     pub(crate) fn take_records(&mut self) -> Vec<EventRecord> {
         std::mem::take(&mut self.records)
     }
 
-    /// A log that goes on from this one's records' count and turn, empty: the battle's after a
-    /// rewind.
-    pub(crate) fn fresh(&self) -> Self {
+    /// A log that goes on from this one's records' count and turn, empty, with these Pokémon
+    /// standing where they stand: the battle's after a rewind.
+    pub(crate) fn fresh(&self, positions: Vec<(PokemonId, PositionId)>) -> Self {
         Self {
             next_seq: self.next_seq,
-            ..Self::new(self.turn)
+            ..Self::new(self.turn, positions)
         }
     }
 }

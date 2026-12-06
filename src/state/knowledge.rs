@@ -43,6 +43,14 @@ pub enum Disclosure {
         pokemon: PokemonId,
         seen_as: PokemonId,
     },
+    /// An Illusion broke where its holder stands: the holder is seen as itself (`Appeared` as
+    /// itself), no longer as `disguise`, which showed `shown` as it dropped — what the observers
+    /// keep of a disguise they never saw as itself (DESIGN.md §48.4.5, E3b).
+    Unmasked {
+        holder: PokemonId,
+        disguise: PokemonId,
+        shown: Sighting,
+    },
     /// `pokemon` left the field, seen as `seen_as`, as it was.
     Left {
         pokemon: PokemonId,
@@ -352,6 +360,24 @@ impl Knowledge {
                 self.on_field.retain(|(on, _)| *on != pokemon);
                 self.on_field.push((pokemon, seen_as));
             }
+            // What was seen of the disguise as itself holds; of one never seen so, what it
+            // showed — not what it is, off the field, which no one saw (R-M11-270).
+            Disclosure::Unmasked {
+                holder,
+                disguise,
+                shown,
+            } => {
+                if self.sighting(disguise).is_none() {
+                    self.sightings.push((disguise, shown));
+                }
+                self.learn(
+                    Disclosure::Appeared {
+                        pokemon: holder,
+                        seen_as: holder,
+                    },
+                    visibility,
+                );
+            }
             Disclosure::Left {
                 pokemon,
                 seen_as,
@@ -369,14 +395,13 @@ impl Knowledge {
             }
             Disclosure::Fainted(pokemon, sighting) => {
                 let seen = self.seen_as(pokemon).unwrap_or(pokemon);
-                // Seen as itself, it is last seen as it fell, as one leaving is (its Tera, which
-                // a Revival Blessing that brings it back finds as it was; R-M11-82). One that fell
-                // in a disguise was not seen: what was seen of it holds (R-M11-50).
-                if seen == pokemon {
-                    match self.sighting_mut(seen) {
-                        Some(last) => *last = sighting,
-                        None => self.sightings.push((seen, sighting)),
-                    }
+                // It is last seen as it fell, as one leaving is (its Tera, which a Revival
+                // Blessing that brings it back finds as it was; R-M11-82). In another's guise, it
+                // is that one the observers saw fall, as it showed itself — they cannot tell; its
+                // wearer's level, as Showdown's client keeps it (R-M11-270).
+                match self.sighting_mut(seen) {
+                    Some(last) => *last = sighting,
+                    None => self.sightings.push((seen, sighting)),
                 }
                 self.leave_disguised(pokemon);
                 self.moves_leave(pokemon);

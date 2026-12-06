@@ -7,7 +7,7 @@ use crate::engine::{
     self, AbilityChangeLine, BeforeMoveBlockReason, CanMoveResult, CureReason, EffectSource,
     HitBlockReason, MoveFailReason, TraceEvent,
 };
-use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId, SpeciesId};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, SpeciesId};
 use crate::rules::ResolvedRules;
 use crate::state::{
     BattleState, CallSource, Disclosure, FieldConditionKind, Gender, Sighting,
@@ -16,7 +16,8 @@ use crate::state::{
 use crate::view::{self, Eye, Hp};
 
 use super::battle_event::{
-    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, SwitchKind,
+    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, PokemonAt,
+    SwitchKind,
 };
 
 /// Whether `event` may show an observer something: the log notes it as it is pushed, the
@@ -110,6 +111,8 @@ pub(crate) struct Renderer<'a> {
     pub(crate) rules: &'a ResolvedRules,
     pub(crate) dex: &'a ResolvedDex,
     pub(crate) dragged: Option<PokemonId>,
+    /// Where the Pokémon on the field stand as the event happens (`EventLog`'s account).
+    pub(crate) positions: &'a [(PokemonId, PositionId)],
 }
 
 impl Renderer<'_> {
@@ -250,7 +253,7 @@ impl Renderer<'_> {
                 move_id,
                 remaining,
             } if self.knows(eye, *actor) => BattleEvent::PpChanged {
-                pokemon: *actor,
+                pokemon: id(actor),
                 move_id: *move_id,
                 remaining: Some(*remaining),
                 cause: None,
@@ -285,9 +288,11 @@ impl Renderer<'_> {
                 seen_as,
                 sighting,
             } => BattleEvent::SwitchedIn {
-                pokemon: self.shown(eye, *pokemon, *seen_as),
+                pokemon: PokemonAt {
+                    pokemon: self.shown_as(eye, *pokemon, *seen_as),
+                    at: Some(*position),
+                },
                 side: self.side(*pokemon),
-                position: *position,
                 details: self.details(eye, *pokemon, *seen_as, sighting),
                 kind: SwitchKind::Lead,
             },
@@ -299,9 +304,11 @@ impl Renderer<'_> {
                 sighting,
                 ..
             } => BattleEvent::SwitchedIn {
-                pokemon: self.shown(eye, *incoming, *seen_as),
+                pokemon: PokemonAt {
+                    pokemon: self.shown_as(eye, *incoming, *seen_as),
+                    at: Some(*position),
+                },
                 side: *side,
-                position: *position,
                 details: self.details(eye, *incoming, *seen_as, sighting),
                 kind: if self.dragged == Some(*incoming) {
                     SwitchKind::Drag
@@ -312,23 +319,36 @@ impl Renderer<'_> {
             TraceEvent::LeftTheField {
                 pokemon, seen_as, ..
             } => BattleEvent::Left {
-                pokemon: self.shown(eye, *pokemon, *seen_as),
+                pokemon: PokemonAt {
+                    pokemon: self.shown_as(eye, *pokemon, *seen_as),
+                    at: self.at(*pokemon),
+                },
             },
             TraceEvent::Fainted { pokemon, .. } => BattleEvent::Fainted {
                 pokemon: id(pokemon),
             },
             // Off the field, as itself.
             TraceEvent::Revived { pokemon, sighting } => BattleEvent::Revived {
-                pokemon: *pokemon,
+                pokemon: PokemonAt {
+                    pokemon: *pokemon,
+                    at: None,
+                },
                 hp: self.hp(eye, *pokemon, sighting.hp, sighting.max_hp),
             },
             TraceEvent::IllusionEnded {
                 holder,
                 disguise,
                 sighting,
+                ..
             } => BattleEvent::IllusionEnded {
-                disguise: *disguise,
-                pokemon: *holder,
+                disguise: PokemonAt {
+                    pokemon: *disguise,
+                    at: self.at(*holder),
+                },
+                pokemon: PokemonAt {
+                    pokemon: *holder,
+                    at: self.at(*holder),
+                },
                 details: self.details(eye, *holder, *holder, sighting),
             },
             TraceEvent::PositionsSwapped { side, pokemon } => BattleEvent::PositionsSwapped {
@@ -407,10 +427,9 @@ impl Renderer<'_> {
                 status,
                 ..
             } => BattleEvent::StatusCured {
-                pokemon: if self.knows(eye, *target) {
-                    *target
-                } else {
-                    *seen_as
+                pokemon: PokemonAt {
+                    pokemon: self.shown_as(eye, *target, *seen_as),
+                    at: self.at(*target),
                 },
                 status: *status,
             },
@@ -782,7 +801,7 @@ impl Renderer<'_> {
 
     /// The Pokémon `eye` sees coming in: `pokemon` itself where it knows the side, else
     /// `seen_as`, the disguise its Illusion shows.
-    fn shown(&self, eye: Eye, pokemon: PokemonId, seen_as: PokemonId) -> PokemonId {
+    fn shown_as(&self, eye: Eye, pokemon: PokemonId, seen_as: PokemonId) -> PokemonId {
         if self.knows(eye, pokemon) {
             pokemon
         } else {
@@ -799,7 +818,7 @@ impl Renderer<'_> {
         seen_as: PokemonId,
         sighting: &Sighting,
     ) -> Details {
-        let shown = self.shown(eye, pokemon, seen_as);
+        let shown = self.shown_as(eye, pokemon, seen_as);
         let species = if shown == pokemon {
             sighting.species
         } else {
@@ -853,12 +872,29 @@ impl Renderer<'_> {
             .is_some_and(|holder| eye.knows(holder.side))
     }
 
-    /// `pokemon` as `eye` sees it: an Illusion's disguise, where the eye does not know its side.
-    fn id(&self, eye: Eye, pokemon: PokemonId) -> PokemonId {
+    /// `pokemon` as `eye` sees it, and where it stands.
+    fn id(&self, eye: Eye, pokemon: PokemonId) -> PokemonAt {
+        PokemonAt {
+            pokemon: self.shown_id(eye, pokemon),
+            at: self.at(pokemon),
+        }
+    }
+
+    /// `pokemon`'s id as `eye` sees it: an Illusion's disguise, where the eye does not know its
+    /// side.
+    fn shown_id(&self, eye: Eye, pokemon: PokemonId) -> PokemonId {
         if self.knows(eye, pokemon) {
             return pokemon;
         }
         self.state.knowledge.seen_as(pokemon).unwrap_or(pokemon)
+    }
+
+    /// Where `pokemon` stands as the event happens; none off the field.
+    fn at(&self, pokemon: PokemonId) -> Option<PositionId> {
+        self.positions
+            .iter()
+            .find(|(standing, _)| *standing == pokemon)
+            .map(|(_, position)| *position)
     }
 
     /// `species` as `eye` sees `pokemon` take it: a forme its details hide as its base species,
@@ -923,7 +959,7 @@ impl Renderer<'_> {
             || self
                 .state
                 .knowledge
-                .revealed(self.id(eye, pokemon))
+                .revealed(self.shown_id(eye, pokemon))
                 .ability()
                 == Some(ability)
     }
@@ -933,7 +969,13 @@ impl Renderer<'_> {
             matches!(disclosure, Disclosure::ItemShown(shown, named) | Disclosure::ItemActed(shown, named)
                 if shown == pokemon && named == item)
         });
-        disclosed || self.state.knowledge.revealed(self.id(eye, pokemon)).item() == Some(Some(item))
+        disclosed
+            || self
+                .state
+                .knowledge
+                .revealed(self.shown_id(eye, pokemon))
+                .item()
+                == Some(Some(item))
     }
 
     /// Whether the observers see nothing of `kind` start (the battle's counters and locks, a

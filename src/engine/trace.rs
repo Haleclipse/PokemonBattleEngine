@@ -160,11 +160,13 @@ pub enum TraceEvent {
         line: AbilityChangeLine,
     },
     /// Illusion's `onEnd`: the holder is seen as itself (`replace`, `-end|…|Illusion`), no
-    /// longer as `disguise`; `sighting` what its details then show.
+    /// longer as `disguise`; `sighting` what its details then show, `shown` what the disguise
+    /// showed as it dropped (its species; the holder's HP, status and level).
     IllusionEnded {
         holder: PokemonId,
         disguise: PokemonId,
         sighting: crate::state::Sighting,
+        shown: crate::state::Sighting,
     },
     /// Showdown `transformInto` (`-transform|user|target`, Imposter's `[from] ability:`).
     Transformed {
@@ -1213,10 +1215,16 @@ impl TraceEvent {
             })),
             // The holder is seen as itself.
             // `-end|holder|Illusion` names the ability.
-            Self::IllusionEnded { holder, .. } => [
-                Some(Disclosure::Appeared {
-                    pokemon: *holder,
-                    seen_as: *holder,
+            Self::IllusionEnded {
+                holder,
+                disguise,
+                shown,
+                ..
+            } => [
+                Some(Disclosure::Unmasked {
+                    holder: *holder,
+                    disguise: *disguise,
+                    shown: *shown,
                 }),
                 Some(Disclosure::AbilityShown(
                     *holder,
@@ -1757,11 +1765,11 @@ impl BattleTrace {
         }
     }
 
-    /// An empty trace in this one's modes, the event log's count and turn going on: a rewound
-    /// battle's.
-    pub(crate) fn fresh(&self) -> Self {
+    /// An empty trace in this one's modes, the event log's count and turn going on, with these
+    /// Pokémon standing where they stand: a rewound battle's.
+    pub(crate) fn fresh(&self, positions: Vec<(PokemonId, PositionId)>) -> Self {
         Self {
-            log: self.log.as_ref().map(|log| Box::new(log.fresh())),
+            log: self.log.as_ref().map(|log| Box::new(log.fresh(positions))),
             ..Self::with_mode(self.mode)
         }
     }
@@ -1804,11 +1812,17 @@ impl BattleTrace {
     }
 
     /// Notes the public events from now on (`On`, a battle whose turn `turn` has started, 0 for
-    /// none yet), or stops, dropping the ones not taken (`Off`).
-    pub(crate) fn set_event_mode(&mut self, mode: crate::events::EventMode, turn: u32) {
+    /// none yet, with these Pokémon standing where they stand), or stops, dropping the ones not
+    /// taken (`Off`).
+    pub(crate) fn set_event_mode(
+        &mut self,
+        mode: crate::events::EventMode,
+        turn: u32,
+        positions: Vec<(PokemonId, PositionId)>,
+    ) {
         match mode {
             crate::events::EventMode::On if self.log.is_none() => {
-                self.log = Some(Box::new(crate::events::EventLog::new(turn)));
+                self.log = Some(Box::new(crate::events::EventLog::new(turn, positions)));
             }
             crate::events::EventMode::On => {}
             crate::events::EventMode::Off => self.log = None,

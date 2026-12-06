@@ -14,7 +14,9 @@ use std::sync::Arc;
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
-use pokemon_battle_engine::events::{BattleEvent, EventMode, EventRecord, Lasts, SwitchKind};
+use pokemon_battle_engine::events::{
+    BattleEvent, EventMode, EventRecord, Lasts, PokemonAt, SwitchKind,
+};
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
@@ -99,8 +101,8 @@ fn records_follow_one_another_and_no_observer_sees_more_than_its_eye_may() {
             if let BattleEvent::Damaged { pokemon, .. } | BattleEvent::Healed { pokemon, .. } =
                 record.omniscient()
             {
-                let own = Observer::Side(side(*pokemon));
-                let foe = Observer::Side(side(*pokemon).other());
+                let own = Observer::Side(side(pokemon.pokemon));
+                let foe = Observer::Side(side(pokemon.pokemon).other());
                 for (eye, exact) in [(own, true), (foe, false), (SPECTATOR, false)] {
                     match record.seen_by(eye) {
                         Some(BattleEvent::Damaged { hp, .. } | BattleEvent::Healed { hp, .. }) => {
@@ -213,18 +215,30 @@ fn the_leads_come_in_before_the_first_turn_starts_an_illusion_in_its_disguise() 
     let kinds: Vec<_> = records.iter().map(EventRecord::omniscient).collect();
     let [
         BattleEvent::SwitchedIn {
-            pokemon: ZOROARK,
+            pokemon:
+                PokemonAt {
+                    pokemon: ZOROARK,
+                    at: own_at,
+                },
             kind: SwitchKind::Lead,
             details: own,
             ..
         },
-        BattleEvent::SwitchedIn { pokemon: FOE, .. },
+        BattleEvent::SwitchedIn {
+            pokemon: PokemonAt { pokemon: FOE, .. },
+            ..
+        },
         BattleEvent::TurnStarted { turn: 1 },
     ] = kinds[..]
     else {
         panic!("{kinds:#?}");
     };
     assert!(records[..2].iter().all(|record| record.turn() == 0));
+    assert_eq!(
+        *own_at,
+        engine.rules().topology().position(SideId::P1, 0),
+        "a lead comes in at its position"
+    );
     let zoroark = engine.state().pokemon(ZOROARK).expect("Zoroark");
     let snorlax = engine.state().pokemon(SNORLAX).expect("Snorlax");
     assert_eq!(own.species, zoroark.species);
@@ -236,7 +250,8 @@ fn the_leads_come_in_before_the_first_turn_starts_an_illusion_in_its_disguise() 
             panic!("{eye:?}: {:?}", records[0]);
         };
         // The disguise's species and gender, Zoroark's own level and HP.
-        assert_eq!(*pokemon, SNORLAX);
+        assert_eq!(pokemon.pokemon, SNORLAX);
+        assert_eq!(pokemon.at, *own_at);
         assert_eq!(details.species, snorlax.species);
         assert_eq!(details.gender, snorlax.gender);
         assert_eq!(details.level, zoroark.level);
@@ -255,7 +270,10 @@ fn an_illusion_shows_its_disguise_to_the_ones_it_fools() {
                 record.omniscient(),
                 BattleEvent::StatStageChanged {
                     stat: Stat::Defense,
-                    pokemon: ZOROARK,
+                    pokemon: PokemonAt {
+                        pokemon: ZOROARK,
+                        ..
+                    },
                     ..
                 }
             )
@@ -265,21 +283,43 @@ fn an_illusion_shows_its_disguise_to_the_ones_it_fools() {
         Some(BattleEvent::StatStageChanged { pokemon, stage, .. }) => (*pokemon, *stage),
         other => panic!("{other:?}"),
     };
-    assert_eq!(pokemon(P1), (ZOROARK, 1));
-    assert_eq!(pokemon(P2), (SNORLAX, 1));
-    assert_eq!(pokemon(SPECTATOR), (SNORLAX, 1));
+    // The disguise's id to the ones it fools, where the holder stands to every eye.
+    let at = engine
+        .rules()
+        .topology()
+        .position(SideId::P1, 0)
+        .expect("P1's position");
+    let named = |pokemon| PokemonAt {
+        pokemon,
+        at: Some(at),
+    };
+    assert_eq!(pokemon(P1), (named(ZOROARK), 1));
+    assert_eq!(pokemon(P2), (named(SNORLAX), 1));
+    assert_eq!(pokemon(SPECTATOR), (named(SNORLAX), 1));
     let used = records
         .iter()
         .find(|record| {
             matches!(
                 record.omniscient(),
-                BattleEvent::MoveUsed { user: ZOROARK, .. }
+                BattleEvent::MoveUsed {
+                    user: PokemonAt {
+                        pokemon: ZOROARK,
+                        ..
+                    },
+                    ..
+                }
             )
         })
         .expect("Zoroark's move");
     assert!(matches!(
         used.seen_by(SPECTATOR),
-        Some(BattleEvent::MoveUsed { user: SNORLAX, .. })
+        Some(BattleEvent::MoveUsed {
+            user: PokemonAt {
+                pokemon: SNORLAX,
+                ..
+            },
+            ..
+        })
     ));
 }
 
@@ -292,7 +332,7 @@ fn a_volatile_no_line_shows_and_a_pp_count_are_the_holders_sides_alone() {
             .iter()
             .find(|record| {
                 matches!(record.omniscient(),
-                    BattleEvent::VolatileStarted { pokemon: FOE, kind: started, .. } if *started == kind)
+                    BattleEvent::VolatileStarted { pokemon: PokemonAt { pokemon: FOE, .. }, kind: started, .. } if *started == kind)
             })
             .unwrap_or_else(|| panic!("{kind:?} started: {records:#?}"))
     };
@@ -316,7 +356,10 @@ fn a_volatile_no_line_shows_and_a_pp_count_are_the_holders_sides_alone() {
         .find(|record| {
             matches!(
                 record.omniscient(),
-                BattleEvent::PpChanged { pokemon: FOE, .. }
+                BattleEvent::PpChanged {
+                    pokemon: PokemonAt { pokemon: FOE, .. },
+                    ..
+                }
             )
         })
         .expect("Protect's PP");

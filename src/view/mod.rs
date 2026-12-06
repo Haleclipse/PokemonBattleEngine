@@ -522,6 +522,7 @@ impl<'a> PokemonView<'a> {
     /// which shows the disguise's, belongs to Showdown's random battles alone.
     pub fn level(&self) -> u8 {
         self.sighting
+            .or_else(|| self.fell())
             .map_or(self.pokemon.level, |sighting| sighting.level)
     }
 

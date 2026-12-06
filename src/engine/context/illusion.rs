@@ -52,10 +52,21 @@ impl<'a> BattleContext<'a> {
         if let Some(disguise) = lifted
             && let Some(sighting) = self.state.pokemon(pokemon).map(crate::engine::sighting_of)
         {
+            // The disguise's species, its wearer's HP, status and level; no Tera — the one the
+            // details showed was the holder's (Showdown's client has it so at `replace`).
+            let shown = crate::state::Sighting {
+                species: self
+                    .state
+                    .pokemon(disguise)
+                    .and_then(crate::engine::species_of),
+                terastallized: None,
+                ..sighting
+            };
             self.trace.push(TraceEvent::IllusionEnded {
                 holder: pokemon,
                 disguise,
                 sighting,
+                shown,
             });
         }
     }

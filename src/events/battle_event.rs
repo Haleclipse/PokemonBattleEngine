@@ -30,137 +30,136 @@ pub enum BattleEvent {
     /// A move used (`move`); `called_by` the move or ability that called it (Metronome, Magic
     /// Bounce).
     MoveUsed {
-        user: PokemonId,
+        user: PokemonAt,
         move_id: MoveId,
         target: Option<DeclaredTarget>,
         called_by: Option<Cause>,
     },
     /// The Pokémon could not act (`cant`); `move_id` the move the line names (a Disabled one).
     CantMove {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         reason: CantReason,
         move_id: Option<MoveId>,
     },
     MoveFailed {
-        user: PokemonId,
+        user: PokemonAt,
         move_id: MoveId,
         reason: FailReason,
     },
     /// A two-turn move's first turn (`-prepare`).
     MoveCharging {
-        user: PokemonId,
+        user: PokemonAt,
         move_id: MoveId,
     },
     /// Future Sight or Doom Desire foresaw an attack on `target`'s position.
     FutureAttackForeseen {
-        user: PokemonId,
-        target: PokemonId,
+        user: PokemonAt,
+        target: PokemonAt,
         move_id: MoveId,
     },
     FutureAttackStruck {
-        target: PokemonId,
+        target: PokemonAt,
         move_id: MoveId,
     },
     /// The move did not reach `target` (a protection, an immunity, an ability or item).
     MoveBlocked {
-        user: PokemonId,
-        target: PokemonId,
+        user: PokemonAt,
+        target: PokemonAt,
         move_id: MoveId,
         reason: BlockReason,
     },
     /// One of the Pokémon's moves was shown without its use (Forewarn, a Leppa Berry, Spite).
     MoveRevealed {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         move_id: MoveId,
         cause: Option<Cause>,
     },
     /// Mimic or Sketch put `move_id` in one of the Pokémon's slots.
     MoveCopied {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         move_id: MoveId,
         by: MoveId,
     },
     /// Magic Coat or Magic Bounce sent a move back.
     MoveReflected {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         cause: Option<Cause>,
     },
     /// A move was drawn to `to` (Lightning Rod, Storm Drain).
     MoveRedirected {
-        user: PokemonId,
+        user: PokemonAt,
         move_id: MoveId,
-        to: PokemonId,
+        to: PokemonAt,
         cause: Option<Cause>,
     },
     /// A move slot's PP changed: `remaining` to the ones that know the Pokémon's side.
     PpChanged {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         move_id: MoveId,
         remaining: Option<u8>,
         cause: Option<Cause>,
     },
 
-    /// A Pokémon came in at `side`'s `position` (`switch`, `drag`).
+    /// A Pokémon came in on `side`, at the position it names (`switch`, `drag`).
     SwitchedIn {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         side: SideId,
-        position: PositionId,
         details: Details,
         kind: SwitchKind,
     },
     /// The Pokémon left the field (before a switch's `SwitchedIn` takes its place).
     Left {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
     },
     Fainted {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
     },
     /// Revival Blessing brought the fainted Pokémon back, off the field.
     Revived {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         hp: Hp,
     },
     /// The Pokémon seen as `disguise` is seen as itself (`replace`).
     IllusionEnded {
-        disguise: PokemonId,
-        pokemon: PokemonId,
+        disguise: PokemonAt,
+        pokemon: PokemonAt,
         details: Details,
     },
     /// Ally Switch traded the two Pokémon's positions (`-swap`).
     PositionsSwapped {
         side: SideId,
-        pokemon: [PokemonId; 2],
+        pokemon: [PokemonAt; 2],
     },
     /// The Pokémon lost HP, to `hp` (`-damage`).
     Damaged {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         hp: Hp,
         cause: Option<Cause>,
     },
     /// The Pokémon gained HP, to `hp` (`-heal`; its max HP changed, for a Dynamax).
     Healed {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         hp: Hp,
         cause: Option<Cause>,
     },
     /// The Pokémon's HP was set to `hp` (`-sethp`: Pain Split).
     HpSet {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         hp: Hp,
         cause: Option<Cause>,
     },
     StatusApplied {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         status: NonVolatileStatus,
         cause: Option<Cause>,
     },
     StatusCured {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         status: NonVolatileStatus,
     },
     /// A stat stage changed by `change`, to `stage`.
     StatStageChanged {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         stat: Stat,
         stage: i8,
         change: i8,
@@ -168,100 +167,100 @@ pub enum BattleEvent {
     },
     /// A volatile condition started; `lasts` says how long the observer sees it.
     VolatileStarted {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         kind: VolatileConditionKind,
         lasts: Lasts,
     },
     VolatileEnded {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         kind: VolatileConditionKind,
     },
     /// Baton Pass or Shed Tail: `to` took over from `from`, its stat stages with it where
     /// `stages` (Baton Pass).
     VolatilesPassed {
-        from: PokemonId,
-        to: PokemonId,
+        from: PokemonAt,
+        to: PokemonAt,
         stages: bool,
     },
     /// The Pokémon held on with 1 HP (Sturdy, a Focus Sash, Endure).
     Endured {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         cause: Option<Cause>,
     },
     /// The Pokémon held its ground against a drag (Suction Cups, Ingrain).
     DragBlocked {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         cause: Option<Cause>,
     },
 
     /// `pokemon` became `into`: `moves` the moves it took, to the ones that know either side.
     Transformed {
-        pokemon: PokemonId,
-        into: PokemonId,
+        pokemon: PokemonAt,
+        into: PokemonAt,
         moves: [Option<MoveId>; 4],
         cause: Option<Cause>,
     },
     /// A forme change, for the battle or (`permanent`) for good.
     FormeChanged {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         species: SpeciesId,
         permanent: bool,
         cause: Option<Cause>,
     },
     /// Mega Evolution, or Ultra Burst (`ultra`); `stone` the item the line names.
     MegaEvolved {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         species: SpeciesId,
         ultra: bool,
         stone: Option<ItemId>,
     },
     Terastallized {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         tera_type: PokemonType,
     },
     /// A Z-Move's power (`-zpower`).
     ZPowered {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         z_move: MoveId,
     },
 
     /// An ability showed itself (`-ability`, `[from] ability: …`).
     AbilityShown {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         ability: AbilityId,
     },
     /// The Pokémon's ability became `ability` (Worry Seed, Mummy, a forme's for good).
     AbilityChanged {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         ability: AbilityId,
         cause: Option<Cause>,
     },
     /// Skill Swap: `abilities`, `source`'s then `target`'s after the trade, where the line names
     /// them or the observer knows them.
     AbilitiesSwapped {
-        source: PokemonId,
-        target: PokemonId,
+        source: PokemonAt,
+        target: PokemonAt,
         abilities: Option<(AbilityId, AbilityId)>,
     },
     /// The item showed itself (an Air Balloon coming in, Frisk).
     ItemShown {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         item: ItemId,
         cause: Option<Cause>,
     },
     /// The Pokémon came to hold `item` (Trick, Harvest).
     ItemGained {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         item: ItemId,
         cause: Option<Cause>,
     },
     /// The item took effect (Eject Button, a Custap Berry).
     ItemActivated {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         item: ItemId,
     },
     ItemRemoved {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         item: ItemId,
         how: ItemLoss,
     },
@@ -300,6 +299,17 @@ pub enum BattleEvent {
     SideConditionsSwapped,
 }
 
+/// A Pokémon an event names, as the observer sees it — its id, through an Illusion that fools
+/// the observer the disguise's — and the position it stands at as the event happens, none off the
+/// field. The position tells apart two Pokémon shown as one (an Illusion beside its disguise), as
+/// Showdown's `p1a` does (DESIGN.md §48.4.5, E3b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), non_exhaustive)]
+pub struct PokemonAt {
+    pub pokemon: PokemonId,
+    pub at: Option<PositionId>,
+}
+
 /// A Pokémon as an observer sees it come into view (Showdown's details and health): through an
 /// Illusion, the disguise's species and gender, its own level, HP and status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -330,15 +340,15 @@ pub enum SwitchKind {
 #[cfg_attr(not(feature = "internals"), non_exhaustive)]
 pub enum Cause {
     Move {
-        user: PokemonId,
+        user: PokemonAt,
         move_id: MoveId,
     },
     Ability {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         ability: AbilityId,
     },
     Item {
-        pokemon: PokemonId,
+        pokemon: PokemonAt,
         item: ItemId,
     },
     Status(NonVolatileStatus),
@@ -385,7 +395,7 @@ pub enum FailReason {
     Failed,
     /// An ability stopped it as it started (Damp).
     Ability {
-        holder: PokemonId,
+        holder: PokemonAt,
         ability: AbilityId,
     },
     /// A strong weather stopped it (Desolate Land, Primordial Sea).
@@ -440,7 +450,7 @@ pub enum ItemLoss {
     /// A berry eaten.
     Eaten,
     /// Taken away (Knock Off, a theft); `by` the Pokémon that took it.
-    Taken { by: PokemonId },
+    Taken { by: PokemonAt },
     /// Traded for nothing (Trick with an empty hand).
     SwappedAway,
 }

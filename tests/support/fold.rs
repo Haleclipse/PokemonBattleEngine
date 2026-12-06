@@ -5,14 +5,14 @@
 //!
 //! E3a folds what the views read off the battle itself — who stands where, the members seen,
 //! species, level, gender, HP, a faint, status, stat stages, Terastallization, the side and
-//! field conditions — as a spectator sees it. The Pokémon an Illusion touched (a disguise, its
-//! holder) are left out of the member-by-member comparison until E3b settles what an observer
-//! knows of a disguise once it drops, and how events name one of two Pokémon shown as one.
+//! field conditions — as a spectator sees it, an Illusion's included (E3b). A Pokémon on the
+//! field is the one at the position an event names (two shown as one stand apart); one off it,
+//! the one with its id, as it was last seen.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use pokemon_battle_engine::dex::PokemonType;
-use pokemon_battle_engine::events::{BattleEvent, Details, EventRecord};
+use pokemon_battle_engine::events::{BattleEvent, Details, EventRecord, PokemonAt};
 use pokemon_battle_engine::ids::{PokemonId, PositionId, SideId, SpeciesId};
 use pokemon_battle_engine::state::{
     BattlePhase, Gender, NonVolatileStatus, Stat, TerrainKind, WeatherKind,
@@ -34,6 +34,7 @@ const STATS: [Stat; 7] = [
 /// A Pokémon as the observer folded it.
 #[derive(Debug, Clone, PartialEq)]
 struct Member {
+    id: PokemonId,
     side: SideId,
     species: Option<SpeciesId>,
     /// The species it shows off the field: the one it came in as, or took for good.
@@ -45,13 +46,13 @@ struct Member {
     status: Option<NonVolatileStatus>,
     /// Its stat stages: on the field, and as it left (what Baton Pass hands on).
     stages: [i8; 7],
-    on_field: bool,
     terastallized: Option<PokemonType>,
 }
 
 impl Member {
-    fn new(side: SideId, details: &Details) -> Self {
+    fn new(id: PokemonId, side: SideId, details: &Details) -> Self {
         Self {
+            id,
             side,
             species: details.species,
             own_species: details.species,
@@ -61,20 +62,13 @@ impl Member {
             fainted: false,
             status: details.status,
             stages: [0; 7],
-            on_field: true,
             terastallized: details.terastallized,
         }
     }
 
-    /// As it leaves the field: its own species; its stages are seen no more.
+    /// As it leaves the field: its own species.
     fn leave(&mut self) {
-        self.on_field = false;
         self.species = self.own_species;
-    }
-
-    /// Its stages as an observer sees them: none off the field.
-    fn seen_stages(&self) -> [i8; 7] {
-        if self.on_field { self.stages } else { [0; 7] }
     }
 }
 
@@ -82,8 +76,13 @@ impl Member {
 #[derive(Debug, Clone, Default)]
 pub struct Fold {
     turn: u32,
-    active: BTreeMap<PositionId, PokemonId>,
-    members: BTreeMap<PokemonId, Member>,
+    /// The Pokémon on the field, by position.
+    active: BTreeMap<PositionId, Member>,
+    /// The members seen off the field, as last seen.
+    bench: BTreeMap<PokemonId, Member>,
+    /// What was seen of a member off the field before one came in as it: back as an Illusion it
+    /// was drops (what was seen of the one it showed holds).
+    shadowed: BTreeMap<PokemonId, Member>,
     /// Side and field conditions by their `Debug` names, for sets (the kinds are not `Ord`).
     side_conditions: [BTreeSet<String>; 2],
     weather: Option<WeatherKind>,
@@ -116,15 +115,32 @@ impl Fold {
         fold
     }
 
-    fn position_of(&self, pokemon: PokemonId) -> Option<PositionId> {
-        self.active
-            .iter()
-            .find(|(_, standing)| **standing == pokemon)
-            .map(|(position, _)| *position)
+    /// The Pokémon an event names: the one at its position, or off the field the one with its
+    /// id.
+    fn member(&mut self, named: PokemonAt) -> Option<&mut Member> {
+        match named.at {
+            Some(position) => self
+                .active
+                .get_mut(&position)
+                .filter(|member| member.id == named.pokemon),
+            None => self.bench.get_mut(&named.pokemon),
+        }
     }
 
-    fn member(&mut self, pokemon: PokemonId) -> Option<&mut Member> {
-        self.members.get_mut(&pokemon)
+    fn get(&self, named: PokemonAt) -> Option<&Member> {
+        match named.at {
+            Some(position) => self.active.get(&position),
+            None => self.bench.get(&named.pokemon),
+        }
+    }
+
+    /// The Pokémon at `position` leaves the field, as `change` leaves it.
+    fn leave(&mut self, position: Option<PositionId>, change: impl FnOnce(&mut Member)) {
+        if let Some(mut member) = position.and_then(|position| self.active.remove(&position)) {
+            member.leave();
+            change(&mut member);
+            self.bench.insert(member.id, member);
+        }
     }
 
     fn apply(&mut self, event: &BattleEvent) {
@@ -133,37 +149,31 @@ impl Fold {
             BattleEvent::SwitchedIn {
                 pokemon,
                 side,
-                position,
                 ref details,
                 ..
             } => {
-                if let Some(previous) = self.active.insert(position, pokemon)
-                    && previous != pokemon
-                    && let Some(member) = self.member(previous)
-                {
-                    member.leave();
+                self.leave(pokemon.at, |_| {});
+                if let Some(seen) = self.bench.remove(&pokemon.pokemon) {
+                    self.shadowed.insert(pokemon.pokemon, seen);
                 }
-                self.members.insert(pokemon, Member::new(side, details));
+                if let Some(position) = pokemon.at {
+                    self.active
+                        .insert(position, Member::new(pokemon.pokemon, side, details));
+                }
             }
             BattleEvent::Left { pokemon } => {
-                if let Some(position) = self.position_of(pokemon) {
-                    self.active.remove(&position);
-                }
-                if let Some(member) = self.member(pokemon) {
-                    member.leave();
-                }
+                self.shadowed.remove(&pokemon.pokemon);
+                self.leave(pokemon.at, |_| {});
             }
+            // As it fell, its Tera too (the faint ends it with no line): the observer cannot
+            // tell one that fell in another's guise.
             BattleEvent::Fainted { pokemon } => {
-                if let Some(position) = self.position_of(pokemon) {
-                    self.active.remove(&position);
-                }
-                // Its Tera as it fell stays seen (the faint ends it with no line).
-                if let Some(member) = self.member(pokemon) {
-                    member.leave();
+                self.shadowed.remove(&pokemon.pokemon);
+                self.leave(pokemon.at, |member| {
                     member.fainted = true;
                     member.hp = fainted_hp(member.hp);
                     member.status = None;
-                }
+                });
             }
             BattleEvent::Revived { pokemon, hp } => {
                 if let Some(member) = self.member(pokemon) {
@@ -172,32 +182,40 @@ impl Fold {
                     member.status = None;
                 }
             }
+            // The one standing there was the holder. The disguise is as it was seen as itself, or
+            // as it showed itself, but for the Tera, which was the holder's.
             BattleEvent::IllusionEnded {
                 disguise,
                 pokemon,
                 ref details,
             } => {
-                let position = self.position_of(disguise);
-                let side = self.members.get(&disguise).map_or(SideId::P1, |m| m.side);
-                let stages = self.members.get(&disguise).map(|member| member.stages);
-                if let Some(member) = self.member(disguise) {
-                    member.leave();
-                }
-                let mut member = Member::new(side, details);
-                member.stages = stages.unwrap_or_default();
-                self.members.insert(pokemon, member);
-                if let Some(position) = position {
-                    self.active.insert(position, pokemon);
-                }
+                let Some(position) = pokemon.at else {
+                    return;
+                };
+                let Some(shown) = self.active.get(&position).cloned() else {
+                    return;
+                };
+                let mut holder = Member::new(pokemon.pokemon, shown.side, details);
+                holder.stages = shown.stages;
+                self.active.insert(position, holder);
+                let mut seen = self.shadowed.remove(&disguise.pokemon).unwrap_or_else(|| {
+                    let mut seen = shown;
+                    seen.leave();
+                    seen
+                });
+                seen.terastallized = None;
+                self.bench.insert(disguise.pokemon, seen);
             }
             BattleEvent::PositionsSwapped {
                 pokemon: [first, second],
                 ..
             } => {
-                let (a, b) = (self.position_of(first), self.position_of(second));
-                if let (Some(a), Some(b)) = (a, b) {
-                    self.active.insert(a, second);
-                    self.active.insert(b, first);
+                if let (Some(a), Some(b)) = (first.at, second.at)
+                    && let (Some(one), Some(other)) =
+                        (self.active.remove(&a), self.active.remove(&b))
+                {
+                    self.active.insert(a, other);
+                    self.active.insert(b, one);
                 }
             }
             BattleEvent::Damaged { pokemon, hp, .. }
@@ -232,7 +250,7 @@ impl Fold {
             }
             // It takes its target's species and stages (Showdown `transformInto`).
             BattleEvent::Transformed { pokemon, into, .. } => {
-                if let Some(target) = self.members.get(&into).cloned()
+                if let Some(target) = self.get(into).cloned()
                     && let Some(member) = self.member(pokemon)
                 {
                     member.species = target.species;
@@ -272,7 +290,7 @@ impl Fold {
                 to,
                 stages: true,
             } => {
-                if let Some(stages) = self.members.get(&from).map(|member| member.stages)
+                if let Some(stages) = self.get(from).map(|member| member.stages)
                     && let Some(member) = self.member(to)
                 {
                     member.stages = stages;
@@ -299,42 +317,66 @@ impl Fold {
     }
 }
 
-/// The Pokémon an Illusion touched in `records`: every holder that came in disguised, and every
-/// disguise it showed (E3b's).
-pub fn masked<'a>(records: impl IntoIterator<Item = &'a EventRecord>) -> BTreeSet<PokemonId> {
-    let mut masked = BTreeSet::new();
-    for record in records {
-        match (record.omniscient(), record.seen_by(Observer::Spectator)) {
-            (
-                BattleEvent::SwitchedIn { pokemon, .. },
-                Some(BattleEvent::SwitchedIn { pokemon: shown, .. }),
-            ) if pokemon != shown => {
-                masked.insert(*pokemon);
-                masked.insert(*shown);
-            }
-            (
-                BattleEvent::IllusionEnded {
-                    disguise, pokemon, ..
-                },
-                _,
-            ) => {
-                masked.insert(*disguise);
-                masked.insert(*pokemon);
-            }
-            _ => {}
-        }
-    }
-    masked
+/// `pokemon`'s fields as the view shows them and as `member` folded them; the stages are none
+/// off the field.
+fn member_fields(
+    pokemon: &PokemonView<'_>,
+    member: &Member,
+    on_field: bool,
+) -> [(&'static str, String, String); 9] {
+    let stages: [i8; 7] = STATS.map(|stat| pokemon.boost(stat));
+    let folded_stages = if on_field { member.stages } else { [0; 7] };
+    [
+        (
+            "id",
+            format!("{:?}", pokemon.id()),
+            format!("{:?}", member.id),
+        ),
+        (
+            "species",
+            format!("{:?}", pokemon.species()),
+            format!("{:?}", member.species),
+        ),
+        (
+            "level",
+            pokemon.level().to_string(),
+            member.level.to_string(),
+        ),
+        (
+            "gender",
+            format!("{:?}", pokemon.gender()),
+            format!("{:?}", member.gender),
+        ),
+        (
+            "hp",
+            format!("{:?}", pokemon.hp()),
+            format!("{:?}", member.hp),
+        ),
+        (
+            "fainted",
+            pokemon.fainted().to_string(),
+            member.fainted.to_string(),
+        ),
+        (
+            "status",
+            format!("{:?}", pokemon.status()),
+            format!("{:?}", member.status),
+        ),
+        (
+            "stages",
+            format!("{stages:?}"),
+            format!("{folded_stages:?}"),
+        ),
+        (
+            "terastallized",
+            format!("{:?}", pokemon.terastallized()),
+            format!("{:?}", member.terastallized),
+        ),
+    ]
 }
 
-/// Where `fold` and `view` differ, each a path with the view's value and the fold's; the
-/// `masked` Pokémon's own fields are not compared.
-pub fn fold_diffs(
-    fold: &Fold,
-    view: &BattleView<'_>,
-    masked: &BTreeSet<PokemonId>,
-    at: &str,
-) -> Vec<(String, String, String)> {
+/// Where `fold` and `view` differ, each a path with the view's value and the fold's.
+pub fn fold_diffs(fold: &Fold, view: &BattleView<'_>, at: &str) -> Vec<(String, String, String)> {
     let mut diffs = Vec::new();
     let mut differ = |path: String, viewed: String, folded: String| {
         if viewed != folded {
@@ -353,86 +395,49 @@ pub fn fold_diffs(
         let at = format!("{at}.sides[{}]", side.index());
         let side_view = view.side(side);
         for (position, standing) in side_view.active() {
-            // Two shown as one Pokémon (an Illusion beside its disguise) stand where E3b says.
-            let shown = standing.map(|pokemon| pokemon.id());
-            if [shown, fold.active.get(&position).copied()]
-                .into_iter()
-                .flatten()
-                .any(|pokemon| masked.contains(&pokemon))
-            {
-                continue;
-            }
+            let at = format!("{at}.active[{}]", position.index());
+            let folded = fold.active.get(&position);
             differ(
-                format!("{at}.active[{}]", position.index()),
+                at.clone(),
                 format!("{:?}", standing.map(|pokemon| pokemon.id())),
-                format!("{:?}", fold.active.get(&position)),
+                format!("{:?}", folded.map(|member| member.id)),
             );
+            if let (Some(pokemon), Some(member)) = (standing, folded) {
+                for (field, viewed, folded) in member_fields(&pokemon, member, true) {
+                    differ(format!("{at}.{field}"), viewed, folded);
+                }
+            }
         }
         let team: Vec<PokemonView<'_>> = side_view.team().collect();
         let viewed: BTreeSet<PokemonId> = team.iter().map(PokemonView::id).collect();
+        let standing: BTreeSet<PokemonId> = fold
+            .active
+            .values()
+            .filter(|member| member.side == side)
+            .map(|member| member.id)
+            .collect();
         let folded: BTreeSet<PokemonId> = fold
-            .members
-            .iter()
-            .filter(|(_, member)| member.side == side)
-            .map(|(id, _)| *id)
+            .bench
+            .values()
+            .filter(|member| member.side == side)
+            .map(|member| member.id)
+            .chain(standing.iter().copied())
             .collect();
         differ(
             format!("{at}.team"),
             format!("{viewed:?}"),
             format!("{folded:?}"),
         );
+        // Off the field, as last seen (one on it is its position's).
         for pokemon in &team {
-            if masked.contains(&pokemon.id()) {
+            if standing.contains(&pokemon.id()) {
                 continue;
             }
-            let Some(member) = fold.members.get(&pokemon.id()) else {
+            let Some(member) = fold.bench.get(&pokemon.id()) else {
                 continue;
             };
             let at = format!("{at}.{:?}", pokemon.id());
-            let stages: [i8; 7] = STATS.map(|stat| pokemon.boost(stat));
-            let fields = [
-                (
-                    "species",
-                    format!("{:?}", pokemon.species()),
-                    format!("{:?}", member.species),
-                ),
-                (
-                    "level",
-                    pokemon.level().to_string(),
-                    member.level.to_string(),
-                ),
-                (
-                    "gender",
-                    format!("{:?}", pokemon.gender()),
-                    format!("{:?}", member.gender),
-                ),
-                (
-                    "hp",
-                    format!("{:?}", pokemon.hp()),
-                    format!("{:?}", member.hp),
-                ),
-                (
-                    "fainted",
-                    pokemon.fainted().to_string(),
-                    member.fainted.to_string(),
-                ),
-                (
-                    "status",
-                    format!("{:?}", pokemon.status()),
-                    format!("{:?}", member.status),
-                ),
-                (
-                    "stages",
-                    format!("{stages:?}"),
-                    format!("{:?}", member.seen_stages()),
-                ),
-                (
-                    "terastallized",
-                    format!("{:?}", pokemon.terastallized()),
-                    format!("{:?}", member.terastallized),
-                ),
-            ];
-            for (field, viewed, folded) in fields {
+            for (field, viewed, folded) in member_fields(pokemon, member, false) {
                 differ(format!("{at}.{field}"), viewed, folded);
             }
         }
@@ -472,11 +477,10 @@ pub(crate) fn compare_folds(report: &mut ReplayReport, checkpoint: &str, compile
         .map(|(_, record)| record)
         .chain(compiled.engine.events())
         .collect();
-    let masked = masked(records.iter().copied());
     for (name, observer) in [("spectator", Observer::Spectator)] {
         let fold = Fold::of(observer, records.iter().copied());
         let view = compiled.engine.view(observer);
-        let diffs = fold_diffs(&fold, &view, &masked, &format!("fold.{name}"));
+        let diffs = fold_diffs(&fold, &view, &format!("fold.{name}"));
         for (path, viewed, folded) in diffs.into_iter().take(10) {
             report
                 .divergences

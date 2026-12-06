@@ -126,11 +126,17 @@ impl BattleEngine {
             let Some(fallen) = self.state.pokemon(pokemon) else {
                 continue;
             };
+            // Its species as its details show it — in a disguise, the disguise's, as one leaving
+            // in it shows (`run_switch_out`).
+            let shown = fallen
+                .illusion
+                .and_then(|disguise| self.state.pokemon(disguise))
+                .unwrap_or(fallen);
             let sighting = crate::state::Sighting {
                 hp: 0,
                 max_hp: fallen.max_hp,
                 status: None,
-                species: fallen.species,
+                species: shown.species,
                 level: fallen.level,
                 terastallized: fallen.terastallized,
             };
