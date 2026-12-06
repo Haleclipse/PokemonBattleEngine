@@ -519,9 +519,11 @@ impl Fold {
             } => {
                 self.leave(pokemon.at, |_| {});
                 let seen = self.bench.remove(&pokemon.pokemon);
-                let beliefs = match &seen {
-                    Some(seen) => seen.beliefs,
-                    None => self.sheet_beliefs(side, details.species),
+                // Off the field as last seen; or, while a disguise stands as it, as it was seen
+                // before the disguise came in (its record stashed then); else its sheet.
+                let beliefs = match (&seen, self.shadowed.get(&pokemon.pokemon)) {
+                    (Some(seen), _) | (None, Some(seen)) => seen.beliefs,
+                    (None, None) => self.sheet_beliefs(side, details.species),
                 };
                 let slots = seen.as_ref().and_then(|seen| seen.slots.clone());
                 if let Some(seen) = seen {
