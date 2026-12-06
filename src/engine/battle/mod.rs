@@ -423,12 +423,13 @@ impl BattleEngine {
             let turn = if started { self.state.turn } else { 0 };
             let starting = self.trace.event_mode() == crate::events::EventMode::Off;
             self.trace.set_event_mode(mode, turn, self.positions());
-            // Before the battle, its events start with the team preview it showed.
-            if starting
-                && !started
-                && let Some(preview) = self.state.knowledge.team_preview()
-            {
-                self.trace.preview(preview);
+            // Before the battle, its events start with the team preview it showed, then the
+            // teams.
+            if starting && !started {
+                if let Some(preview) = self.state.knowledge.team_preview() {
+                    self.trace.preview(preview);
+                }
+                self.trace.teams(&self.state, &self.rules);
             }
         }
     );

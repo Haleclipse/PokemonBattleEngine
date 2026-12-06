@@ -222,6 +222,12 @@ impl Wire for DeclaredTarget {
 /// A unit enum: its variant's name. The `match` is exhaustive.
 macro_rules! wire_unit_enum {
     ($ty:ident { $($variant:ident),* $(,)? }) => {
+        impl $ty {
+            /// Every variant, in declared order: the wire's list, which its `match` keeps whole.
+            #[allow(dead_code)]
+            pub(crate) const WIRE_VARIANTS: &'static [$ty] = &[$($ty::$variant),*];
+        }
+
         impl Wire for $ty {
             fn serialize_wire<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                 serializer.serialize_str(match self {

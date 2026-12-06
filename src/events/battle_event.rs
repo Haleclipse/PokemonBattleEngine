@@ -17,6 +17,18 @@ use crate::view::{Hp, Seen};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "internals"), non_exhaustive)]
 pub enum BattleEvent {
+    /// The battle starts with `size` Pokémon on `side` (Showdown's `teamsize`).
+    TeamSize {
+        side: SideId,
+        size: u8,
+    },
+    /// A member of a side's team as its side knows it, to that side alone: as the battle starts,
+    /// and at every request, for the whole team in its order (what Showdown's requests tell a
+    /// player; DESIGN.md §48.4.5, E4).
+    MemberState {
+        side: SideId,
+        member: OwnMember,
+    },
     /// A member the team preview showed its side brought, in the order registered (Showdown's
     /// `poke`): as the observer was shown it.
     Previewed {
@@ -127,9 +139,11 @@ pub enum BattleEvent {
     Fainted {
         pokemon: PokemonAt,
     },
-    /// Revival Blessing brought the fainted Pokémon back, off the field.
+    /// Revival Blessing brought the fainted Pokémon back, off the field, to `side` (the one it
+    /// fell as may have been a disguise).
     Revived {
         pokemon: PokemonAt,
+        side: SideId,
         hp: Hp,
     },
     /// The Pokémon seen as `disguise` is seen as itself (`replace`).
@@ -386,6 +400,25 @@ pub struct PreviewSheet {
     pub tera_type: Seen<PokemonType>,
 }
 
+/// A member of a side's team as its side knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), non_exhaustive)]
+pub struct OwnMember {
+    pub pokemon: PokemonId,
+    /// Where it stands; none off the field.
+    pub at: Option<PositionId>,
+    pub details: Details,
+    pub fainted: bool,
+    pub item: Option<ItemId>,
+    pub ability: AbilityId,
+    /// Its move slots, in order: each move with its PP and max PP.
+    pub moves: [Option<(MoveId, u8, u8)>; 4],
+    /// Its stat stages (attack, defense, special attack, special defense, speed, accuracy,
+    /// evasion): none off the field.
+    pub stages: [i8; 7],
+    pub volatiles: VolatileKinds,
+}
+
 /// How a Pokémon came in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "internals"), non_exhaustive)]
@@ -498,6 +531,14 @@ impl VolatileKinds {
     #[must_use]
     pub fn contains(&self, kind: VolatileConditionKind) -> bool {
         self.0.contains(kind)
+    }
+
+    /// The kinds in the set, in their declared order.
+    pub fn iter(&self) -> impl Iterator<Item = VolatileConditionKind> + '_ {
+        VolatileConditionKind::WIRE_VARIANTS
+            .iter()
+            .copied()
+            .filter(|kind| self.0.contains(*kind))
     }
 }
 

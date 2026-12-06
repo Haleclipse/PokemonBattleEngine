@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pokemon_battle_engine::dex::PokemonType;
 use pokemon_battle_engine::events::{
     BattleEvent, BlockReason, CantReason, Cause, Details, EventRecord, FailReason, Lasts,
-    PokemonAt, PreviewSheet,
+    OwnMember, PokemonAt, PreviewSheet,
 };
 use pokemon_battle_engine::ids::{
     AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, SpeciesId,
@@ -62,8 +62,13 @@ struct Member {
     stay: u32,
     /// Transformed into the one seen as this id, with the uses seen of the moves it took.
     transformed: Option<(PokemonId, Vec<(MoveId, u16)>)>,
+    /// Transformed into one of the observer's own side: the moves it took, all of them in their
+    /// order (the event names them).
+    took: Option<Vec<MoveId>>,
     /// The move Mimic put in Mimic's place, with its uses.
     mimicked: Option<(MoveId, u16)>,
+    /// Its move slots with their PP, to the side that knows it (its latest `MemberState`).
+    slots: Option<Vec<(MoveId, u8, u8)>>,
 }
 
 /// A move seen of the Pokémon seen as `shown`, during `stay` while it lasts.
@@ -166,7 +171,9 @@ impl Member {
             left_with: Vec::new(),
             stay: 0,
             transformed: None,
+            took: None,
             mimicked: None,
+            slots: None,
         }
     }
 
@@ -187,6 +194,13 @@ impl Member {
 /// One observer's battle, folded from its events.
 #[derive(Debug, Clone, Default)]
 pub struct Fold {
+    /// The side the observer knows in full, if any.
+    own: Option<SideId>,
+    /// Each side's team size as the battle starts.
+    team_size: [Option<u8>; 2],
+    /// Each side's faints seen less its revivals: one a disguise took counts as one more, as a
+    /// client counts the `faint` lines.
+    fainted: [usize; 2],
     turn: u32,
     /// The Pokémon on the field, by position.
     active: BTreeMap<PositionId, Member>,
@@ -203,6 +217,8 @@ pub struct Fold {
     stays: u32,
     /// The ids an open team sheet showed every move of.
     sheets: BTreeSet<PokemonId>,
+    /// The moves the observer's own took by Transform, by the one they took them from.
+    copied: Vec<(PokemonId, MoveId)>,
     /// The members the team preview showed, side by side.
     previewed: [Vec<PreviewSheet>; 2],
     /// Side and field conditions by their `Debug` names, for sets (the kinds are not `Ord`).
@@ -228,7 +244,13 @@ fn fainted_hp(hp: Hp) -> Hp {
 impl Fold {
     /// The fold of `observer`'s copies of `records`.
     pub fn of<'a>(observer: Observer, records: impl IntoIterator<Item = &'a EventRecord>) -> Self {
-        let mut fold = Self::default();
+        let mut fold = Self {
+            own: match observer {
+                Observer::Side(side) => Some(side),
+                Observer::Spectator => None,
+            },
+            ..Self::default()
+        };
         for record in records {
             if let Some(event) = record.seen_by(observer) {
                 fold.apply(event);
@@ -262,6 +284,7 @@ impl Fold {
         if let Some(mut member) = position.and_then(|position| self.active.remove(&position)) {
             member.leave();
             member.transformed = None;
+            member.took = None;
             member.mimicked = None;
             for record in &mut self.moves {
                 if record.stay == Some(member.stay) {
@@ -356,6 +379,24 @@ impl Fold {
     /// target's known ones with its own uses, then the ones it used no one had shown; Mimic's copy
     /// in Mimic's place.
     fn moves_seen(&self, member: &Member) -> Vec<(MoveId, u16)> {
+        // Transformed into one of the observer's own: the moves it took, as its slots are — a
+        // move Mimic copied in Mimic's — each with its uses since (`Knowledge::observed_uses`).
+        if let (Some(took), Some((_, taken))) = (&member.took, &member.transformed) {
+            return took
+                .iter()
+                .map(|&move_id| {
+                    let move_id = match member.mimicked {
+                        Some((mimicked, _)) if move_id == MoveId::MIMIC => mimicked,
+                        _ => move_id,
+                    };
+                    let uses = taken
+                        .iter()
+                        .find(|(id, _)| *id == move_id)
+                        .map_or(0, |(_, uses)| *uses);
+                    (move_id, uses)
+                })
+                .collect();
+        }
         let owner = member
             .transformed
             .as_ref()
@@ -387,6 +428,14 @@ impl Fold {
                 seen.push(mimicked);
             }
             _ => {}
+        }
+        // Then those the observer's own took from it by Transform — Mimic's copy standing in
+        // Mimic's place.
+        for &(from, move_id) in &self.copied {
+            let replaced = move_id == MoveId::MIMIC && member.mimicked.is_some();
+            if from == owner && !replaced && !seen.iter().any(|(id, _)| *id == move_id) {
+                seen.push((move_id, 0));
+            }
         }
         seen
     }
@@ -424,6 +473,43 @@ impl Fold {
     fn apply(&mut self, event: &BattleEvent) {
         match *event {
             BattleEvent::Previewed { side, sheet } => self.previewed[side.index()].push(sheet),
+            BattleEvent::TeamSize { side, size } => self.team_size[side.index()] = Some(size),
+            // Its side's state of a member (at the start, at every request): all of it, as it is.
+            BattleEvent::MemberState { side, member } => {
+                let standing = self
+                    .active
+                    .values_mut()
+                    .find(|known| known.side == side && known.id == member.pokemon);
+                let off_field = standing.is_none();
+                let known = match standing {
+                    Some(known) => known,
+                    None => self.bench.entry(member.pokemon).or_insert_with(|| {
+                        Member::new(member.pokemon, side, &member.details, Beliefs::default())
+                    }),
+                };
+                known.species = member.details.species;
+                known.level = member.details.level;
+                known.gender = member.details.gender;
+                known.hp = member.details.hp;
+                known.status = member.details.status;
+                known.terastallized = member.details.terastallized;
+                known.fainted = member.fainted;
+                known.beliefs.item = Some(member.item);
+                let OwnMember { ability, .. } = member;
+                known.beliefs.shown_ability = Some(ability);
+                // Not yet seen on the field (a lead at the start too), the ability it has is its
+                // own: the one it comes in with.
+                if off_field {
+                    known.beliefs.own_ability = Some(ability);
+                }
+                known.slots = Some(member.moves.into_iter().flatten().collect());
+                known.stages = member.stages;
+                known.volatiles = member
+                    .volatiles
+                    .iter()
+                    .map(|kind| (kind, Lasts::UntilEnded))
+                    .collect();
+            }
             BattleEvent::TurnStarted { turn } => self.turn = turn,
             BattleEvent::SwitchedIn {
                 pokemon,
@@ -437,14 +523,14 @@ impl Fold {
                     Some(seen) => seen.beliefs,
                     None => self.sheet_beliefs(side, details.species),
                 };
+                let slots = seen.as_ref().and_then(|seen| seen.slots.clone());
                 if let Some(seen) = seen {
                     self.shadowed.insert(pokemon.pokemon, seen);
                 }
                 if let Some(position) = pokemon.at {
-                    self.arrive(
-                        position,
-                        Member::new(pokemon.pokemon, side, details, beliefs),
-                    );
+                    let mut member = Member::new(pokemon.pokemon, side, details, beliefs);
+                    member.slots = slots;
+                    self.arrive(position, member);
                 }
                 let shown = self
                     .active
@@ -462,14 +548,23 @@ impl Fold {
             // As it fell, its Tera too (the faint ends it with no line): the observer cannot
             // tell one that fell in another's guise.
             BattleEvent::Fainted { pokemon } => {
+                if let Some(side) = self.get(pokemon).map(|member| member.side) {
+                    self.fainted[side.index()] += 1;
+                }
                 self.shadowed.remove(&pokemon.pokemon);
+                let own = self.own;
                 self.leave(pokemon.at, |member| {
                     member.fainted = true;
                     member.hp = fainted_hp(member.hp);
                     member.status = None;
+                    // Its side sees the faint end it (`delete pokemon.terastallized`).
+                    if own == Some(member.side) {
+                        member.terastallized = None;
+                    }
                 });
             }
-            BattleEvent::Revived { pokemon, hp } => {
+            BattleEvent::Revived { pokemon, side, hp } => {
+                self.fainted[side.index()] = self.fainted[side.index()].saturating_sub(1);
                 if let Some(member) = self.member(pokemon) {
                     member.fainted = false;
                     member.hp = hp;
@@ -489,6 +584,13 @@ impl Fold {
                 let Some(shown) = self.active.get(&position).cloned() else {
                     return;
                 };
+                // Its own side saw it as itself all along: only the ability shows.
+                if shown.id == pokemon.pokemon {
+                    if let Some(member) = self.member(pokemon) {
+                        member.beliefs.ability_shown(AbilityId::ILLUSION);
+                    }
+                    return;
+                }
                 // What it showed in the disguise is its own (`Knowledge::unmask`); `-end|…|
                 // Illusion` names its ability.
                 let own = match self.bench.remove(&pokemon.pokemon) {
@@ -516,6 +618,7 @@ impl Fold {
                     self.twins.insert(pokemon.pokemon);
                 }
                 holder.transformed = shown.transformed.clone();
+                holder.took = shown.took.clone();
                 holder.mimicked = shown.mimicked;
                 // What it showed in the disguise is its own.
                 for record in &mut self.moves {
@@ -847,21 +950,52 @@ impl Fold {
             }
             // Its ability is `into`'s, as known of it (no line); its moves are the ones known of
             // `into` (Gen 1: of the one `into` itself took them from).
-            BattleEvent::Transformed { pokemon, into, .. } => {
-                let theirs = self
-                    .get(into)
-                    .and_then(|member| member.beliefs.shown_ability);
-                shown(self, pokemon, &|b| {
-                    b.shown_ability = theirs;
-                    b.ability_changed = true;
-                    b.ability_set = true;
-                });
+            BattleEvent::Transformed {
+                pokemon,
+                into,
+                moves,
+                ..
+            } => {
+                // Its side sees the ability it took (in its next state); it knows every move it
+                // took, as the moves of their owner — `into`, or the one `into` took them from.
                 let owner = self
                     .get(into)
                     .and_then(|member| member.transformed.as_ref().map(|(owner, _)| *owner))
                     .unwrap_or(into.pokemon);
+                let own_side = self
+                    .get(pokemon)
+                    .is_some_and(|member| self.own == Some(member.side));
+                if own_side {
+                    for move_id in moves.into_iter().flatten() {
+                        if !self.copied.contains(&(owner, move_id)) {
+                            self.copied.push((owner, move_id));
+                        }
+                    }
+                } else {
+                    let theirs = self
+                        .get(into)
+                        .and_then(|member| member.beliefs.shown_ability);
+                    shown(self, pokemon, &|b| {
+                        b.shown_ability = theirs;
+                        b.ability_changed = true;
+                        b.ability_set = true;
+                    });
+                }
+                // Into one of the observer's own (the moves' owner): the moves it took are the
+                // ones named.
+                let owners_own = self
+                    .active
+                    .values()
+                    .chain(self.bench.values())
+                    .find(|member| member.id == owner)
+                    .is_some_and(|member| self.own == Some(member.side));
+                let took = (!own_side && owners_own && moves.iter().any(Option::is_some))
+                    .then(|| moves.into_iter().flatten().collect());
+                // The moves it took replace its own, a copy Mimic made among them.
                 if let Some(member) = self.member(pokemon) {
                     member.transformed = Some((owner, Vec::new()));
+                    member.took = took;
+                    member.mimicked = None;
                 }
             }
             // The moves an event shows (the disclosures' `MoveUsed`, `MoveShown`, `MoveCopied`).
@@ -1087,6 +1221,44 @@ fn member_fields(
 /// observed uses, and whether they are all its moves.
 fn move_fields(fold: &Fold, pokemon: &PokemonView<'_>, member: &Member) -> (String, String) {
     let moves = pokemon.moves();
+    // To its side: its slots, with their PP and the uses everyone saw.
+    if let Some(slots) = &member.slots {
+        let viewed: Vec<String> = moves
+            .revealed()
+            .map(|known| {
+                format!(
+                    "{:?} {:?} {}",
+                    known.move_id(),
+                    known.pp(),
+                    known.observed_uses()
+                )
+            })
+            .collect();
+        let own = fold.distinct(member.id);
+        let folded: Vec<String> = slots
+            .iter()
+            .map(|(move_id, pp, max)| {
+                // Slot by slot (`Knowledge::observed_slot_uses`): transformed, the uses since; else
+                // a move Mimic copied counts the copy's, in any slot it fills; else its own.
+                let find = |moves: &[(MoveId, u16)]| {
+                    moves
+                        .iter()
+                        .find(|(id, _)| id == move_id)
+                        .map_or(0, |(_, uses)| *uses)
+                };
+                let uses = match (&member.transformed, member.mimicked) {
+                    (Some((_, taken)), _) => find(taken),
+                    (None, Some((mimicked, uses))) if mimicked == *move_id => uses,
+                    _ => find(&own),
+                };
+                format!("{move_id:?} {:?} {uses}", Seen::Known((*pp, *max)))
+            })
+            .collect();
+        return (
+            format!("{viewed:?} complete={}", moves.complete()),
+            format!("{folded:?} complete=true"),
+        );
+    }
     let viewed: Vec<(MoveId, u16)> = moves
         .revealed()
         .map(|known| (known.move_id(), known.observed_uses()))
@@ -1096,7 +1268,10 @@ fn move_fields(fold: &Fold, pokemon: &PokemonView<'_>, member: &Member) -> (Stri
         .transformed
         .as_ref()
         .map_or(member.id, |(into, _)| *into);
-    let complete = fold.sheets.contains(&owner) || folded.len() >= 4;
+    let complete = member.took.is_some()
+        || fold.sheets.contains(&owner)
+        || fold.copied.iter().any(|(from, _)| *from == owner)
+        || folded.len() >= 4;
     (
         format!("{viewed:?} complete={}", moves.complete()),
         format!("{folded:?} complete={complete}"),
@@ -1186,6 +1361,14 @@ pub fn fold_diffs(fold: &Fold, view: &BattleView<'_>, at: &str) -> Vec<(String, 
                 differ(format!("{at}.moves"), viewed, folded);
             }
         }
+        let fainted = fold.fainted[side.index()];
+        let left =
+            fold.team_size[side.index()].map(|size| usize::from(size).saturating_sub(fainted));
+        differ(
+            format!("{at}.pokemon_left"),
+            format!("{:?}", Some(side_view.pokemon_left())),
+            format!("{left:?}"),
+        );
         let previewed: Vec<String> = side_view
             .previewed()
             .map(|sheet| {
@@ -1257,8 +1440,8 @@ pub fn fold_diffs(fold: &Fold, view: &BattleView<'_>, at: &str) -> Vec<(String, 
     diffs
 }
 
-/// Folds a replay's public events so far for each observer and compares the fold with the view
-/// (E3a: a spectator's).
+/// Folds a replay's public events so far for each observer — the players and a spectator — and
+/// compares the fold with the view.
 pub(crate) fn compare_folds(report: &mut ReplayReport, checkpoint: &str, compiled: &Compiled) {
     let records: Vec<&EventRecord> = compiled
         .events
@@ -1266,10 +1449,22 @@ pub(crate) fn compare_folds(report: &mut ReplayReport, checkpoint: &str, compile
         .map(|(_, record)| record)
         .chain(compiled.engine.events())
         .collect();
-    for (name, observer) in [("spectator", Observer::Spectator)] {
+    for (name, observer) in [
+        ("spectator", Observer::Spectator),
+        ("p1", Observer::Side(SideId::P1)),
+        ("p2", Observer::Side(SideId::P2)),
+    ] {
         let fold = Fold::of(observer, records.iter().copied());
         let view = compiled.engine.view(observer);
         let diffs = fold_diffs(&fold, &view, &format!("fold.{name}"));
+        // `FOLD_DEBUG`: the events an observer whose fold differs was given, to stderr.
+        if !diffs.is_empty() && std::env::var_os("FOLD_DEBUG").is_some() {
+            for record in &records {
+                if let Some(event) = record.seen_by(observer) {
+                    eprintln!("FOLD_DEBUG {name} {checkpoint} {event:?}");
+                }
+            }
+        }
         for (path, viewed, folded) in diffs.into_iter().take(10) {
             report
                 .divergences

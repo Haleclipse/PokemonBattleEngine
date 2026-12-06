@@ -636,6 +636,12 @@ impl<'a> BattleContext<'a> {
             for (holder, item) in [(target, your_item), (user, my_item)] {
                 if let (Some(item), Some(pokemon)) = (item, self.state.pokemon_mut(holder)) {
                     pokemon.held_item = Some(item);
+                    self.trace.push(TraceEvent::ItemReceived {
+                        receiver: holder,
+                        item,
+                        from: holder,
+                        seen: false,
+                    });
                 }
             }
             return false;

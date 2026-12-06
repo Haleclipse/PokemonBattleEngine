@@ -101,11 +101,11 @@ impl MovePipeline<'_> {
                 // Showdown `deductPP`: the slot counts as used (Last Resort).
                 move_slot.used = true;
                 move_slot.pp -= 1;
-                let remaining = move_slot.pp;
+                let paid = (move_slot.move_id, move_slot.pp);
                 if self.rules.conditions.calls.mimic_keeps_the_slot_pp {
                     pokemon.sync_mimicked_pp(pp_slot.index());
                 }
-                Some(remaining)
+                Some(paid)
             }
         };
 
@@ -253,10 +253,10 @@ impl MovePipeline<'_> {
         {
             pokemon.ability_state.choice_lock = Some(move_id);
         }
-        if let Some(remaining) = remaining_pp {
+        if let Some((paid_by, remaining)) = remaining_pp {
             self.trace.push(TraceEvent::PpSpent {
                 actor,
-                move_id,
+                move_id: paid_by,
                 remaining,
             });
         }

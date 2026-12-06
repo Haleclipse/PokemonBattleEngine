@@ -10,14 +10,14 @@ use crate::engine::{
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, SpeciesId};
 use crate::rules::ResolvedRules;
 use crate::state::{
-    BattleState, CallSource, Disclosure, FieldConditionKind, Gender, MemberSheet, Sighting,
-    VolatileConditionKind,
+    BattleState, CallSource, Disclosure, FieldConditionKind, Gender, MemberSheet, PokemonState,
+    Sighting, Stat, VolatileConditionKind, VolatileSet,
 };
 use crate::view::{self, Eye, Hp, Seen};
 
 use super::battle_event::{
-    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, PokemonAt,
-    PreviewSheet, SwitchKind, VolatileKinds,
+    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, OwnMember,
+    PokemonAt, PreviewSheet, SwitchKind, VolatileKinds,
 };
 
 /// Whether `event` may show an observer something: the log notes it as it is pushed, the
@@ -347,6 +347,7 @@ impl Renderer<'_> {
                     pokemon: *pokemon,
                     at: None,
                 },
+                side: self.side(*pokemon),
                 hp: self.hp(eye, *pokemon, sighting.hp, sighting.max_hp),
             },
             TraceEvent::IllusionEnded {
@@ -712,13 +713,15 @@ impl Renderer<'_> {
                 item: *item,
                 cause: cause(source),
             },
-            // An item changing hands unannounced (Sticky Barb) is seen by the two sides.
+            // An item changing hands unannounced (Sticky Barb, a swap's takes and a refused one's
+            // put-backs) shows nothing (R-M10-40): seen only by an eye that knows every side in
+            // it; a side learns its own Pokémon's item from its next state.
             TraceEvent::ItemReceived {
                 receiver,
                 item,
                 from,
                 seen,
-            } if *seen || self.knows(eye, *receiver) || self.knows(eye, *from) => {
+            } if *seen || (self.knows(eye, *receiver) && self.knows(eye, *from)) => {
                 BattleEvent::ItemGained {
                     pokemon: id(receiver),
                     item: *item,
@@ -745,7 +748,7 @@ impl Renderer<'_> {
                 taker,
                 seen,
                 ..
-            } if *seen || self.knows(eye, *holder) || self.knows(eye, *taker) => {
+            } if *seen || (self.knows(eye, *holder) && self.knows(eye, *taker)) => {
                 BattleEvent::ItemRemoved {
                     pokemon: id(holder),
                     item: *item,
@@ -1076,6 +1079,63 @@ impl Renderer<'_> {
         }
     }
 }
+
+/// A member of a team as its side knows it, in `state` as it stands.
+pub(crate) fn own_member(
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: &PokemonState,
+) -> OwnMember {
+    let mut moves = [None; 4];
+    for (slot, known) in pokemon.move_slots().iter().take(4).enumerate() {
+        moves[slot] = Some((known.move_id, known.pp, known.max_pp));
+    }
+    let at = state.active_position(pokemon.id(), &rules.topology);
+    let mut volatiles = VolatileSet::default();
+    for volatile in pokemon.volatiles.entries() {
+        volatiles.insert(volatile.kind());
+    }
+    OwnMember {
+        pokemon: pokemon.id(),
+        at,
+        details: Details {
+            species: engine::species_of(pokemon),
+            level: pokemon.level,
+            gender: pokemon.gender,
+            hp: Hp::Exact {
+                hp: pokemon.hp,
+                max: pokemon.max_hp,
+            },
+            status: pokemon
+                .status
+                .as_ref()
+                .filter(|_| !pokemon.is_fainted())
+                .map(|status| status.kind),
+            terastallized: pokemon.terastallized,
+        },
+        fainted: pokemon.is_fainted(),
+        item: pokemon.held_item,
+        ability: pokemon.battle_ability(),
+        moves,
+        stages: if at.is_some() {
+            STAGES.map(|stat| pokemon.stages.get(stat))
+        } else {
+            [0; 7]
+        },
+        volatiles: VolatileKinds(volatiles),
+    }
+}
+
+/// The stat stages a member's state lists, in order.
+const STAGES: [Stat; 7] = [
+    Stat::Attack,
+    Stat::Defense,
+    Stat::SpecialAttack,
+    Stat::SpecialDefense,
+    Stat::Speed,
+    Stat::Accuracy,
+    Stat::Evasion,
+];
 
 /// A member's sheet as the preview showed it (`PreviewedView`'s reading).
 pub(crate) fn preview_sheet(sheet: &MemberSheet) -> PreviewSheet {

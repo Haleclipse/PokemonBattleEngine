@@ -10,7 +10,7 @@ use crate::rules::ResolvedRules;
 use crate::state::{BattlePhase, BattleState, Disclosure, TeamPreview};
 use crate::view::{Eye, Observer};
 
-use super::battle_event::BattleEvent;
+use super::battle_event::{BattleEvent, OwnMember};
 use super::record::EventRecord;
 use super::render::{self, Renderer};
 
@@ -30,6 +30,10 @@ pub(crate) struct EventLog {
     /// Where the Pokémon on the field stand, as the events rendered so far left them (the
     /// position each event names one at, E3b).
     positions: Vec<(PokemonId, PositionId)>,
+    /// The members' states last given, and the sequence number after them: control going back
+    /// again with nothing recorded and nothing changed gives them no second time.
+    members_given: Vec<(SideId, OwnMember)>,
+    members_given_before: Option<u32>,
 }
 
 /// The eyes an event is rendered for: the omniscient one, then P1's, P2's and a spectator's.
@@ -52,6 +56,8 @@ impl EventLog {
             cant: None,
             dragged: None,
             positions,
+            members_given: Vec::new(),
+            members_given_before: None,
         }
     }
 
@@ -113,6 +119,17 @@ impl EventLog {
             let started = BattleEvent::TurnStarted { turn: self.turn };
             self.push(started, [Some(started); 3]);
         }
+        // A request, or the battle's end (no request, but the state a side last had of its own
+        // has changed with the last turn): each side's own state with it (E4).
+        if matches!(
+            state.phase,
+            BattlePhase::TurnChoice
+                | BattlePhase::ForcedSwitch
+                | BattlePhase::Revive
+                | BattlePhase::Finished
+        ) {
+            self.members(state, rules);
+        }
     }
 
     fn render_one(&mut self, event: &TraceEvent, renderer: &Renderer<'_>) {
@@ -132,6 +149,44 @@ impl EventLog {
         self.records
             .push(EventRecord::new(self.next_seq, self.turn, event, seen));
         self.next_seq += 1;
+    }
+
+    /// The teams as the battle starts: each side's size, public, then its members' states.
+    pub(crate) fn teams(&mut self, state: &BattleState, rules: &ResolvedRules) {
+        for side in [SideId::P1, SideId::P2] {
+            let size = BattleEvent::TeamSize {
+                side,
+                size: u8::try_from(state.side(side).team.len()).unwrap_or(u8::MAX),
+            };
+            self.push(size, [Some(size); 3]);
+        }
+        self.members(state, rules);
+    }
+
+    /// Each side's members as it knows them, in its team's order, to it alone (the state a
+    /// Showdown request gives a player).
+    fn members(&mut self, state: &BattleState, rules: &ResolvedRules) {
+        let mut members = Vec::new();
+        for side in [SideId::P1, SideId::P2] {
+            for pokemon in state
+                .side(side)
+                .team
+                .iter()
+                .filter_map(|id| state.pokemon(*id))
+            {
+                members.push((side, render::own_member(state, rules, pokemon)));
+            }
+        }
+        if self.members_given_before == Some(self.next_seq) && self.members_given == members {
+            return;
+        }
+        for &(side, member) in &members {
+            let event = BattleEvent::MemberState { side, member };
+            let seen = [SideId::P1, SideId::P2].map(|eye| (eye == side).then_some(event));
+            self.push(event, [seen[0], seen[1], None]);
+        }
+        self.members_given = members;
+        self.members_given_before = Some(self.next_seq);
     }
 
     /// The team preview's members, side by side in the order registered: to their side as it

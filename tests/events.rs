@@ -17,7 +17,7 @@ use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotCh
 use pokemon_battle_engine::events::{
     BattleEvent, EventMode, EventRecord, Lasts, PokemonAt, SwitchKind,
 };
-use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, SideState, Stat, VolatileConditionKind};
@@ -211,7 +211,17 @@ fn turn(engine: &mut BattleEngine) -> Vec<EventRecord> {
 #[test]
 fn the_leads_come_in_before_the_first_turn_starts_an_illusion_in_its_disguise() {
     let mut engine = illusion_battle(&["Harden"]);
-    let records = engine.take_events();
+    // The teams aside (`each_side_knows_its_own_team_from_the_start_and_at_every_request`).
+    let records: Vec<EventRecord> = engine
+        .take_events()
+        .into_iter()
+        .filter(|record| {
+            !matches!(
+                record.omniscient(),
+                BattleEvent::TeamSize { .. } | BattleEvent::MemberState { .. }
+            )
+        })
+        .collect();
     let kinds: Vec<_> = records.iter().map(EventRecord::omniscient).collect();
     let [
         BattleEvent::SwitchedIn {
@@ -371,4 +381,72 @@ fn a_volatile_no_line_shows_and_a_pp_count_are_the_holders_sides_alone() {
         })
     ));
     assert_eq!(pp.seen_by(P1), None);
+}
+
+/// The members of `eye`'s side whose states `records` gave it, in order.
+fn members_given(records: &[EventRecord], eye: Observer) -> Vec<PokemonId> {
+    records
+        .iter()
+        .filter_map(|record| match record.seen_by(eye) {
+            Some(BattleEvent::MemberState { member, .. }) => Some(member.pokemon),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_side_knows_its_own_team_from_the_start_and_at_every_request() {
+    let mut engine = illusion_battle(&["Harden"]);
+    let records = engine.take_events();
+    // The sizes first, to everyone.
+    let sizes: Vec<_> = records
+        .iter()
+        .filter_map(|record| match *record.omniscient() {
+            BattleEvent::TeamSize { side, size } => {
+                assert!(
+                    [P1, P2, SPECTATOR]
+                        .iter()
+                        .all(|eye| record.seen_by(*eye).is_some()),
+                    "{record:?}"
+                );
+                Some((side, size))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [(SideId::P1, 2), (SideId::P2, 1)]);
+    // Each side's members as the battle starts and at the first request, to it alone: Zoroark
+    // as itself to its own side.
+    assert_eq!(
+        members_given(&records, P1),
+        [ZOROARK, SNORLAX, ZOROARK, SNORLAX]
+    );
+    assert_eq!(members_given(&records, P2), [FOE, FOE]);
+    assert!(members_given(&records, SPECTATOR).is_empty());
+    let zoroark = engine.state().pokemon(ZOROARK).expect("Zoroark");
+    let own = records
+        .iter()
+        .rev()
+        .find_map(|record| match record.seen_by(P1) {
+            Some(BattleEvent::MemberState { member, .. }) if member.pokemon == ZOROARK => {
+                Some(*member)
+            }
+            _ => None,
+        })
+        .expect("Zoroark's state");
+    assert_eq!(own.details.species, zoroark.species);
+    assert_eq!(own.at, engine.rules().topology().position(SideId::P1, 0));
+    assert_eq!(own.moves[0], Some((MoveId::HARDEN, 48, 48)));
+    // A turn's request: the states again, with the PP its Harden spent; control going back with
+    // nothing new gives none.
+    let records = turn(&mut engine);
+    assert_eq!(members_given(&records, P1), [ZOROARK, SNORLAX]);
+    let spent = records.iter().find_map(|record| match record.seen_by(P1) {
+        Some(BattleEvent::MemberState { member, .. }) if member.pokemon == ZOROARK => {
+            Some(member.moves[0])
+        }
+        _ => None,
+    });
+    assert_eq!(spent, Some(Some((MoveId::HARDEN, 47, 48))));
+    assert!(engine.take_events().is_empty());
 }

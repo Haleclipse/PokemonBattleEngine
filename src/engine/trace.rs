@@ -341,6 +341,9 @@ pub enum TraceEvent {
         /// generic Z-Move or a Max Move, which hide the move they were made from.
         own_move: Option<MoveId>,
     },
+    /// A move's use cost a PP: `move_id` the move of the slot that paid (a Max Move's or a
+    /// Z-Move's base move; Gen 1's slot paying for the move it called, R-M11-105), `remaining`
+    /// what it has left.
     PpSpent {
         actor: PokemonId,
         move_id: MoveId,
@@ -620,7 +623,8 @@ pub enum TraceEvent {
         seen: bool,
     },
     /// An item put in a Pokémon's hands (Showdown `setItem`: the thief's `-item`); `seen` false
-    /// where nothing says so (Sticky Barb).
+    /// where nothing says so (Sticky Barb; a refused swap giving each its own back, `from`
+    /// itself).
     ItemReceived {
         receiver: PokemonId,
         item: crate::ids::ItemId,
@@ -1844,6 +1848,17 @@ impl BattleTrace {
         log.render(&self.disclosed, state, rules, dex);
         self.disclosed.clear();
         true
+    }
+
+    /// Records the teams as the battle starts, where the trace notes the public events.
+    pub(crate) fn teams(
+        &mut self,
+        state: &crate::state::BattleState,
+        rules: &crate::rules::ResolvedRules,
+    ) {
+        if let Some(log) = &mut self.log {
+            log.teams(state, rules);
+        }
     }
 
     /// Records the team preview's members, where the trace notes the public events.
