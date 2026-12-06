@@ -1846,6 +1846,13 @@ impl BattleTrace {
         true
     }
 
+    /// Records the team preview's members, where the trace notes the public events.
+    pub(crate) fn preview(&mut self, preview: &crate::state::TeamPreview) {
+        if let Some(log) = &mut self.log {
+            log.preview(preview);
+        }
+    }
+
     /// The public events rendered and not taken yet.
     pub(crate) fn records(&self) -> &[crate::events::EventRecord] {
         self.log.as_ref().map_or(&[], |log| log.records())

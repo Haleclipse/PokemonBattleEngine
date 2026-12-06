@@ -12,12 +12,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pokemon_battle_engine::dex::PokemonType;
-use pokemon_battle_engine::events::{BattleEvent, Details, EventRecord, PokemonAt};
-use pokemon_battle_engine::ids::{PokemonId, PositionId, SideId, SpeciesId};
-use pokemon_battle_engine::state::{
-    BattlePhase, Gender, NonVolatileStatus, Stat, TerrainKind, WeatherKind,
+use pokemon_battle_engine::events::{
+    BattleEvent, BlockReason, CantReason, Cause, Details, EventRecord, FailReason, Lasts,
+    PokemonAt, PreviewSheet,
 };
-use pokemon_battle_engine::view::{BattleView, Hp, Observer, PokemonView};
+use pokemon_battle_engine::ids::{
+    AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, SpeciesId,
+};
+use pokemon_battle_engine::state::{
+    BattlePhase, Gender, NonVolatileStatus, Stat, TerrainKind, VolatileConditionKind, WeatherKind,
+};
+use pokemon_battle_engine::view::{BattleView, Hp, Observer, PokemonView, Seen};
 
 use super::scenario::{Compiled, ReplayReport};
 
@@ -47,10 +52,103 @@ struct Member {
     /// Its stat stages: on the field, and as it left (what Baton Pass hands on).
     stages: [i8; 7],
     terastallized: Option<PokemonType>,
+    beliefs: Beliefs,
+    /// The volatiles seen on it, each with how long it is seen to last.
+    volatiles: Vec<(VolatileConditionKind, Lasts)>,
+    /// The ones it left the field with: what Baton Pass hands on.
+    left_with: Vec<(VolatileConditionKind, Lasts)>,
+    /// This stay on the field: the moves it shows during it are its id's when it leaves, its
+    /// holder's when an Illusion it was drops.
+    stay: u32,
+    /// Transformed into the one seen as this id, with the uses seen of the moves it took.
+    transformed: Option<(PokemonId, Vec<(MoveId, u16)>)>,
+    /// The move Mimic put in Mimic's place, with its uses.
+    mimicked: Option<(MoveId, u16)>,
+}
+
+/// A move seen of the Pokémon seen as `shown`, during `stay` while it lasts.
+#[derive(Debug, Clone, PartialEq)]
+struct MoveRecord {
+    shown: PokemonId,
+    stay: Option<u32>,
+    move_id: MoveId,
+    uses: u16,
+}
+
+/// What the observer believes of a Pokémon's ability and item, by the one seen (`Knowledge`'s
+/// `Revealed`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Beliefs {
+    /// Its item: none unknown; `Some(None)` seen lost.
+    item: Option<Option<ItemId>>,
+    /// The item last seen lost: at work after, it shows nothing new.
+    lost: Option<ItemId>,
+    shown_ability: Option<AbilityId>,
+    /// Its own: the one it came in with, while unchanged since.
+    own_ability: Option<AbilityId>,
+    ability_changed: bool,
+    /// The parts shown since it came in: an Illusion's holder unmasked takes them back.
+    ability_set: bool,
+    item_set: bool,
+}
+
+impl Beliefs {
+    /// Coming in or leaving: its ability is its own again; nothing shown since.
+    fn back(self) -> Self {
+        Self {
+            shown_ability: self.own_ability,
+            ability_changed: false,
+            ability_set: false,
+            item_set: false,
+            ..self
+        }
+    }
+
+    fn ability_shown(&mut self, ability: AbilityId) {
+        self.shown_ability = Some(ability);
+        if !self.ability_changed {
+            self.own_ability = Some(ability);
+        }
+        self.ability_set = true;
+    }
+
+    fn own_ability_shown(&mut self, ability: AbilityId) {
+        self.shown_ability = Some(ability);
+        self.own_ability = Some(ability);
+        self.ability_changed = false;
+        self.ability_set = true;
+    }
+
+    fn ability_replaced(&mut self, old: Option<AbilityId>, new: Option<AbilityId>) {
+        if !self.ability_changed && old.is_some() {
+            self.own_ability = old;
+        }
+        self.shown_ability = new;
+        self.ability_changed = true;
+        self.ability_set = true;
+    }
+
+    fn item_shown(&mut self, item: ItemId) {
+        self.item = Some(Some(item));
+        self.item_set = true;
+    }
+
+    fn item_acted(&mut self, item: ItemId) {
+        if self.lost != Some(item) {
+            self.item = Some(Some(item));
+        }
+        self.item_set = true;
+    }
+
+    fn item_lost(&mut self, item: ItemId) {
+        self.item = Some(None);
+        self.lost = Some(item);
+        self.item_set = true;
+    }
 }
 
 impl Member {
-    fn new(id: PokemonId, side: SideId, details: &Details) -> Self {
+    fn new(id: PokemonId, side: SideId, details: &Details, beliefs: Beliefs) -> Self {
         Self {
             id,
             side,
@@ -63,12 +161,26 @@ impl Member {
             status: details.status,
             stages: [0; 7],
             terastallized: details.terastallized,
+            beliefs: beliefs.back(),
+            volatiles: Vec::new(),
+            left_with: Vec::new(),
+            stay: 0,
+            transformed: None,
+            mimicked: None,
         }
     }
 
-    /// As it leaves the field: its own species.
+    /// As it leaves the field: its own species, its own ability; its volatiles go with it.
     fn leave(&mut self) {
         self.species = self.own_species;
+        self.beliefs = self.beliefs.back();
+        self.left_with = std::mem::take(&mut self.volatiles);
+    }
+
+    /// It acts (a move, a `cant`): the volatiles seen to last until then end.
+    fn act(&mut self) {
+        self.volatiles
+            .retain(|(_, lasts)| *lasts != Lasts::UntilItActs);
     }
 }
 
@@ -83,6 +195,16 @@ pub struct Fold {
     /// What was seen of a member off the field before one came in as it: back as an Illusion it
     /// was drops (what was seen of the one it showed holds).
     shadowed: BTreeMap<PokemonId, Member>,
+    /// The ids two Pokémon on the field have shown at once (an Illusion beside its disguise).
+    twins: BTreeSet<PokemonId>,
+    /// The moves seen, in the order first seen.
+    moves: Vec<MoveRecord>,
+    /// The last stay begun.
+    stays: u32,
+    /// The ids an open team sheet showed every move of.
+    sheets: BTreeSet<PokemonId>,
+    /// The members the team preview showed, side by side.
+    previewed: [Vec<PreviewSheet>; 2],
     /// Side and field conditions by their `Debug` names, for sets (the kinds are not `Ord`).
     side_conditions: [BTreeSet<String>; 2],
     weather: Option<WeatherKind>,
@@ -134,17 +256,164 @@ impl Fold {
         }
     }
 
-    /// The Pokémon at `position` leaves the field, as `change` leaves it.
+    /// The Pokémon at `position` leaves the field, as `change` leaves it: what it took by
+    /// Transform or Mimic goes, what it showed is its id's.
     fn leave(&mut self, position: Option<PositionId>, change: impl FnOnce(&mut Member)) {
         if let Some(mut member) = position.and_then(|position| self.active.remove(&position)) {
             member.leave();
+            member.transformed = None;
+            member.mimicked = None;
+            for record in &mut self.moves {
+                if record.stay == Some(member.stay) {
+                    record.stay = None;
+                }
+            }
             change(&mut member);
             self.bench.insert(member.id, member);
         }
     }
 
+    /// A stay on the field begins for `pokemon` at `position`; what an open team sheet showed of
+    /// it, the first time (`Knowledge::show_team_preview`).
+    fn arrive(&mut self, position: PositionId, mut member: Member) {
+        self.stays += 1;
+        member.stay = self.stays;
+        if !self.sheets.contains(&member.id)
+            && let Some(sheet) = self.sheet(member.side, member.species)
+            && let Some(moves) = sheet.moves
+        {
+            self.sheets.insert(member.id);
+            for move_id in moves.into_iter().flatten() {
+                self.bump(member.id, None, move_id, 0);
+            }
+        }
+        self.active.insert(position, member);
+    }
+
+    /// Adds `uses` to the record of `move_id` seen as `shown`'s during `stay`.
+    fn bump(&mut self, shown: PokemonId, stay: Option<u32>, move_id: MoveId, uses: u16) {
+        match self.moves.iter_mut().find(|record| {
+            record.shown == shown && record.stay == stay && record.move_id == move_id
+        }) {
+            Some(record) => record.uses = record.uses.saturating_add(uses),
+            None => self.moves.push(MoveRecord {
+                shown,
+                stay,
+                move_id,
+                uses,
+            }),
+        }
+    }
+
+    /// The Pokémon an event names showed `move_id` as one it has, `uses` of it by its own action
+    /// (`Knowledge::note_move`): one it took by Transform is its target's too.
+    fn note(&mut self, named: PokemonAt, move_id: MoveId, uses: u16) {
+        let Some(member) = self.member(named) else {
+            return;
+        };
+        if let Some((into, taken)) = &mut member.transformed {
+            let into = *into;
+            match taken.iter_mut().find(|(id, _)| *id == move_id) {
+                Some((_, seen)) => *seen = seen.saturating_add(uses),
+                None => taken.push((move_id, uses)),
+            }
+            self.bump(into, None, move_id, 0);
+            return;
+        }
+        if let Some((mimicked, seen)) = &mut member.mimicked
+            && *mimicked == move_id
+        {
+            *seen = seen.saturating_add(uses);
+            return;
+        }
+        let (shown, stay) = (member.id, member.stay);
+        self.bump(shown, Some(stay), move_id, uses);
+    }
+
+    /// The moves seen as `shown`'s own, each once in the order first seen, with their uses.
+    fn distinct(&self, shown: PokemonId) -> Vec<(MoveId, u16)> {
+        let mut moves: Vec<(MoveId, u16)> = Vec::new();
+        for record in self.moves.iter().filter(|record| record.shown == shown) {
+            match moves.iter_mut().find(|(id, _)| *id == record.move_id) {
+                Some((_, uses)) => *uses = uses.saturating_add(record.uses),
+                None => moves.push((record.move_id, record.uses)),
+            }
+        }
+        moves
+    }
+
+    /// The moves the observer knows `member` has (`Knowledge::moves_seen`): transformed, its
+    /// target's known ones with its own uses, then the ones it used no one had shown; Mimic's copy
+    /// in Mimic's place.
+    fn moves_seen(&self, member: &Member) -> Vec<(MoveId, u16)> {
+        let owner = member
+            .transformed
+            .as_ref()
+            .map_or(member.id, |(into, _)| *into);
+        let listed = self.distinct(owner);
+        let mut seen: Vec<(MoveId, u16)> = Vec::new();
+        for &(move_id, uses) in &listed {
+            seen.push(match (&member.transformed, member.mimicked) {
+                (Some((_, taken)), _) => (
+                    move_id,
+                    taken
+                        .iter()
+                        .find(|(id, _)| *id == move_id)
+                        .map_or(0, |(_, uses)| *uses),
+                ),
+                (None, Some(mimicked)) if move_id == MoveId::MIMIC => mimicked,
+                _ => (move_id, uses),
+            });
+        }
+        match (&member.transformed, member.mimicked) {
+            (Some((_, taken)), _) => {
+                for &(move_id, uses) in taken {
+                    if !listed.iter().any(|(id, _)| *id == move_id) {
+                        seen.push((move_id, uses));
+                    }
+                }
+            }
+            (None, Some(mimicked)) if !listed.iter().any(|(id, _)| *id == MoveId::MIMIC) => {
+                seen.push(mimicked);
+            }
+            _ => {}
+        }
+        seen
+    }
+
+    /// The open team sheet of a member seen as `species`: its side's sheet of that species, by
+    /// the species' number — a forme its details hide shows as its base species, which the sheet
+    /// names exactly (one of a species a team, by the species clause).
+    fn sheet(&self, side: SideId, species: Option<SpeciesId>) -> Option<PreviewSheet> {
+        let species = species?;
+        self.previewed[side.index()]
+            .iter()
+            .find(|sheet| sheet.moves.is_some() && sheet.species.dex == species.dex)
+            .copied()
+    }
+
+    /// What an open team sheet showed of a member first seen as `species`.
+    fn sheet_beliefs(&self, side: SideId, species: Option<SpeciesId>) -> Beliefs {
+        let sheet = self.sheet(side, species);
+        let mut beliefs = Beliefs::default();
+        if let Some(sheet) = sheet {
+            let PreviewSheet { ability: shown, .. } = sheet;
+            if let Seen::Known(ability) = shown {
+                beliefs.shown_ability = Some(ability);
+                beliefs.own_ability = Some(ability);
+            }
+            beliefs.item = match sheet.item {
+                Seen::Known(item) => Some(Some(item)),
+                Seen::KnownNone => Some(None),
+                Seen::Unknown => None,
+            };
+        }
+        beliefs
+    }
+
     fn apply(&mut self, event: &BattleEvent) {
         match *event {
+            BattleEvent::Previewed { side, sheet } => self.previewed[side.index()].push(sheet),
             BattleEvent::TurnStarted { turn } => self.turn = turn,
             BattleEvent::SwitchedIn {
                 pokemon,
@@ -153,12 +422,27 @@ impl Fold {
                 ..
             } => {
                 self.leave(pokemon.at, |_| {});
-                if let Some(seen) = self.bench.remove(&pokemon.pokemon) {
+                let seen = self.bench.remove(&pokemon.pokemon);
+                let beliefs = match &seen {
+                    Some(seen) => seen.beliefs,
+                    None => self.sheet_beliefs(side, details.species),
+                };
+                if let Some(seen) = seen {
                     self.shadowed.insert(pokemon.pokemon, seen);
                 }
                 if let Some(position) = pokemon.at {
-                    self.active
-                        .insert(position, Member::new(pokemon.pokemon, side, details));
+                    self.arrive(
+                        position,
+                        Member::new(pokemon.pokemon, side, details, beliefs),
+                    );
+                }
+                let shown = self
+                    .active
+                    .values()
+                    .filter(|member| member.id == pokemon.pokemon)
+                    .count();
+                if shown > 1 {
+                    self.twins.insert(pokemon.pokemon);
                 }
             }
             BattleEvent::Left { pokemon } => {
@@ -195,12 +479,48 @@ impl Fold {
                 let Some(shown) = self.active.get(&position).cloned() else {
                     return;
                 };
-                let mut holder = Member::new(pokemon.pokemon, shown.side, details);
+                // What it showed in the disguise is its own (`Knowledge::unmask`); `-end|…|
+                // Illusion` names its ability.
+                let own = match self.bench.remove(&pokemon.pokemon) {
+                    Some(member) => member.beliefs,
+                    None => self.sheet_beliefs(shown.side, details.species),
+                };
+                let mut holder = Member::new(pokemon.pokemon, shown.side, details, own);
                 holder.stages = shown.stages;
-                self.active.insert(position, holder);
+                holder.volatiles = shown.volatiles.clone();
+                let worn = shown.beliefs;
+                if worn.ability_set {
+                    holder.beliefs.shown_ability = worn.shown_ability;
+                    holder.beliefs.ability_changed = worn.ability_changed;
+                    if !worn.ability_changed {
+                        holder.beliefs.own_ability = worn.shown_ability;
+                    }
+                }
+                if worn.item_set {
+                    holder.beliefs.item = worn.item;
+                    holder.beliefs.lost = worn.lost;
+                }
+                holder.beliefs.ability_shown(AbilityId::ILLUSION);
+                // What a holder showed beside its twin is as ambiguous as the twin's.
+                if self.twins.contains(&disguise.pokemon) {
+                    self.twins.insert(pokemon.pokemon);
+                }
+                holder.transformed = shown.transformed.clone();
+                holder.mimicked = shown.mimicked;
+                // What it showed in the disguise is its own.
+                for record in &mut self.moves {
+                    if record.stay == Some(shown.stay) {
+                        record.shown = pokemon.pokemon;
+                        record.stay = None;
+                    }
+                }
+                self.arrive(position, holder);
+                // The disguise is as it was believed before: what its sheet showed, if anything.
+                let sheet = self.sheet_beliefs(shown.side, shown.own_species);
                 let mut seen = self.shadowed.remove(&disguise.pokemon).unwrap_or_else(|| {
                     let mut seen = shown;
                     seen.leave();
+                    seen.beliefs = sheet;
                     seen
                 });
                 seen.terastallized = None;
@@ -288,12 +608,98 @@ impl Fold {
             BattleEvent::VolatilesPassed {
                 from,
                 to,
-                stages: true,
+                stages,
+                kinds,
             } => {
-                if let Some(stages) = self.get(from).map(|member| member.stages)
-                    && let Some(member) = self.member(to)
+                let Some(left) = self.get(from).cloned() else {
+                    return;
+                };
+                if let Some(member) = self.member(to) {
+                    if stages {
+                        member.stages = left.stages;
+                    }
+                    for (kind, lasts) in left.left_with {
+                        if kinds.contains(kind)
+                            && !member.volatiles.iter().any(|(on, _)| *on == kind)
+                        {
+                            member.volatiles.push((kind, lasts));
+                        }
+                    }
+                }
+            }
+            BattleEvent::VolatileStarted {
+                pokemon,
+                kind,
+                lasts,
+            } => {
+                if let Some(member) = self.member(pokemon)
+                    && !member.volatiles.iter().any(|(on, _)| *on == kind)
                 {
-                    member.stages = stages;
+                    member.volatiles.push((kind, lasts));
+                }
+            }
+            BattleEvent::VolatileEnded { pokemon, kind } => {
+                if let Some(member) = self.member(pokemon) {
+                    member.volatiles.retain(|(on, _)| *on != kind);
+                }
+            }
+            // An action: a move of its own (not Magic Coat's or Magic Bounce's reflection, which
+            // runs no BeforeMove), or a `cant`. Focus Punch's focus is seen gone as it is used.
+            BattleEvent::MoveUsed {
+                user,
+                move_id,
+                called_by,
+                ..
+            } => {
+                let reflected = matches!(
+                    called_by,
+                    Some(Cause::Move {
+                        move_id: MoveId::MAGIC_COAT,
+                        ..
+                    }) | Some(Cause::Ability {
+                        ability: AbilityId::MAGIC_BOUNCE,
+                        ..
+                    })
+                );
+                if let Some(member) = self.member(user)
+                    && !reflected
+                {
+                    member.act();
+                    if move_id == MoveId::FOCUS_PUNCH && called_by.is_none() {
+                        member
+                            .volatiles
+                            .retain(|(on, _)| *on != VolatileConditionKind::FocusPunch);
+                    }
+                }
+            }
+            BattleEvent::CantMove {
+                pokemon, reason, ..
+            } => {
+                if let Some(member) = self.member(pokemon) {
+                    member.act();
+                    if reason == CantReason::LostFocus {
+                        member
+                            .volatiles
+                            .retain(|(on, _)| *on != VolatileConditionKind::FocusPunch);
+                    }
+                }
+            }
+            BattleEvent::MoveFailed {
+                user,
+                move_id: MoveId::SHELL_TRAP,
+                ..
+            } => {
+                if let Some(member) = self.member(user) {
+                    member
+                        .volatiles
+                        .retain(|(on, _)| *on != VolatileConditionKind::ShellTrap);
+                }
+            }
+            BattleEvent::TurnEnded => {
+                for member in self.active.values_mut() {
+                    member
+                        .volatiles
+                        .retain(|(_, lasts)| *lasts != Lasts::ForTheTurn);
                 }
             }
             BattleEvent::WeatherChanged { weather } => self.weather = weather,
@@ -314,7 +720,251 @@ impl Fold {
             BattleEvent::SideConditionsSwapped => self.side_conditions.swap(0, 1),
             _ => {}
         }
+        self.learn(event);
     }
+
+    /// The beliefs of the Pokémon an event names.
+    fn beliefs(&mut self, named: PokemonAt) -> Option<&mut Beliefs> {
+        self.member(named).map(|member| &mut member.beliefs)
+    }
+
+    /// What `event` shows of abilities and items (the disclosures' table, §47.0 item 12): its
+    /// sources (`Cause`, which an event names where it shows them or they were shown), and its
+    /// own.
+    fn learn(&mut self, event: &BattleEvent) {
+        for cause in causes(event) {
+            match cause {
+                Cause::Ability { pokemon, ability } => {
+                    if let Some(beliefs) = self.beliefs(pokemon) {
+                        beliefs.ability_shown(ability);
+                    }
+                }
+                Cause::Item { pokemon, item } => {
+                    // Sticky Barb's damage to its own holder names it, whatever it lost before.
+                    let own_barb = item == ItemId::STICKY_BARB
+                        && matches!(event, BattleEvent::Damaged { pokemon: hurt, .. } if *hurt == pokemon);
+                    if let Some(beliefs) = self.beliefs(pokemon) {
+                        if own_barb {
+                            beliefs.item_shown(item);
+                        } else {
+                            beliefs.item_acted(item);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let shown = |fold: &mut Self, named: PokemonAt, learn: &dyn Fn(&mut Beliefs)| {
+            if let Some(beliefs) = fold.beliefs(named) {
+                learn(beliefs);
+            }
+        };
+        match *event {
+            BattleEvent::AbilityShown { pokemon, ability } => {
+                shown(self, pokemon, &|b| b.ability_shown(ability));
+            }
+            BattleEvent::AbilityChanged {
+                pokemon,
+                ability,
+                previous,
+                ..
+            } => match previous {
+                None => shown(self, pokemon, &|b| b.own_ability_shown(ability)),
+                Some(old) => shown(self, pokemon, &|b| {
+                    b.ability_replaced(Some(old), Some(ability))
+                }),
+            },
+            BattleEvent::AbilitiesSwapped {
+                source,
+                target,
+                abilities,
+            } => match abilities {
+                Some((mine, theirs)) => {
+                    shown(self, source, &|b| {
+                        b.ability_replaced(Some(mine), Some(theirs))
+                    });
+                    shown(self, target, &|b| {
+                        b.ability_replaced(Some(theirs), Some(mine))
+                    });
+                }
+                None => {
+                    shown(self, source, &|b| b.ability_replaced(None, None));
+                    shown(self, target, &|b| b.ability_replaced(None, None));
+                }
+            },
+            BattleEvent::CantMove {
+                pokemon,
+                reason: CantReason::Truant,
+                ..
+            } => shown(self, pokemon, &|b| b.ability_shown(AbilityId::TRUANT)),
+            BattleEvent::MoveFailed {
+                reason: FailReason::Ability { holder, ability },
+                ..
+            } => shown(self, holder, &|b| b.ability_shown(ability)),
+            BattleEvent::MoveBlocked {
+                target,
+                reason: BlockReason::Ability(ability),
+                ..
+            } => shown(self, target, &|b| b.ability_shown(ability)),
+            BattleEvent::MoveBlocked {
+                target,
+                reason: BlockReason::Item(item),
+                ..
+            } => shown(self, target, &|b| b.item_shown(item)),
+            BattleEvent::ItemShown { pokemon, item, .. }
+            | BattleEvent::ItemGained { pokemon, item, .. }
+            | BattleEvent::MegaEvolved {
+                pokemon,
+                stone: Some(item),
+                ..
+            }
+            | BattleEvent::ZPowered {
+                pokemon,
+                crystal: Some(item),
+                ..
+            } => shown(self, pokemon, &|b| b.item_shown(item)),
+            BattleEvent::ItemActivated { pokemon, item } => {
+                shown(self, pokemon, &|b| b.item_acted(item));
+            }
+            BattleEvent::ItemRemoved { pokemon, item, .. } => {
+                shown(self, pokemon, &|b| b.item_lost(item));
+            }
+            // Its ability is `into`'s, as known of it (no line); its moves are the ones known of
+            // `into` (Gen 1: of the one `into` itself took them from).
+            BattleEvent::Transformed { pokemon, into, .. } => {
+                let theirs = self
+                    .get(into)
+                    .and_then(|member| member.beliefs.shown_ability);
+                shown(self, pokemon, &|b| {
+                    b.shown_ability = theirs;
+                    b.ability_changed = true;
+                    b.ability_set = true;
+                });
+                let owner = self
+                    .get(into)
+                    .and_then(|member| member.transformed.as_ref().map(|(owner, _)| *owner))
+                    .unwrap_or(into.pokemon);
+                if let Some(member) = self.member(pokemon) {
+                    member.transformed = Some((owner, Vec::new()));
+                }
+            }
+            // The moves an event shows (the disclosures' `MoveUsed`, `MoveShown`, `MoveCopied`).
+            BattleEvent::MoveUsed {
+                user,
+                own_move: Some(own),
+                ..
+            } => self.note(user, own, 1),
+            BattleEvent::MoveUsed {
+                user,
+                move_id,
+                called_by:
+                    Some(Cause::Move {
+                        move_id: MoveId::SLEEP_TALK,
+                        ..
+                    }),
+                ..
+            } => self.note(user, move_id, 0),
+            BattleEvent::CantMove {
+                pokemon,
+                reason,
+                move_id: Some(move_id),
+            } if reason != CantReason::LostFocus => self.note(pokemon, move_id, 0),
+            BattleEvent::MoveRevealed {
+                pokemon, move_id, ..
+            }
+            | BattleEvent::PpChanged {
+                pokemon, move_id, ..
+            } => self.note(pokemon, move_id, 0),
+            // A turn-start charge names its move (`-singleturn|p|move: Focus Punch`).
+            BattleEvent::VolatileStarted { pokemon, kind, .. } => {
+                let charged = match kind {
+                    VolatileConditionKind::FocusPunch => Some(MoveId::FOCUS_PUNCH),
+                    VolatileConditionKind::ShellTrap => Some(MoveId::SHELL_TRAP),
+                    VolatileConditionKind::BeakBlast => Some(MoveId::BEAK_BLAST),
+                    _ => None,
+                };
+                if let Some(move_id) = charged {
+                    self.note(pokemon, move_id, 0);
+                }
+            }
+            // Sketch becomes the move for good; Mimic's stands in its place for the stay.
+            BattleEvent::MoveCopied {
+                pokemon,
+                move_id,
+                by: MoveId::SKETCH,
+                ..
+            } => {
+                let Some(member) = self.member(pokemon) else {
+                    return;
+                };
+                let shown = member.id;
+                match self
+                    .moves
+                    .iter_mut()
+                    .find(|record| record.shown == shown && record.move_id == MoveId::SKETCH)
+                {
+                    Some(record) => {
+                        record.move_id = move_id;
+                        record.uses = 0;
+                    }
+                    None => self.note(pokemon, move_id, 0),
+                }
+            }
+            BattleEvent::MoveCopied {
+                pokemon,
+                move_id,
+                drawn_from,
+                ..
+            } => {
+                if let Some(member) = self.member(pokemon) {
+                    member.mimicked = Some((move_id, 0));
+                }
+                if let Some(from) = drawn_from {
+                    self.note(from, move_id, 0);
+                }
+            }
+            // A forme for good brings its own ability, unnamed (but Disguise's, Ice Face's).
+            BattleEvent::FormeChanged {
+                pokemon,
+                permanent: true,
+                keeps_ability: false,
+                ..
+            } => shown(self, pokemon, &|b| {
+                b.own_ability = None;
+                b.ability_set = true;
+            }),
+            _ => {}
+        }
+    }
+}
+
+/// The sources an event names.
+fn causes(event: &BattleEvent) -> Vec<Cause> {
+    let cause = match *event {
+        BattleEvent::MoveUsed { called_by, .. } => called_by,
+        BattleEvent::MoveRevealed { cause, .. }
+        | BattleEvent::MoveReflected { cause, .. }
+        | BattleEvent::MoveRedirected { cause, .. }
+        | BattleEvent::PpChanged { cause, .. }
+        | BattleEvent::StatusApplied { cause, .. }
+        | BattleEvent::StatStageChanged { cause, .. }
+        | BattleEvent::StatChangeBlocked { cause, .. }
+        | BattleEvent::StatusBlocked { cause, .. }
+        | BattleEvent::TypesChanged { cause, .. }
+        | BattleEvent::TypeAdded { cause, .. }
+        | BattleEvent::Endured { cause, .. }
+        | BattleEvent::DragBlocked { cause, .. }
+        | BattleEvent::Transformed { cause, .. }
+        | BattleEvent::FormeChanged { cause, .. }
+        | BattleEvent::AbilityChanged { cause, .. }
+        | BattleEvent::ItemShown { cause, .. }
+        | BattleEvent::ItemGained { cause, .. }
+        | BattleEvent::Damaged { cause, .. }
+        | BattleEvent::Healed { cause, .. }
+        | BattleEvent::HpSet { cause, .. } => cause,
+        _ => None,
+    };
+    cause.into_iter().collect()
 }
 
 /// `pokemon`'s fields as the view shows them and as `member` folded them; the stages are none
@@ -323,7 +973,7 @@ fn member_fields(
     pokemon: &PokemonView<'_>,
     member: &Member,
     on_field: bool,
-) -> [(&'static str, String, String); 9] {
+) -> [(&'static str, String, String); 12] {
     let stages: [i8; 7] = STATS.map(|stat| pokemon.boost(stat));
     let folded_stages = if on_field { member.stages } else { [0; 7] };
     [
@@ -372,7 +1022,67 @@ fn member_fields(
             format!("{:?}", pokemon.terastallized()),
             format!("{:?}", member.terastallized),
         ),
+        (
+            "item",
+            format!("{:?}", pokemon.item()),
+            format!(
+                "{:?}",
+                match member.beliefs.item {
+                    Some(Some(item)) => Seen::Known(item),
+                    Some(None) => Seen::KnownNone,
+                    None => Seen::Unknown,
+                }
+            ),
+        ),
+        (
+            "volatiles",
+            {
+                let mut seen: Vec<String> = pokemon.volatiles().iter().map(key).collect();
+                seen.sort();
+                format!("{seen:?}")
+            },
+            {
+                let mut folded: Vec<String> = if on_field {
+                    member.volatiles.iter().map(|(kind, _)| key(kind)).collect()
+                } else {
+                    Vec::new()
+                };
+                folded.sort();
+                format!("{folded:?}")
+            },
+        ),
+        (
+            "ability",
+            format!("{:?}", pokemon.ability()),
+            format!(
+                "{:?}",
+                member
+                    .beliefs
+                    .shown_ability
+                    .map_or(Seen::Unknown, Seen::Known)
+            ),
+        ),
     ]
+}
+
+/// `pokemon`'s moves as the view shows them and as `member` folded them: each with its
+/// observed uses, and whether they are all its moves.
+fn move_fields(fold: &Fold, pokemon: &PokemonView<'_>, member: &Member) -> (String, String) {
+    let moves = pokemon.moves();
+    let viewed: Vec<(MoveId, u16)> = moves
+        .revealed()
+        .map(|known| (known.move_id(), known.observed_uses()))
+        .collect();
+    let folded = fold.moves_seen(member);
+    let owner = member
+        .transformed
+        .as_ref()
+        .map_or(member.id, |(into, _)| *into);
+    let complete = fold.sheets.contains(&owner) || folded.len() >= 4;
+    (
+        format!("{viewed:?} complete={}", moves.complete()),
+        format!("{folded:?} complete={complete}"),
+    )
 }
 
 /// Where `fold` and `view` differ, each a path with the view's value and the fold's.
@@ -403,8 +1113,19 @@ pub fn fold_diffs(fold: &Fold, view: &BattleView<'_>, at: &str) -> Vec<(String, 
                 format!("{:?}", folded.map(|member| member.id)),
             );
             if let (Some(pokemon), Some(member)) = (standing, folded) {
+                // Two shown as one (an Illusion beside its disguise): the view keeps what either
+                // showed of its ability and item by the id they share, the fold by position —
+                // the observer cannot tell, and the events name both.
+                let twins = fold.twins.contains(&member.id);
                 for (field, viewed, folded) in member_fields(&pokemon, member, true) {
+                    if twins && matches!(field, "item" | "ability") {
+                        continue;
+                    }
                     differ(format!("{at}.{field}"), viewed, folded);
+                }
+                if !twins {
+                    let (viewed, folded) = move_fields(fold, &pokemon, member);
+                    differ(format!("{at}.moves"), viewed, folded);
                 }
             }
         }
@@ -440,7 +1161,55 @@ pub fn fold_diffs(fold: &Fold, view: &BattleView<'_>, at: &str) -> Vec<(String, 
             for (field, viewed, folded) in member_fields(pokemon, member, false) {
                 differ(format!("{at}.{field}"), viewed, folded);
             }
+            if !fold.twins.contains(&member.id) {
+                let (viewed, folded) = move_fields(fold, pokemon, member);
+                differ(format!("{at}.moves"), viewed, folded);
+            }
         }
+        let previewed: Vec<String> = side_view
+            .previewed()
+            .map(|sheet| {
+                format!(
+                    "{:?} {} {} {:?} {:?} {:?} {:?} {:?}",
+                    sheet.species(),
+                    sheet.forme_hidden(),
+                    sheet.level(),
+                    sheet.gender(),
+                    sheet.item(),
+                    sheet.ability(),
+                    sheet.moves(),
+                    sheet.tera_type()
+                )
+            })
+            .collect();
+        let folded_previewed: Vec<String> = fold.previewed[side.index()]
+            .iter()
+            .map(|sheet| {
+                let PreviewSheet {
+                    species,
+                    forme_hidden,
+                    level,
+                    gender,
+                    item,
+                    ability,
+                    moves,
+                    tera_type,
+                    ..
+                } = *sheet;
+                let moves: Option<Vec<_>> =
+                    moves.map(|moves| moves.into_iter().flatten().collect());
+                format!(
+                    "{species:?} {forme_hidden} {level} {gender:?} {item:?} {ability:?} {:?} \
+                     {tera_type:?}",
+                    moves.as_deref(),
+                )
+            })
+            .collect();
+        differ(
+            format!("{at}.previewed"),
+            format!("{previewed:?}"),
+            format!("{folded_previewed:?}"),
+        );
         let conditions: BTreeSet<String> = side_view.conditions().map(key).collect();
         differ(
             format!("{at}.conditions"),

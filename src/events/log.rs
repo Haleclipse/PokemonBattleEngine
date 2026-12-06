@@ -7,7 +7,7 @@ use crate::dex::ResolvedDex;
 use crate::engine::{BeforeMoveBlockReason, CanMoveResult, MoveFailReason, TraceEvent};
 use crate::ids::{PokemonId, PositionId, SideId};
 use crate::rules::ResolvedRules;
-use crate::state::{BattlePhase, BattleState, Disclosure};
+use crate::state::{BattlePhase, BattleState, Disclosure, TeamPreview};
 use crate::view::{Eye, Observer};
 
 use super::battle_event::BattleEvent;
@@ -132,6 +132,36 @@ impl EventLog {
         self.records
             .push(EventRecord::new(self.next_seq, self.turn, event, seen));
         self.next_seq += 1;
+    }
+
+    /// The team preview's members, side by side in the order registered: to their side as it
+    /// knows them, to the others as shown.
+    pub(crate) fn preview(&mut self, preview: &TeamPreview) {
+        for side in [SideId::P1, SideId::P2] {
+            for member in &preview.sides[side.index()] {
+                let known = BattleEvent::Previewed {
+                    side,
+                    sheet: render::preview_sheet(&member.known),
+                };
+                let shown = BattleEvent::Previewed {
+                    side,
+                    sheet: render::preview_sheet(&member.shown),
+                };
+                let seen = [
+                    Observer::Side(SideId::P1),
+                    Observer::Side(SideId::P2),
+                    Observer::Spectator,
+                ]
+                .map(|observer| {
+                    Some(if observer == Observer::Side(side) {
+                        known
+                    } else {
+                        shown
+                    })
+                });
+                self.push(known, seen);
+            }
+        }
     }
 
     /// Whether `event` repeats a line already rendered; the log keeps its own account of a

@@ -10,14 +10,14 @@ use crate::engine::{
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, SpeciesId};
 use crate::rules::ResolvedRules;
 use crate::state::{
-    BattleState, CallSource, Disclosure, FieldConditionKind, Gender, Sighting,
+    BattleState, CallSource, Disclosure, FieldConditionKind, Gender, MemberSheet, Sighting,
     VolatileConditionKind,
 };
-use crate::view::{self, Eye, Hp};
+use crate::view::{self, Eye, Hp, Seen};
 
 use super::battle_event::{
     BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, PokemonAt,
-    SwitchKind,
+    PreviewSheet, SwitchKind, VolatileKinds,
 };
 
 /// Whether `event` may show an observer something: the log notes it as it is pushed, the
@@ -67,6 +67,16 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::StatusApplied { .. }
             | TraceEvent::StatusCured { .. }
             | TraceEvent::StatChanged { .. }
+            | TraceEvent::StatChangeBlocked {
+                shown_by: Some(_),
+                ..
+            }
+            | TraceEvent::StatusBlocked {
+                shown_by: Some(_),
+                ..
+            }
+            | TraceEvent::TypesChanged { .. }
+            | TraceEvent::TypeAdded { .. }
             | TraceEvent::VolatileStarted { .. }
             | TraceEvent::VolatileEnded { .. }
             | TraceEvent::PassedOn { .. }
@@ -131,12 +141,13 @@ impl Renderer<'_> {
                 move_id,
                 declared_target,
                 called_by,
-                ..
+                own_move,
             } => BattleEvent::MoveUsed {
                 user: id(actor),
                 move_id: *move_id,
                 target: *declared_target,
                 called_by: called_by.and_then(|call| self.call(eye, *actor, call, event)),
+                own_move: *own_move,
             },
             TraceEvent::BeforeMoveResolved {
                 actor,
@@ -149,6 +160,7 @@ impl Renderer<'_> {
                     move_id: (*own_move)?,
                     target: None,
                     called_by: None,
+                    own_move: *own_move,
                 },
                 // A `cant` naming the action's move (the disclosures' table, `MoveShown`).
                 BeforeMoveBlockReason::Disabled
@@ -224,11 +236,13 @@ impl Renderer<'_> {
                 pokemon,
                 move_id,
                 by,
+                drawn_from,
                 ..
             } => BattleEvent::MoveCopied {
                 pokemon: id(pokemon),
                 move_id: *move_id,
                 by: *by,
+                drawn_from: drawn_from.map(|from| self.id(eye, from)),
             },
             TraceEvent::MoveReflected { reflector, by } => BattleEvent::MoveReflected {
                 pokemon: id(reflector),
@@ -433,6 +447,46 @@ impl Renderer<'_> {
                 },
                 status: *status,
             },
+            // A refusal whose line names what refused it (`-fail|p|unboost|[from] ability: Clear
+            // Body`, `-immune|p|[from] ability: Limber`).
+            TraceEvent::StatChangeBlocked {
+                target,
+                stat,
+                shown_by: Some(by),
+                ..
+            } => BattleEvent::StatChangeBlocked {
+                pokemon: id(target),
+                stat: *stat,
+                cause: cause(by),
+            },
+            TraceEvent::StatusBlocked {
+                target,
+                status,
+                shown_by: Some(by),
+                ..
+            } => BattleEvent::StatusBlocked {
+                pokemon: id(target),
+                status: *status,
+                cause: cause(by),
+            },
+            TraceEvent::TypesChanged {
+                pokemon,
+                types,
+                source,
+            } => BattleEvent::TypesChanged {
+                pokemon: id(pokemon),
+                types: [Some(types.primary), types.secondary],
+                cause: cause(source),
+            },
+            TraceEvent::TypeAdded {
+                pokemon,
+                type_,
+                source,
+            } => BattleEvent::TypeAdded {
+                pokemon: id(pokemon),
+                added: *type_,
+                cause: cause(source),
+            },
             TraceEvent::StatChanged {
                 target,
                 stat,
@@ -472,12 +526,18 @@ impl Renderer<'_> {
                     kind: *kind,
                 }
             }
+            // What it hands on of what the observers saw (the client's by kind, R-M10-41).
             TraceEvent::PassedOn {
-                from, to, stages, ..
+                from,
+                to,
+                stages,
+                lets_through,
+                ..
             } => BattleEvent::VolatilesPassed {
                 from: id(from),
                 to: id(to),
                 stages: *stages,
+                kinds: VolatileKinds(*lets_through),
             },
             // Sturdy, a Focus Sash, Endure say so; False Swipe's hold does not.
             TraceEvent::DamageReduced {
@@ -522,19 +582,22 @@ impl Renderer<'_> {
                 pokemon,
                 species,
                 permanent,
+                keeps_ability,
                 source,
-                ..
             } => BattleEvent::FormeChanged {
                 pokemon: id(pokemon),
                 species: self.species(eye, *pokemon, *species),
                 permanent: *permanent,
+                keeps_ability: *keeps_ability,
                 cause: cause(source),
             },
-            // A forme going back as its Pokémon faints (`formeRegression`): its details since.
+            // A forme going back as its Pokémon faints (`formeRegression`): its details since;
+            // nothing shows of its ability.
             TraceEvent::FormeRegressed { pokemon, species } => BattleEvent::FormeChanged {
                 pokemon: id(pokemon),
                 species: self.species(eye, *pokemon, *species),
                 permanent: true,
+                keeps_ability: true,
                 cause: None,
             },
             TraceEvent::MegaEvolved {
@@ -552,9 +615,15 @@ impl Renderer<'_> {
                 pokemon: id(pokemon),
                 tera_type: *tera_type,
             },
-            TraceEvent::ZPower { actor, z_move, .. } => BattleEvent::ZPowered {
+            TraceEvent::ZPower {
+                actor,
+                z_move,
+                crystal,
+                ..
+            } => BattleEvent::ZPowered {
                 pokemon: id(actor),
                 z_move: *z_move,
+                crystal: *crystal,
             },
 
             TraceEvent::AbilityActivated { source, ability } => BattleEvent::AbilityShown {
@@ -572,10 +641,15 @@ impl Renderer<'_> {
                 ..
             } if !self.knows(eye, *pokemon) => return None,
             TraceEvent::AbilityChanged {
-                pokemon, to, line, ..
+                pokemon,
+                from,
+                to,
+                line,
             } => BattleEvent::AbilityChanged {
                 pokemon: id(pokemon),
                 ability: *to,
+                // The line names the one it replaced; a forme's is its own from then on.
+                previous: matches!(line, AbilityChangeLine::Named { .. }).then_some(*from),
                 // The one whose ability it took (Role Play's target, Mummy's holder) has it.
                 cause: match line {
                     AbilityChangeLine::Named {
@@ -1000,6 +1074,29 @@ impl Renderer<'_> {
         } else {
             Lasts::UntilEnded
         }
+    }
+}
+
+/// A member's sheet as the preview showed it (`PreviewedView`'s reading).
+pub(crate) fn preview_sheet(sheet: &MemberSheet) -> PreviewSheet {
+    // A sheet's, not a battling Pokémon's (`PreviewedView::ability`).
+    let MemberSheet {
+        ability: sheet_ability,
+        ..
+    } = *sheet;
+    let mut moves = [None; 4];
+    for (slot, move_id) in sheet.moves.iter().flatten().take(4).enumerate() {
+        moves[slot] = Some(*move_id);
+    }
+    PreviewSheet {
+        species: sheet.species,
+        forme_hidden: sheet.forme_hidden,
+        level: sheet.level,
+        gender: sheet.gender,
+        item: sheet.item.map_or(Seen::Unknown, Seen::known),
+        ability: sheet_ability.map_or(Seen::Unknown, Seen::Known),
+        moves: sheet.moves.as_ref().map(|_| moves),
+        tera_type: sheet.tera_type.map_or(Seen::Unknown, Seen::known),
     }
 }
 

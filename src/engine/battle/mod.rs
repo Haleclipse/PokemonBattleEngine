@@ -421,7 +421,15 @@ impl BattleEngine {
                 .pokemon_ids()
                 .any(|pokemon| self.state.knowledge.has_appeared(pokemon));
             let turn = if started { self.state.turn } else { 0 };
+            let starting = self.trace.event_mode() == crate::events::EventMode::Off;
             self.trace.set_event_mode(mode, turn, self.positions());
+            // Before the battle, its events start with the team preview it showed.
+            if starting
+                && !started
+                && let Some(preview) = self.state.knowledge.team_preview()
+            {
+                self.trace.preview(preview);
+            }
         }
     );
 
@@ -869,6 +877,7 @@ impl BattleEngine {
         /// the start. Call once, before `run_lead_switch_ins`.
         pub fn show_team_preview(&mut self, preview: crate::state::TeamPreview) {
             self.forget_request();
+            self.trace.preview(&preview);
             self.state.knowledge.show_team_preview(preview);
         }
     );

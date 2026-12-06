@@ -46,7 +46,7 @@ pub enum Seen<T> {
 
 impl<T> Seen<T> {
     /// What an observer that knows the truth sees.
-    fn known(value: Option<T>) -> Self {
+    pub(crate) fn known(value: Option<T>) -> Self {
         match value {
             Some(value) => Self::Known(value),
             None => Self::KnownNone,

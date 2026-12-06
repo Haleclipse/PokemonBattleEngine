@@ -8,7 +8,7 @@ use crate::state::{
     BattleOutcome, FieldConditionKind, Gender, NonVolatileStatus, SideConditionKind, Stat,
     TerrainKind, VolatileConditionKind, WeatherKind,
 };
-use crate::view::Hp;
+use crate::view::{Hp, Seen};
 
 /// One thing that happened, as an observer saw it: a Pokémon under the identity it showed that
 /// observer (an Illusion's disguise to the ones that do not know its side), what the battle
@@ -17,6 +17,12 @@ use crate::view::Hp;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "internals"), non_exhaustive)]
 pub enum BattleEvent {
+    /// A member the team preview showed its side brought, in the order registered (Showdown's
+    /// `poke`): as the observer was shown it.
+    Previewed {
+        side: SideId,
+        sheet: PreviewSheet,
+    },
     /// A turn begins (Showdown's `turn`): the next request is its choices.
     TurnStarted {
         turn: u32,
@@ -34,6 +40,10 @@ pub enum BattleEvent {
         move_id: MoveId,
         target: Option<DeclaredTarget>,
         called_by: Option<Cause>,
+        /// The move of its own its action uses, as the line shows it — the move itself, or the
+        /// one a status or signature Z-Move was made from; none for a call, a lock's later turn,
+        /// a two-turn move's attack, Struggle, a generic Z-Move or a Max Move, and a reflection.
+        own_move: Option<MoveId>,
     },
     /// The Pokémon could not act (`cant`); `move_id` the move the line names (a Disabled one).
     CantMove {
@@ -41,6 +51,7 @@ pub enum BattleEvent {
         reason: CantReason,
         move_id: Option<MoveId>,
     },
+    /// A move failed; Shell Trap's, not sprung, ends its trap.
     MoveFailed {
         user: PokemonAt,
         move_id: MoveId,
@@ -75,10 +86,12 @@ pub enum BattleEvent {
         cause: Option<Cause>,
     },
     /// Mimic or Sketch put `move_id` in one of the Pokémon's slots.
+    /// `drawn_from` the Pokémon Gen 1 Mimic drew the move among, seen to have it.
     MoveCopied {
         pokemon: PokemonAt,
         move_id: MoveId,
         by: MoveId,
+        drawn_from: Option<PokemonAt>,
     },
     /// Magic Coat or Magic Bounce sent a move back.
     MoveReflected {
@@ -157,6 +170,30 @@ pub enum BattleEvent {
         pokemon: PokemonAt,
         status: NonVolatileStatus,
     },
+    /// A stat change refused, by what `cause` names (Clear Body, a Clear Amulet, Mist).
+    StatChangeBlocked {
+        pokemon: PokemonAt,
+        stat: Stat,
+        cause: Option<Cause>,
+    },
+    /// A status refused, by what `cause` names (Limber, Sweet Veil).
+    StatusBlocked {
+        pokemon: PokemonAt,
+        status: NonVolatileStatus,
+        cause: Option<Cause>,
+    },
+    /// The Pokémon's types became `types` (Protean, Color Change, Soak).
+    TypesChanged {
+        pokemon: PokemonAt,
+        types: [Option<PokemonType>; 2],
+        cause: Option<Cause>,
+    },
+    /// A type added to the Pokémon's (Forest's Curse, Trick-or-Treat).
+    TypeAdded {
+        pokemon: PokemonAt,
+        added: PokemonType,
+        cause: Option<Cause>,
+    },
     /// A stat stage changed by `change`, to `stage`.
     StatStageChanged {
         pokemon: PokemonAt,
@@ -175,12 +212,13 @@ pub enum BattleEvent {
         pokemon: PokemonAt,
         kind: VolatileConditionKind,
     },
-    /// Baton Pass or Shed Tail: `to` took over from `from`, its stat stages with it where
-    /// `stages` (Baton Pass).
+    /// Baton Pass or Shed Tail: `to` took over from `from` — its stat stages where `stages`
+    /// (Baton Pass), and the volatiles of `kinds` it left with.
     VolatilesPassed {
         from: PokemonAt,
         to: PokemonAt,
         stages: bool,
+        kinds: VolatileKinds,
     },
     /// The Pokémon held on with 1 HP (Sturdy, a Focus Sash, Endure).
     Endured {
@@ -201,10 +239,13 @@ pub enum BattleEvent {
         cause: Option<Cause>,
     },
     /// A forme change, for the battle or (`permanent`) for good.
+    /// `keeps_ability`: a change for good that leaves the ability as it was (Disguise, Ice
+    /// Face); any other for good brings the forme's own, which `AbilityChanged` names.
     FormeChanged {
         pokemon: PokemonAt,
         species: SpeciesId,
         permanent: bool,
+        keeps_ability: bool,
         cause: Option<Cause>,
     },
     /// Mega Evolution, or Ultra Burst (`ultra`); `stone` the item the line names.
@@ -222,6 +263,8 @@ pub enum BattleEvent {
     ZPowered {
         pokemon: PokemonAt,
         z_move: MoveId,
+        /// The Z-Crystal the Z-Move shows.
+        crystal: Option<ItemId>,
     },
 
     /// An ability showed itself (`-ability`, `[from] ability: …`).
@@ -230,13 +273,16 @@ pub enum BattleEvent {
         ability: AbilityId,
     },
     /// The Pokémon's ability became `ability` (Worry Seed, Mummy, a forme's for good).
+    /// `previous` the ability it replaced, where the line names it; none for a forme's for
+    /// good, its own from then on.
     AbilityChanged {
         pokemon: PokemonAt,
         ability: AbilityId,
+        previous: Option<AbilityId>,
         cause: Option<Cause>,
     },
-    /// Skill Swap: `abilities`, `source`'s then `target`'s after the trade, where the line names
-    /// them or the observer knows them.
+    /// Skill Swap: `abilities`, `source`'s then `target`'s before the trade, where the line
+    /// names them.
     AbilitiesSwapped {
         source: PokemonAt,
         target: PokemonAt,
@@ -323,6 +369,23 @@ pub struct Details {
     pub terastallized: Option<PokemonType>,
 }
 
+/// A member a team preview showed (`view::PreviewedView`): its species — the base species where
+/// the preview hid its forme — level and gender; its item where the preview marks it, and an open
+/// team sheet's item, ability, moves and Tera type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), non_exhaustive)]
+pub struct PreviewSheet {
+    pub species: SpeciesId,
+    pub forme_hidden: bool,
+    pub level: u8,
+    pub gender: Gender,
+    pub item: Seen<ItemId>,
+    pub ability: Seen<AbilityId>,
+    /// All its moves, in order, under an open team sheet.
+    pub moves: Option<[Option<MoveId>; 4]>,
+    pub tera_type: Seen<PokemonType>,
+}
+
 /// How a Pokémon came in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "internals"), non_exhaustive)]
@@ -376,7 +439,7 @@ pub enum CantReason {
     Attract,
     /// Gen 1: a partial trap held it.
     PartiallyTrapped,
-    /// Focus Punch's focus was lost to a hit.
+    /// Focus Punch's focus was lost to a hit: the focus is gone.
     LostFocus,
     Truant,
     /// Its move had no PP left.
@@ -425,6 +488,17 @@ pub enum BlockReason {
     PsychicTerrain,
     /// The move's own rule.
     Other,
+}
+
+/// A set of volatile condition kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VolatileKinds(pub(crate) crate::state::VolatileSet);
+
+impl VolatileKinds {
+    #[must_use]
+    pub fn contains(&self, kind: VolatileConditionKind) -> bool {
+        self.0.contains(kind)
+    }
 }
 
 /// How long an observer sees a volatile condition last.
