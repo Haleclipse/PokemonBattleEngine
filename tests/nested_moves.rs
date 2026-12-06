@@ -1554,12 +1554,13 @@ fn ally_switch_swaps_and_fails_in_singles() {
         )
         .unwrap();
     while let EngineStep::Progressed { .. } = arena.engine.step().unwrap() {}
-    assert!(
-        arena
-            .events(start)
-            .iter()
-            .any(|event| matches!(event, TraceEvent::PositionsSwapped { side: SideId::P1 }))
-    );
+    assert!(arena.events(start).iter().any(|event| matches!(
+        event,
+        TraceEvent::PositionsSwapped {
+            side: SideId::P1,
+            ..
+        }
+    )));
     assert_eq!(arena.engine.state().side(SideId::P1).active[0], Some(C));
     assert_eq!(arena.engine.state().side(SideId::P1).active[1], Some(A));
 

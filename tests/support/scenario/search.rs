@@ -15,6 +15,7 @@ use pokemon_battle_engine::engine::{
     MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice, SideChoice, SlotChoice,
     TraceEvent, two_turn,
 };
+use pokemon_battle_engine::events::EventRecord;
 use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
@@ -452,16 +453,32 @@ pub(super) fn search_rolls(
     }
 }
 
-/// Replays `steps[from]` with `tape` and every later step with the tape it used, returning the
-/// engine after the last one and the steps as rebuilt (their starting snapshots updated).
+/// Steps replayed from one of them on (`replay_steps`).
+pub(super) struct RebuiltSteps {
+    /// The engine after the last one.
+    pub(super) engine: BattleEngine,
+    /// The steps as rebuilt (their starting snapshots updated).
+    pub(super) steps: Vec<ReplayedStep>,
+    /// What they traced: the log from the first one's `log_len` on (R-M10-6).
+    pub(super) events: Vec<TraceEvent>,
+    /// The public events they rendered, as `flush_trace` keeps them.
+    pub(super) records: Vec<(usize, EventRecord)>,
+}
+
+/// Replays `steps[from]` with `tape` and every later step with the tape it used.
 pub(super) fn replay_steps(
     compiled: &Compiled,
     steps: &[ReplayedStep],
     from: usize,
     tape: &[RandomOverride],
-) -> (BattleEngine, Vec<ReplayedStep>, Vec<TraceEvent>) {
-    // What the replayed steps traced, in order: the log from `steps[from].log_len` on (R-M10-6).
+) -> RebuiltSteps {
     let mut events: Vec<TraceEvent> = Vec::new();
+    let mut records: Vec<(usize, EventRecord)> = Vec::new();
+    let mut take = |engine: &mut BattleEngine, events: &mut Vec<TraceEvent>| {
+        events.extend(engine.take_trace_events());
+        let at = steps[from].log_len + events.len();
+        records.extend(engine.take_events().into_iter().map(|record| (at, record)));
+    };
     let mut rebuilt = steps[..from].to_vec();
     let mut engine = restore_with_tape(compiled, &steps[from].before, tape.to_vec());
     engine.step().expect("step");
@@ -472,7 +489,7 @@ pub(super) fn replay_steps(
         alternatives: Vec::new(),
     });
     for step in &steps[from + 1..] {
-        events.extend(engine.take_trace_events());
+        take(&mut engine, &mut events);
         let before = engine.snapshot();
         engine = restore_with_tape(compiled, &before, step.tape.clone());
         engine.step().expect("step");
@@ -483,8 +500,13 @@ pub(super) fn replay_steps(
             alternatives: step.alternatives.clone(),
         });
     }
-    events.extend(engine.take_trace_events());
-    (engine, rebuilt, events)
+    take(&mut engine, &mut events);
+    RebuiltSteps {
+        engine,
+        steps: rebuilt,
+        events,
+        records,
+    }
 }
 
 /// One engine step of a boundary as the replay took it.

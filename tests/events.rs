@@ -1,7 +1,8 @@
-//! The public events (DESIGN.md §48.4.5, E1): the trace's events rendered for every observer by
-//! the views' rules. Recording them changes nothing in the battle, they follow one another, and
-//! each observer's copy is what its eye may see — a foe's PP and the moves its Transform took
-//! never, a volatile no line shows never, an Illusion's disguise to the ones it fools.
+//! The public events (DESIGN.md §48.4.5, E1-E2): the trace's events rendered for every observer
+//! by the views' rules. Recording them changes nothing in the battle, they follow one another
+//! turn by turn, and each observer's copy is what its eye may see — a foe's HP as the format
+//! shares it, its PP and the moves its Transform took never, a volatile no line shows never, an
+//! Illusion's disguise to the ones it fools.
 
 #[path = "support/choices.rs"]
 mod choices;
@@ -13,12 +14,12 @@ use std::sync::Arc;
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
-use pokemon_battle_engine::events::{BattleEvent, EventMode, EventRecord, Lasts};
+use pokemon_battle_engine::events::{BattleEvent, EventMode, EventRecord, Lasts, SwitchKind};
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, SideState, Stat, VolatileConditionKind};
-use pokemon_battle_engine::view::Observer;
+use pokemon_battle_engine::view::{Hp, Observer};
 use policy::{Policy, advance, start_battle};
 
 /// Singles and doubles, of the newest generation and of older ones.
@@ -81,15 +82,40 @@ fn recording_the_events_changes_nothing_in_the_battle() {
 #[test]
 fn records_follow_one_another_and_no_observer_sees_more_than_its_eye_may() {
     for format_id in FORMATS {
-        let (_, _, records) = play(format_id, EventMode::On);
-        let mut turn = 0;
+        let (states, _, records) = play(format_id, EventMode::On);
+        let side = |pokemon: PokemonId| states[0].pokemon(pokemon).expect("a Pokémon").side;
+        // The battle starts at turn 1's request, whose start came before.
+        let mut turn = states[0].turn;
         for (index, record) in records.iter().enumerate() {
             assert_eq!(record.seq() as usize, index, "{format_id}: {record:?}");
-            assert!(
-                record.turn() >= turn,
-                "{format_id}: {record:?} after turn {turn}"
-            );
-            turn = record.turn();
+            // Each turn starts once, the next after the last, and labels what follows.
+            if let BattleEvent::TurnStarted { turn: started } = record.omniscient() {
+                assert_eq!(*started, turn + 1, "{format_id}: {record:?}");
+                turn = *started;
+            }
+            assert_eq!(record.turn(), turn, "{format_id}: {record:?}");
+            // A Pokémon's HP: exact to its side, as the format shares it to the others (all
+            // these formats' by percentage).
+            if let BattleEvent::Damaged { pokemon, .. } | BattleEvent::Healed { pokemon, .. } =
+                record.omniscient()
+            {
+                let own = Observer::Side(side(*pokemon));
+                let foe = Observer::Side(side(*pokemon).other());
+                for (eye, exact) in [(own, true), (foe, false), (SPECTATOR, false)] {
+                    match record.seen_by(eye) {
+                        Some(BattleEvent::Damaged { hp, .. } | BattleEvent::Healed { hp, .. }) => {
+                            assert_eq!(
+                                matches!(hp, Hp::Exact { .. }),
+                                exact,
+                                "{format_id}: {eye:?}: {record:?}"
+                            )
+                        }
+                        // Regenerator's heal as its holder leaves, to its side alone.
+                        None => assert!(!exact, "{format_id}: {eye:?}: {record:?}"),
+                        other => panic!("{format_id}: {eye:?}: {other:?}"),
+                    }
+                }
+            }
             let [p1, p2, spectator] = [P1, P2, SPECTATOR].map(|eye| record.seen_by(eye));
             // What a spectator sees, each player sees as much of.
             if spectator.is_some() {
@@ -178,6 +204,44 @@ fn turn(engine: &mut BattleEngine) -> Vec<EventRecord> {
     engine.submit_turn_choices(choices).expect("the choices");
     while let EngineStep::Progressed { .. } = engine.step().expect("a step") {}
     engine.take_events()
+}
+
+#[test]
+fn the_leads_come_in_before_the_first_turn_starts_an_illusion_in_its_disguise() {
+    let mut engine = illusion_battle(&["Harden"]);
+    let records = engine.take_events();
+    let kinds: Vec<_> = records.iter().map(EventRecord::omniscient).collect();
+    let [
+        BattleEvent::SwitchedIn {
+            pokemon: ZOROARK,
+            kind: SwitchKind::Lead,
+            details: own,
+            ..
+        },
+        BattleEvent::SwitchedIn { pokemon: FOE, .. },
+        BattleEvent::TurnStarted { turn: 1 },
+    ] = kinds[..]
+    else {
+        panic!("{kinds:#?}");
+    };
+    assert!(records[..2].iter().all(|record| record.turn() == 0));
+    let zoroark = engine.state().pokemon(ZOROARK).expect("Zoroark");
+    let snorlax = engine.state().pokemon(SNORLAX).expect("Snorlax");
+    assert_eq!(own.species, zoroark.species);
+    for eye in [P2, SPECTATOR] {
+        let Some(BattleEvent::SwitchedIn {
+            pokemon, details, ..
+        }) = records[0].seen_by(eye)
+        else {
+            panic!("{eye:?}: {:?}", records[0]);
+        };
+        // The disguise's species and gender, Zoroark's own level and HP.
+        assert_eq!(*pokemon, SNORLAX);
+        assert_eq!(details.species, snorlax.species);
+        assert_eq!(details.gender, snorlax.gender);
+        assert_eq!(details.level, zoroark.level);
+        assert_eq!(details.hp, own.hp);
+    }
 }
 
 #[test]

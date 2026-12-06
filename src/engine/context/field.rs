@@ -228,12 +228,16 @@ impl<'a> BattleContext<'a> {
             } else {
                 // The wish's `-heal` line at full HP (Lunar Dance giving back PP alone):
                 // Showdown shows it, the HP as it was (DESIGN.md R-M8-87).
-                let hp = self.state.pokemon(pokemon).map_or(0, |p| p.hp);
+                let (hp, max_hp) = self
+                    .state
+                    .pokemon(pokemon)
+                    .map_or((0, 0), |p| (p.hp, p.max_hp));
                 self.trace.push(crate::engine::TraceEvent::HealApplied {
                     target: pokemon,
                     amount: 0,
                     hp_before: hp,
                     hp_after: hp,
+                    max_hp,
                     source: crate::engine::EffectSource::Move {
                         pokemon,
                         move_id: match kind {

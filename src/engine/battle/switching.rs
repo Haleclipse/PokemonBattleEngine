@@ -517,12 +517,16 @@ impl BattleEngine {
         context.take_disguise(incoming);
         context.species_before_switch_in(incoming);
         let seen_as = self.seen_as(incoming);
+        let Some(sighting) = self.state.pokemon(incoming).map(crate::engine::sighting_of) else {
+            return Ok(());
+        };
         self.trace.push(TraceEvent::Switched {
             side: spec.side,
             position,
             outgoing,
             incoming,
             seen_as,
+            sighting,
         });
         Ok(())
     }
@@ -624,12 +628,16 @@ impl BattleEngine {
                         BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
                     context.take_disguise(*lead);
                     context.species_before_switch_in(*lead);
-                    if let Some(position) = self.rules.topology.position(side, slot as u8) {
+                    if let Some(position) = self.rules.topology.position(side, slot as u8)
+                        && let Some(sighting) =
+                            self.state.pokemon(*lead).map(crate::engine::sighting_of)
+                    {
                         let seen_as = self.seen_as(*lead);
                         self.trace.push(TraceEvent::LeadSentOut {
                             pokemon: *lead,
                             position,
                             seen_as,
+                            sighting,
                         });
                     }
                 }

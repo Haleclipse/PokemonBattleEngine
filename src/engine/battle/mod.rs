@@ -414,7 +414,14 @@ impl BattleEngine {
         /// trace's mode does not change them, nor they the battle. A `rewind` keeps the mode; a
         /// `restore`d battle starts with them off.
         pub fn set_event_mode(&mut self, mode: crate::events::EventMode) {
-            self.trace.set_event_mode(mode, self.state.turn);
+            // The turn the records start in: none before the leads come in, whose events come
+            // before the first turn's start (Showdown's `turn|1`).
+            let started = self
+                .state
+                .pokemon_ids()
+                .any(|pokemon| self.state.knowledge.has_appeared(pokemon));
+            let turn = if started { self.state.turn } else { 0 };
+            self.trace.set_event_mode(mode, turn);
         }
     );
 

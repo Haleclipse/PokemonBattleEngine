@@ -15,6 +15,7 @@ use pokemon_battle_engine::engine::{
     MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice, SideChoice, SlotChoice,
     TraceEvent, two_turn,
 };
+use pokemon_battle_engine::events::{BattleEvent, SwitchKind};
 use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
@@ -700,7 +701,7 @@ pub(super) fn replay_pinned(
                 report.actions_replayed = marks.3;
                 report.frames_compared = marks.4;
                 report.rust_frames.truncate(marks.5);
-                compiled.log.truncate(marks.6);
+                cut_log(&mut compiled, marks.6);
                 compiled.engine = restore_with_tape(&compiled, &snapshot, tape);
                 compiled
                     .engine
@@ -726,7 +727,40 @@ pub(super) fn replay_pinned(
         .iter()
         .map(|event| format!("{event:?}"))
         .collect();
+    event_stream_diffs(&mut report, &compiled);
     report
+}
+
+/// The public events the replay's engines rendered make one stream (DESIGN.md §48.4.5): the
+/// leads came in, and each turn started once, after the last — across every engine the replay
+/// restored, probed and threw away.
+fn event_stream_diffs(report: &mut ReplayReport, compiled: &Compiled) {
+    let mut turn = 0;
+    for (_, record) in &compiled.events {
+        if let BattleEvent::TurnStarted { turn: started } = record.omniscient() {
+            if *started != turn + 1 {
+                report
+                    .divergences
+                    .push(format!("events: turn {started} started after turn {turn}"));
+                return;
+            }
+            turn = *started;
+        }
+    }
+    let leads = compiled.events.iter().any(|(_, record)| {
+        matches!(
+            record.omniscient(),
+            BattleEvent::SwitchedIn {
+                kind: SwitchKind::Lead,
+                ..
+            }
+        )
+    });
+    if !leads {
+        report
+            .divergences
+            .push("events: no lead came in".to_string());
+    }
 }
 
 /// Drives a boundary from the answered request and compares its frame (DESIGN.md §31.5): a
@@ -789,10 +823,13 @@ pub(super) fn drive_and_compare(
     };
     if !untick.is_empty() {
         let (snapshot, party, pending_swaps, divergences, actions, log) = driven_from;
-        compiled.log.truncate(log);
+        cut_log(compiled, log);
         compiled.engine =
             BattleEngine::restore(compiled.rules.clone(), compiled.dex.clone(), snapshot)
                 .expect("restore");
+        compiled
+            .engine
+            .set_event_mode(pokemon_battle_engine::events::EventMode::On);
         compiled.party = party;
         compiled.pending_swaps = pending_swaps;
         report.divergences.truncate(divergences);
@@ -2453,7 +2490,12 @@ pub(super) fn drive_to_boundary(
         if search.chosen.is_none() {
             'backtrack: for from in (0..steps.len()).rev() {
                 for tape in steps[from].alternatives.clone() {
-                    let (engine, rebuilt, events) = replay_steps(compiled, &steps, from, &tape);
+                    let RebuiltSteps {
+                        engine,
+                        steps: rebuilt,
+                        events,
+                        records,
+                    } = replay_steps(compiled, &steps, from, &tape);
                     // Candidates restored from the rebuilt step's snapshot trace from 0.
                     let again = search_rolls(
                         compiled,
@@ -2469,8 +2511,9 @@ pub(super) fn drive_to_boundary(
                     );
                     if again.chosen.is_some() {
                         // The log takes the rebuilt steps' events in place of the old ones.
-                        compiled.log.truncate(steps[from].log_len);
+                        cut_log(compiled, steps[from].log_len);
                         compiled.log.extend(events);
+                        compiled.events.extend(records);
                         steps = rebuilt;
                         search = again;
                         break 'backtrack;

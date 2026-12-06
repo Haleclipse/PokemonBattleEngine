@@ -1097,7 +1097,10 @@ impl<'a> BattleContext<'a> {
         if !self.state.swap_positions(side, user, other) {
             return Err(ConditionApplyError::NothingToDo);
         }
-        self.trace.push(TraceEvent::PositionsSwapped { side });
+        self.trace.push(TraceEvent::PositionsSwapped {
+            side,
+            pokemon: [user, other],
+        });
         // Gen 8+ Healing Wish / Lunar Dance (`onSwap`, the partner's `Swap` first): a wish
         // waiting on a slot heals the Pokémon moved into it, if it needs it (DESIGN.md R-M8-86).
         if self.rules.conditions.self_faint.slot_heal == crate::rules::SlotHealRules::WhenNeeded {

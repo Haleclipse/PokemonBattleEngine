@@ -15,6 +15,7 @@ use pokemon_battle_engine::engine::{
     MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice, SideChoice, SlotChoice,
     TraceEvent, two_turn,
 };
+use pokemon_battle_engine::events::EventMode;
 use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
@@ -89,7 +90,12 @@ pub(super) fn restore_with_tape(
         );
         snapshot = back;
     }
-    BattleEngine::restore(compiled.rules.clone(), compiled.dex.clone(), snapshot).expect("restore")
+    let mut engine = BattleEngine::restore(compiled.rules.clone(), compiled.dex.clone(), snapshot)
+        .expect("restore");
+    // Every engine the replay runs renders the public events (DESIGN.md §48.4.5), under the
+    // renderer's own checks; the log keeps them in step with the trace (`flush_trace`).
+    engine.set_event_mode(EventMode::On);
+    engine
 }
 
 /// Which of `candidates` a random target draw picked, from the target the `move` line names:

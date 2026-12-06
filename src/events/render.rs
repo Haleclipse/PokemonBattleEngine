@@ -4,18 +4,19 @@
 
 use crate::dex::ResolvedDex;
 use crate::engine::{
-    AbilityChangeLine, BeforeMoveBlockReason, CanMoveResult, CureReason, EffectSource,
+    self, AbilityChangeLine, BeforeMoveBlockReason, CanMoveResult, CureReason, EffectSource,
     HitBlockReason, MoveFailReason, TraceEvent,
 };
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SpeciesId};
 use crate::rules::ResolvedRules;
 use crate::state::{
-    BattleState, CallSource, Disclosure, FieldConditionKind, VolatileConditionKind,
+    BattleState, CallSource, Disclosure, FieldConditionKind, Gender, Sighting,
+    VolatileConditionKind,
 };
-use crate::view::Eye;
+use crate::view::{self, Eye, Hp};
 
 use super::battle_event::{
-    BattleEvent, BlockReason, CantReason, Cause, FailReason, ItemLoss, Lasts,
+    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, SwitchKind,
 };
 
 /// Whether `event` may show an observer something: the log notes it as it is pushed, the
@@ -25,8 +26,7 @@ use super::battle_event::{
 pub(crate) fn noted(event: &TraceEvent) -> bool {
     matches!(
         event,
-        TraceEvent::TurnStarted { .. }
-            | TraceEvent::Upkeep
+        TraceEvent::Upkeep
             | TraceEvent::BattleFinished { .. }
             | TraceEvent::MoveUsed { .. }
             | TraceEvent::BeforeMoveResolved {
@@ -49,7 +49,20 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::PpSpent { .. }
             | TraceEvent::PpRestored { .. }
             | TraceEvent::PpReduced { .. }
+            | TraceEvent::LeadSentOut { .. }
+            | TraceEvent::Switched { .. }
+            | TraceEvent::DraggedOut { .. }
+            | TraceEvent::LeftTheField { .. }
             | TraceEvent::Fainted { .. }
+            | TraceEvent::Revived { .. }
+            | TraceEvent::IllusionEnded { .. }
+            | TraceEvent::PositionsSwapped { .. }
+            | TraceEvent::DamageApplied { .. }
+            | TraceEvent::HpCostPaid { .. }
+            | TraceEvent::HealApplied { .. }
+            | TraceEvent::HpSet { .. }
+            | TraceEvent::DynamaxStarted { .. }
+            | TraceEvent::DynamaxEnded { .. }
             | TraceEvent::StatusApplied { .. }
             | TraceEvent::StatusCured { .. }
             | TraceEvent::StatChanged { .. }
@@ -89,11 +102,13 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
 }
 
 /// The battle as an event is rendered: the state with its knowledge up to the event (the
-/// disclosures pushed before it learned, its own not yet), the rules, the dex.
+/// disclosures pushed before it learned, its own not yet), the rules, the dex; the Pokémon a drag
+/// just picked to come in.
 pub(crate) struct Renderer<'a> {
     pub(crate) state: &'a BattleState,
     pub(crate) rules: &'a ResolvedRules,
     pub(crate) dex: &'a ResolvedDex,
+    pub(crate) dragged: Option<PokemonId>,
 }
 
 impl Renderer<'_> {
@@ -263,8 +278,109 @@ impl Renderer<'_> {
                 cause: cause(source),
             },
 
+            TraceEvent::LeadSentOut {
+                pokemon,
+                position,
+                seen_as,
+                sighting,
+            } => BattleEvent::SwitchedIn {
+                pokemon: self.shown(eye, *pokemon, *seen_as),
+                position: *position,
+                details: self.details(eye, *pokemon, *seen_as, sighting),
+                kind: SwitchKind::Lead,
+            },
+            TraceEvent::Switched {
+                position,
+                incoming,
+                seen_as,
+                sighting,
+                ..
+            } => BattleEvent::SwitchedIn {
+                pokemon: self.shown(eye, *incoming, *seen_as),
+                position: *position,
+                details: self.details(eye, *incoming, *seen_as, sighting),
+                kind: if self.dragged == Some(*incoming) {
+                    SwitchKind::Drag
+                } else {
+                    SwitchKind::Switch
+                },
+            },
+            TraceEvent::LeftTheField {
+                pokemon, seen_as, ..
+            } => BattleEvent::Left {
+                pokemon: self.shown(eye, *pokemon, *seen_as),
+            },
             TraceEvent::Fainted { pokemon, .. } => BattleEvent::Fainted {
                 pokemon: id(pokemon),
+            },
+            // Off the field, as itself.
+            TraceEvent::Revived { pokemon, sighting } => BattleEvent::Revived {
+                pokemon: *pokemon,
+                hp: self.hp(eye, *pokemon, sighting.hp, sighting.max_hp),
+            },
+            TraceEvent::IllusionEnded {
+                holder,
+                disguise,
+                sighting,
+            } => BattleEvent::IllusionEnded {
+                disguise: *disguise,
+                pokemon: *holder,
+                details: self.details(eye, *holder, *holder, sighting),
+            },
+            TraceEvent::PositionsSwapped { side, pokemon } => BattleEvent::PositionsSwapped {
+                side: *side,
+                pokemon: pokemon.map(|pokemon| self.id(eye, pokemon)),
+            },
+            TraceEvent::DamageApplied {
+                target,
+                hp_after,
+                max_hp,
+                source,
+                ..
+            }
+            | TraceEvent::HpCostPaid {
+                target,
+                hp_after,
+                max_hp,
+                source,
+                ..
+            } => BattleEvent::Damaged {
+                pokemon: id(target),
+                hp: self.hp(eye, *target, *hp_after, *max_hp),
+                cause: cause(source),
+            },
+            // Regenerator heals in silence as its holder leaves.
+            TraceEvent::HealApplied {
+                target,
+                source:
+                    EffectSource::Ability {
+                        ability: AbilityId::REGENERATOR,
+                        ..
+                    },
+                ..
+            } if !self.knows(eye, *target) => return None,
+            // A Dynamax's HP comes as a silent heal (`-heal|p|…|[silent]`), its max HP with it.
+            TraceEvent::HealApplied {
+                target,
+                hp_after,
+                max_hp,
+                source,
+                ..
+            } => BattleEvent::Healed {
+                pokemon: id(target),
+                hp: self.hp(eye, *target, *hp_after, *max_hp),
+                cause: cause(source),
+            },
+            TraceEvent::HpSet {
+                target,
+                hp_after,
+                max_hp,
+                source,
+                ..
+            } => BattleEvent::HpSet {
+                pokemon: id(target),
+                hp: self.hp(eye, *target, *hp_after, *max_hp),
+                cause: cause(source),
             },
             TraceEvent::StatusApplied {
                 target,
@@ -308,19 +424,15 @@ impl Renderer<'_> {
                 cause: cause(source),
             },
             TraceEvent::VolatileStarted { target, kind } => {
-                let lasts = if self.knows(eye, *target) {
-                    Lasts::UntilEnded
-                } else if self.volatile_unseen(*kind) {
-                    return None;
-                } else {
-                    self.lasts(*kind)
-                };
-                BattleEvent::VolatileStarted {
-                    pokemon: id(target),
-                    kind: *kind,
-                    lasts,
-                }
+                self.volatile_started(eye, *target, *kind)?
             }
+            TraceEvent::DynamaxStarted { pokemon } => {
+                self.volatile_started(eye, *pokemon, VolatileConditionKind::Dynamax)?
+            }
+            TraceEvent::DynamaxEnded { pokemon } => BattleEvent::VolatileEnded {
+                pokemon: id(pokemon),
+                kind: VolatileConditionKind::Dynamax,
+            },
             TraceEvent::VolatileEnded { target, kind, seen } => {
                 let shown = *seen
                     && !self
@@ -623,6 +735,73 @@ impl Renderer<'_> {
             | MoveFailReason::Desync
             | MoveFailReason::Unsupported => return None,
         })
+    }
+
+    fn volatile_started(
+        &self,
+        eye: Eye,
+        pokemon: PokemonId,
+        kind: VolatileConditionKind,
+    ) -> Option<BattleEvent> {
+        let lasts = if self.knows(eye, pokemon) {
+            Lasts::UntilEnded
+        } else if self.volatile_unseen(kind) {
+            return None;
+        } else {
+            self.lasts(kind)
+        };
+        Some(BattleEvent::VolatileStarted {
+            pokemon: self.id(eye, pokemon),
+            kind,
+            lasts,
+        })
+    }
+
+    /// `pokemon`'s HP as `eye` sees it: exactly where it knows the side, else as the format
+    /// shares it.
+    fn hp(&self, eye: Eye, pokemon: PokemonId, hp: u16, max: u16) -> Hp {
+        if self.knows(eye, pokemon) {
+            return Hp::Exact { hp, max };
+        }
+        view::shared_hp(self.rules.hp_report, hp, max)
+    }
+
+    /// The Pokémon `eye` sees coming in: `pokemon` itself where it knows the side, else
+    /// `seen_as`, the disguise its Illusion shows.
+    fn shown(&self, eye: Eye, pokemon: PokemonId, seen_as: PokemonId) -> PokemonId {
+        if self.knows(eye, pokemon) {
+            pokemon
+        } else {
+            seen_as
+        }
+    }
+
+    /// `pokemon`'s details as `eye` sees it come into view (`sighting`), as `seen_as`: the
+    /// disguise's species and gender, its own level, HP, status and Tera.
+    fn details(
+        &self,
+        eye: Eye,
+        pokemon: PokemonId,
+        seen_as: PokemonId,
+        sighting: &Sighting,
+    ) -> Details {
+        let shown = self.shown(eye, pokemon, seen_as);
+        let species = if shown == pokemon {
+            sighting.species
+        } else {
+            self.state.pokemon(shown).and_then(engine::species_of)
+        };
+        Details {
+            species: species.map(|species| self.species(eye, pokemon, species)),
+            level: sighting.level,
+            gender: self
+                .state
+                .pokemon(shown)
+                .map_or(Gender::Genderless, |shown| shown.gender),
+            hp: self.hp(eye, pokemon, sighting.hp, sighting.max_hp),
+            status: sighting.status,
+            terastallized: sighting.terastallized,
+        }
     }
 
     /// What called a move (`[from]`): the caller is its user's.

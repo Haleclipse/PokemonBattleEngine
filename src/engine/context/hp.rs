@@ -24,10 +24,12 @@ impl<'a> BattleContext<'a> {
         let before = pokemon.hp;
         pokemon.hp = hp.clamp(1, pokemon.max_hp);
         let after = pokemon.hp;
+        let max_hp = pokemon.max_hp;
         self.trace.push(TraceEvent::HpSet {
             target,
             hp_before: before,
             hp_after: after,
+            max_hp,
             source,
         });
     }
@@ -48,6 +50,7 @@ impl<'a> BattleContext<'a> {
         let applied = amount.min(before);
         pokemon.hp -= applied;
         let after = pokemon.hp;
+        let max_hp = pokemon.max_hp;
         // Showdown `hurtThisTurn` (Assurance), set by every `spreadDamage` that took HP — not by
         // `directDamage` (Struggle's recoil, a Substitute's HP).
         if applied > 0 && !kind.is_direct() {
@@ -74,6 +77,7 @@ impl<'a> BattleContext<'a> {
                 amount: applied,
                 hp_before: before,
                 hp_after: after,
+                max_hp,
                 source,
             }
         } else {
@@ -82,6 +86,7 @@ impl<'a> BattleContext<'a> {
                 amount: applied,
                 hp_before: before,
                 hp_after: after,
+                max_hp,
                 source,
             }
         });
@@ -352,11 +357,13 @@ impl<'a> BattleContext<'a> {
             .saturating_add(request.amount)
             .min(pokemon.max_hp);
         pokemon.hp = to;
+        let max_hp = pokemon.max_hp;
         self.trace.push(TraceEvent::HealApplied {
             target: request.target,
             amount: to - from,
             hp_before: from,
             hp_after: to,
+            max_hp,
             source: request.source,
         });
         HealResult::Applied { from, to }

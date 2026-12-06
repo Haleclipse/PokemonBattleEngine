@@ -15,6 +15,7 @@ use pokemon_battle_engine::engine::{
     MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice, SideChoice, SlotChoice,
     TraceEvent, two_turn,
 };
+use pokemon_battle_engine::events::EventRecord;
 use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
@@ -215,6 +216,9 @@ pub struct Compiled {
     /// an empty trace, and the log keeps what the engines before it traced. A rollback to an
     /// earlier snapshot cuts the log back to its length then (R-M10-6).
     pub log: Vec<TraceEvent>,
+    /// The public events the engines rendered (DESIGN.md §48.4.5), each with the log's length
+    /// as it was moved here (`flush_trace`): cut back with the log (`cut_log`).
+    pub events: Vec<(usize, EventRecord)>,
 }
 
 /// Moves the current engine's trace into the battle's log (`Compiled::log`). Done as each step
@@ -223,6 +227,18 @@ pub struct Compiled {
 pub(super) fn flush_trace(compiled: &mut Compiled) {
     let events = compiled.engine.take_trace_events();
     compiled.log.extend(events);
+    let at = compiled.log.len();
+    let records = compiled.engine.take_events();
+    compiled
+        .events
+        .extend(records.into_iter().map(|record| (at, record)));
+}
+
+/// Cuts the battle's log back to `len` (a step's start, where it was flushed), the public events
+/// with it.
+pub(super) fn cut_log(compiled: &mut Compiled, len: usize) {
+    compiled.log.truncate(len);
+    compiled.events.retain(|(at, _)| *at <= len);
 }
 
 /// The engine id of the Pokémon Showdown calls `who` (by side and the name it gives it).
@@ -299,7 +315,7 @@ pub(super) fn follow_position_swaps(compiled: &mut Compiled, from: usize) {
     let sides: Vec<SideId> = compiled.engine.trace().events()[from..]
         .iter()
         .filter_map(|event| match event {
-            TraceEvent::PositionsSwapped { side } => Some(*side),
+            TraceEvent::PositionsSwapped { side, .. } => Some(*side),
             _ => None,
         })
         .collect();
@@ -645,6 +661,7 @@ pub(super) fn compile_format(scenario: &Scenario, format_id: &str) -> Compiled {
         teams,
         preview,
         log: Vec::new(),
+        events: Vec::new(),
     }
 }
 
@@ -721,6 +738,7 @@ pub fn compile(scenario: &Scenario) -> Compiled {
         pending_swaps: Vec::new(),
         preview: None,
         log: Vec::new(),
+        events: Vec::new(),
         party: teams.clone(),
         labels: [
             scenario

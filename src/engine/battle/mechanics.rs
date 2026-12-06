@@ -213,11 +213,16 @@ impl BattleEngine {
                 holder.max_hp = max_hp.max(1);
                 holder.hp = hp.min(holder.max_hp);
             }
+            let (hp, max_hp) = self
+                .state
+                .pokemon(pokemon)
+                .map_or((0, 0), |p| (p.hp, p.max_hp));
             self.trace.push(TraceEvent::HealApplied {
                 target: pokemon,
                 amount: 0,
                 hp_before: 0,
-                hp_after: self.state.pokemon(pokemon).map_or(0, |p| p.hp),
+                hp_after: hp,
+                max_hp,
                 source: EffectSource::Rule,
             });
         }
@@ -240,11 +245,16 @@ impl BattleEngine {
             holder.max_hp = base_max_hp;
             holder.hp = hp.min(base_max_hp);
         }
+        let (hp, max_hp) = self
+            .state
+            .pokemon(pokemon)
+            .map_or((0, 0), |p| (p.hp, p.max_hp));
         self.trace.push(TraceEvent::HealApplied {
             target: pokemon,
             amount: 0,
             hp_before: 0,
-            hp_after: self.state.pokemon(pokemon).map_or(0, |p| p.hp),
+            hp_after: hp,
+            max_hp,
             source: EffectSource::Rule,
         });
     }

@@ -159,9 +159,12 @@ pub enum TraceEvent {
         to: crate::ids::AbilityId,
         line: AbilityChangeLine,
     },
-    /// Illusion's `onEnd`: the holder is seen as itself (`replace`, `-end|…|Illusion`).
+    /// Illusion's `onEnd`: the holder is seen as itself (`replace`, `-end|…|Illusion`), no
+    /// longer as `disguise`; `sighting` what its details then show.
     IllusionEnded {
         holder: PokemonId,
+        disguise: PokemonId,
+        sighting: crate::state::Sighting,
     },
     /// Showdown `transformInto` (`-transform|user|target`, Imposter's `[from] ability:`).
     Transformed {
@@ -288,9 +291,11 @@ pub enum TraceEvent {
         users: (PokemonId, MoveId),
         move_id: MoveId,
     },
-    /// Ally Switch traded two Pokémon's slots (`-swap`, DESIGN.md §42.4).
+    /// Ally Switch traded two Pokémon's slots (`-swap`, DESIGN.md §42.4): the user's and its
+    /// partner's.
     PositionsSwapped {
         side: crate::ids::SideId,
+        pokemon: [PokemonId; 2],
     },
     /// Mimic or Sketch rewrote a move slot (DESIGN.md §42.5).
     MoveSlotsRewritten {
@@ -514,6 +519,8 @@ pub enum TraceEvent {
         amount: u16,
         hp_before: u16,
         hp_after: u16,
+        /// The max HP the HP is out of (DESIGN.md §48.4.5): a Dynamax changes it.
+        max_hp: u16,
         source: EffectSource,
     },
     HealApplied {
@@ -521,6 +528,8 @@ pub enum TraceEvent {
         amount: u16,
         hp_before: u16,
         hp_after: u16,
+        /// The max HP the HP is out of (DESIGN.md §48.4.5): a Dynamax changes it.
+        max_hp: u16,
         source: EffectSource,
     },
     /// Showdown `sethp` (`-sethp`, Pain Split): the HP set outright — no damage or heal event,
@@ -529,6 +538,7 @@ pub enum TraceEvent {
         target: PokemonId,
         hp_before: u16,
         hp_after: u16,
+        max_hp: u16,
         source: EffectSource,
     },
     /// A move's HP price (`DamageKind::Cost`), committed by `apply_damage` as `DamageApplied`
@@ -538,6 +548,8 @@ pub enum TraceEvent {
         amount: u16,
         hp_before: u16,
         hp_after: u16,
+        /// The max HP the HP is out of (DESIGN.md §48.4.5): a Dynamax changes it.
+        max_hp: u16,
         source: EffectSource,
     },
     SubstituteDamaged {
@@ -850,6 +862,8 @@ pub enum TraceEvent {
         incoming: PokemonId,
         /// The Pokémon observers see come in: `incoming`, or the disguise its Illusion shows.
         seen_as: PokemonId,
+        /// `incoming` as it comes in, its own species included (DESIGN.md §48.4.5).
+        sighting: crate::state::Sighting,
     },
     /// A lead takes its place as the battle starts (Showdown `start`'s `|switch|`, DESIGN.md
     /// R-M10-16): what `Switched` is for a Pokémon that comes in later.
@@ -858,6 +872,8 @@ pub enum TraceEvent {
         position: PositionId,
         /// The Pokémon observers see come in: the lead, or the disguise its Illusion shows.
         seen_as: PokemonId,
+        /// The lead as it comes in, its own species included (DESIGN.md §48.4.5).
+        sighting: crate::state::Sighting,
     },
     /// The Pokémon is leaving the field (before its `SwitchOut`): what observers last see of it
     /// — under `seen_as`, the disguise, for an Illusion's holder — before a heal it takes as it
@@ -1197,7 +1213,7 @@ impl TraceEvent {
             })),
             // The holder is seen as itself.
             // `-end|holder|Illusion` names the ability.
-            Self::IllusionEnded { holder } => [
+            Self::IllusionEnded { holder, .. } => [
                 Some(Disclosure::Appeared {
                     pokemon: *holder,
                     seen_as: *holder,
@@ -1787,8 +1803,8 @@ impl BattleTrace {
         }
     }
 
-    /// Notes the public events from now on (`On`, a battle at `turn`), or stops, dropping the
-    /// ones not taken (`Off`).
+    /// Notes the public events from now on (`On`, a battle whose turn `turn` has started, 0 for
+    /// none yet), or stops, dropping the ones not taken (`Off`).
     pub(crate) fn set_event_mode(&mut self, mode: crate::events::EventMode, turn: u32) {
         match mode {
             crate::events::EventMode::On if self.log.is_none() => {
@@ -1801,14 +1817,14 @@ impl BattleTrace {
 
     /// Renders the events noted since control last went back, the state's knowledge learning
     /// the disclosures in order with them (DESIGN.md §48.4.5); `false`, with nothing done, where
-    /// there are none.
+    /// the trace notes none.
     pub(crate) fn render_events(
         &mut self,
         state: &mut crate::state::BattleState,
         rules: &crate::rules::ResolvedRules,
         dex: &crate::dex::ResolvedDex,
     ) -> bool {
-        let Some(log) = self.log.as_mut().filter(|log| log.has_pending()) else {
+        let Some(log) = self.log.as_mut() else {
             return false;
         };
         log.render(&self.disclosed, state, rules, dex);

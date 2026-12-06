@@ -8,7 +8,9 @@ mod log;
 mod record;
 mod render;
 
-pub use battle_event::{BattleEvent, BlockReason, CantReason, Cause, FailReason, ItemLoss, Lasts};
+pub use battle_event::{
+    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, SwitchKind,
+};
 pub use record::{EventMode, EventRecord};
 
 pub(crate) use log::EventLog;

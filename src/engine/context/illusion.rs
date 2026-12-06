@@ -49,9 +49,14 @@ impl<'a> BattleContext<'a> {
             .state
             .pokemon_mut(pokemon)
             .and_then(|holder| holder.illusion.take());
-        if lifted.is_some() {
-            self.trace
-                .push(TraceEvent::IllusionEnded { holder: pokemon });
+        if let Some(disguise) = lifted
+            && let Some(sighting) = self.state.pokemon(pokemon).map(crate::engine::sighting_of)
+        {
+            self.trace.push(TraceEvent::IllusionEnded {
+                holder: pokemon,
+                disguise,
+                sighting,
+            });
         }
     }
 }

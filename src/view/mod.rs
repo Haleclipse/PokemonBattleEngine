@@ -542,11 +542,7 @@ impl<'a> PokemonView<'a> {
             Some(sighting) => (sighting.hp, sighting.max_hp),
             _ => (hp, max),
         };
-        match self.view.engine.rules().hp_report {
-            crate::rules::HpReport::Exact => Hp::Exact { hp, max },
-            crate::rules::HpReport::Percentage => Hp::Percent(shared_percent(hp, max)),
-            crate::rules::HpReport::Pixels => Hp::Pixels(shared_pixels(hp, max)),
-        }
+        shared_hp(self.view.engine.rules().hp_report, hp, max)
     }
 
     /// Whether it fainted: off the field, to an observer that does not know its side, whether
@@ -707,6 +703,15 @@ impl<'a> FieldView<'a> {
             .iter()
             .map(|condition| condition.kind())
             .filter(|kind| *kind != FieldConditionKind::EchoedVoice)
+    }
+}
+
+/// HP as the format shares it with the other side and spectators (`HpReport`).
+pub(crate) fn shared_hp(report: crate::rules::HpReport, hp: u16, max: u16) -> Hp {
+    match report {
+        crate::rules::HpReport::Exact => Hp::Exact { hp, max },
+        crate::rules::HpReport::Percentage => Hp::Percent(shared_percent(hp, max)),
+        crate::rules::HpReport::Pixels => Hp::Pixels(shared_pixels(hp, max)),
     }
 }
 

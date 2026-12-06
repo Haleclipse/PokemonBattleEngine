@@ -107,11 +107,9 @@ fn turn(rules: &ResolvedRules, engine: &mut BattleEngine) {
 }
 
 fn lifted(engine: &BattleEngine) -> bool {
-    engine
-        .trace()
-        .events()
-        .iter()
-        .any(|event| matches!(event, TraceEvent::IllusionEnded { holder } if *holder == ZOROARK))
+    engine.trace().events().iter().any(
+        |event| matches!(event, TraceEvent::IllusionEnded { holder, .. } if *holder == ZOROARK),
+    )
 }
 
 #[test]
@@ -187,7 +185,9 @@ fn it_comes_back_in_disguised() {
         .trace()
         .events()
         .iter()
-        .filter(|event| matches!(event, TraceEvent::IllusionEnded { holder } if *holder == ZOROARK))
+        .filter(
+            |event| matches!(event, TraceEvent::IllusionEnded { holder, .. } if *holder == ZOROARK),
+        )
         .count();
     assert_eq!(disguised_again, 2);
 }

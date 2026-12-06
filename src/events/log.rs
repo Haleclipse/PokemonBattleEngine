@@ -7,9 +7,10 @@ use crate::dex::ResolvedDex;
 use crate::engine::{BeforeMoveBlockReason, CanMoveResult, MoveFailReason, TraceEvent};
 use crate::ids::{PokemonId, SideId};
 use crate::rules::ResolvedRules;
-use crate::state::{BattleState, Disclosure};
+use crate::state::{BattlePhase, BattleState, Disclosure};
 use crate::view::{Eye, Observer};
 
+use super::battle_event::BattleEvent;
 use super::record::EventRecord;
 use super::render::{self, Renderer};
 
@@ -20,10 +21,12 @@ pub(crate) struct EventLog {
     pending: Vec<(usize, TraceEvent)>,
     records: Vec<EventRecord>,
     next_seq: u32,
-    /// The turn the records happen in: the last one started.
+    /// The turn the records happen in: the last one started (0 before the first).
     turn: u32,
     /// A `cant` a BeforeMove verdict rendered, which the move's `MoveFailed` repeats.
     cant: Option<PokemonId>,
+    /// The Pokémon a drag picked, whose switch-in comes next.
+    dragged: Option<PokemonId>,
 }
 
 /// The eyes an event is rendered for: the omniscient one, then P1's, P2's and a spectator's.
@@ -35,7 +38,7 @@ const EYES: [Eye; 4] = [
 ];
 
 impl EventLog {
-    /// An empty log of a battle at `turn`.
+    /// An empty log of a battle whose turn `turn` has started (0: none yet).
     pub(crate) fn new(turn: u32) -> Self {
         Self {
             pending: Vec::new(),
@@ -43,6 +46,7 @@ impl EventLog {
             next_seq: 0,
             turn,
             cant: None,
+            dragged: None,
         }
     }
 
@@ -53,12 +57,10 @@ impl EventLog {
         }
     }
 
-    pub(crate) fn has_pending(&self) -> bool {
-        !self.pending.is_empty()
-    }
-
     /// Renders the events noted, in order: the state's knowledge learns each one's preceding
-    /// `disclosed` before it is rendered, and the rest after the last.
+    /// `disclosed` before it is rendered, and the rest after the last. A battle waiting at a
+    /// turn's choices it has not shown the start of shows it last (Showdown's `turn`, after the
+    /// turn's end and the replacements before the request).
     pub(crate) fn render(
         &mut self,
         disclosed: &[Disclosure],
@@ -74,24 +76,36 @@ impl EventLog {
                 state.knowledge.learn(*disclosure, visibility);
             }
             learned = before;
+            if self.repeats(&event) {
+                continue;
+            }
             let renderer = Renderer {
                 state: &*state,
                 rules,
                 dex,
+                dragged: self.dragged,
             };
             self.render_one(&event, &renderer);
+            // The drag's pick came in.
+            if let TraceEvent::Switched { incoming, .. } = event
+                && self.dragged == Some(incoming)
+            {
+                self.dragged = None;
+            }
         }
         for disclosure in &disclosed[learned..] {
             state.knowledge.learn(*disclosure, visibility);
         }
         // The list kept for the next ones.
         self.pending = pending;
+        if state.phase == BattlePhase::TurnChoice && state.turn != self.turn {
+            self.turn = state.turn;
+            let started = BattleEvent::TurnStarted { turn: self.turn };
+            self.push(started, [Some(started); 3]);
+        }
     }
 
     fn render_one(&mut self, event: &TraceEvent, renderer: &Renderer<'_>) {
-        if self.repeats(event) {
-            return;
-        }
         let [full, p1, p2, spectator] = EYES.map(|eye| renderer.render(event, eye));
         let Some(full) = full else {
             debug_assert!(
@@ -100,20 +114,21 @@ impl EventLog {
             );
             return;
         };
-        self.records.push(EventRecord::new(
-            self.next_seq,
-            self.turn,
-            full,
-            [p1, p2, spectator],
-        ));
+        self.push(full, [p1, p2, spectator]);
+    }
+
+    /// Records `event`, which `seen` renders for P1, P2 and a spectator.
+    fn push(&mut self, event: BattleEvent, seen: [Option<BattleEvent>; 3]) {
+        self.records
+            .push(EventRecord::new(self.next_seq, self.turn, event, seen));
         self.next_seq += 1;
     }
 
-    /// Whether `event` repeats a line already rendered; the log keeps its own account of the
-    /// turn and of a `cant` a BeforeMove verdict rendered on the way.
+    /// Whether `event` repeats a line already rendered; the log keeps its own account of a
+    /// `cant` a BeforeMove verdict rendered and of a drag's pick on the way.
     fn repeats(&mut self, event: &TraceEvent) -> bool {
         match event {
-            TraceEvent::TurnStarted { turn } => self.turn = *turn,
+            TraceEvent::DraggedOut { incoming, .. } => self.dragged = Some(*incoming),
             TraceEvent::BeforeMoveResolved {
                 actor,
                 result: CanMoveResult::Blocked(reason),

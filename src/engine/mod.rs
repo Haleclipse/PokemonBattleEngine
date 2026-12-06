@@ -130,6 +130,7 @@ pub use trace::{
     AbilityChangeLine, BattleEndRule, BattleTrace, CureReason, MoveFailReason, QueueReorderReason,
     TraceCategory, TraceEvent, TraceFilter, TraceMode,
 };
+pub(crate) use typing::sighting_of;
 pub use typing::{
     StabModifier, TypeSet, conversion_candidates, conversion2_candidates, drive_type, has_type,
     item_species, memory_type, plate_type, pre_tera_types_of, protean_type, raw_memory_type,

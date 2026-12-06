@@ -21,6 +21,19 @@ pub fn species_of(pokemon: &PokemonState) -> Option<crate::ids::SpeciesId> {
     }
 }
 
+/// What observers see of `pokemon` where it stands (DESIGN.md §48.4.5): its HP, its status,
+/// the species its details show.
+pub(crate) fn sighting_of(pokemon: &PokemonState) -> crate::state::Sighting {
+    crate::state::Sighting {
+        hp: pokemon.hp,
+        max_hp: pokemon.max_hp,
+        status: pokemon.status.as_ref().map(|status| status.kind),
+        species: species_of(pokemon),
+        level: pokemon.level,
+        terastallized: pokemon.terastallized,
+    }
+}
+
 /// The species a species' own item asks of its holder (Light Ball, Stick …): the one it battles
 /// as in Gen 2-4, its own from Gen 5 (`StatRules::species_items_read_battling`).
 pub fn item_species(

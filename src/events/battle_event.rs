@@ -2,12 +2,13 @@
 //! `EventRecord`.
 
 use crate::dex::PokemonType;
-use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId, SpeciesId};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, SpeciesId};
 use crate::rules::DeclaredTarget;
 use crate::state::{
-    BattleOutcome, FieldConditionKind, NonVolatileStatus, SideConditionKind, Stat, TerrainKind,
-    VolatileConditionKind, WeatherKind,
+    BattleOutcome, FieldConditionKind, Gender, NonVolatileStatus, SideConditionKind, Stat,
+    TerrainKind, VolatileConditionKind, WeatherKind,
 };
+use crate::view::Hp;
 
 /// One thing that happened, as an observer saw it: a Pokémon under the identity it showed that
 /// observer (an Illusion's disguise to the ones that do not know its side), what the battle
@@ -16,6 +17,10 @@ use crate::state::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "internals"), non_exhaustive)]
 pub enum BattleEvent {
+    /// A turn begins (Showdown's `turn`): the next request is its choices.
+    TurnStarted {
+        turn: u32,
+    },
     /// The turn's end is over (Showdown's `upkeep`).
     TurnEnded,
     BattleEnded {
@@ -95,8 +100,53 @@ pub enum BattleEvent {
         cause: Option<Cause>,
     },
 
+    /// A Pokémon came in at `position` (`switch`, `drag`).
+    SwitchedIn {
+        pokemon: PokemonId,
+        position: PositionId,
+        details: Details,
+        kind: SwitchKind,
+    },
+    /// The Pokémon left the field (before a switch's `SwitchedIn` takes its place).
+    Left {
+        pokemon: PokemonId,
+    },
     Fainted {
         pokemon: PokemonId,
+    },
+    /// Revival Blessing brought the fainted Pokémon back, off the field.
+    Revived {
+        pokemon: PokemonId,
+        hp: Hp,
+    },
+    /// The Pokémon seen as `disguise` is seen as itself (`replace`).
+    IllusionEnded {
+        disguise: PokemonId,
+        pokemon: PokemonId,
+        details: Details,
+    },
+    /// Ally Switch traded the two Pokémon's positions (`-swap`).
+    PositionsSwapped {
+        side: SideId,
+        pokemon: [PokemonId; 2],
+    },
+    /// The Pokémon lost HP, to `hp` (`-damage`).
+    Damaged {
+        pokemon: PokemonId,
+        hp: Hp,
+        cause: Option<Cause>,
+    },
+    /// The Pokémon gained HP, to `hp` (`-heal`; its max HP changed, for a Dynamax).
+    Healed {
+        pokemon: PokemonId,
+        hp: Hp,
+        cause: Option<Cause>,
+    },
+    /// The Pokémon's HP was set to `hp` (`-sethp`: Pain Split).
+    HpSet {
+        pokemon: PokemonId,
+        hp: Hp,
+        cause: Option<Cause>,
     },
     StatusApplied {
         pokemon: PokemonId,
@@ -245,6 +295,31 @@ pub enum BattleEvent {
     },
     /// Court Change traded the two sides' conditions.
     SideConditionsSwapped,
+}
+
+/// A Pokémon as an observer sees it come into view (Showdown's details and health): through an
+/// Illusion, the disguise's species and gender, its own level, HP and status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), non_exhaustive)]
+pub struct Details {
+    pub species: Option<SpeciesId>,
+    pub level: u8,
+    pub gender: Gender,
+    pub hp: Hp,
+    pub status: Option<NonVolatileStatus>,
+    pub terastallized: Option<PokemonType>,
+}
+
+/// How a Pokémon came in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), non_exhaustive)]
+pub enum SwitchKind {
+    /// A lead, as the battle starts.
+    Lead,
+    /// Chosen: a switch, a replacement, a U-turn's.
+    Switch,
+    /// Dragged out by a foe (Roar, a Red Card).
+    Drag,
 }
 
 /// What an event came from (Showdown's `[from]`, with its `[of]`).

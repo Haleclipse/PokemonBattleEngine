@@ -1098,7 +1098,7 @@ fn an_illusion_of_an_ogerpon_ends_at_the_terastallization() {
     assert!(engine.state().pokemon(USER).unwrap().illusion.is_none());
     assert!(engine.trace().events().iter().any(|event| matches!(
         event,
-        TraceEvent::IllusionEnded { holder } if *holder == USER
+        TraceEvent::IllusionEnded { holder, .. } if *holder == USER
     )));
     assert_eq!(
         raw_ability(engine.state().pokemon(USER).unwrap()),
