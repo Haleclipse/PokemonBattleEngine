@@ -903,17 +903,19 @@ impl Fold {
                 let Some(member) = self.member(pokemon) else {
                     return;
                 };
+                // Every record of its Sketch (one per stay, the sheet's among them): the move, its
+                // uses gone (`Knowledge` keeps one record a move).
                 let shown = member.id;
-                match self
-                    .moves
-                    .iter_mut()
-                    .find(|record| record.shown == shown && record.move_id == MoveId::SKETCH)
-                {
-                    Some(record) => {
+                let mut sketched = false;
+                for record in &mut self.moves {
+                    if record.shown == shown && record.move_id == MoveId::SKETCH {
                         record.move_id = move_id;
                         record.uses = 0;
+                        sketched = true;
                     }
-                    None => self.note(pokemon, move_id, 0),
+                }
+                if !sketched {
+                    self.note(pokemon, move_id, 0);
                 }
             }
             BattleEvent::MoveCopied {
