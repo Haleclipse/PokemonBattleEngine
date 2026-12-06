@@ -426,6 +426,13 @@ impl BattleEngine {
     );
 
     internal!(
+        /// The public events not taken yet, in order (`take_events` takes them).
+        pub fn events(&self) -> &[crate::events::EventRecord] {
+            self.trace.records()
+        }
+    );
+
+    internal!(
         /// The public events since they were last taken, in order, each with what every observer
         /// sees of it (`EventRecord::seen_by`).
         pub fn take_events(&mut self) -> Vec<crate::events::EventRecord> {

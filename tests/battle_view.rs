@@ -104,7 +104,13 @@ fn truth(knowledge: &Knowledge, pokemon: &PokemonState) -> Shown {
             max: pokemon.max_hp,
         },
         fainted: pokemon.is_fainted(),
-        status: pokemon.status.as_ref().map(|s| format!("{:?}", s.kind)),
+        // A fainted Pokémon has none, whatever the battle ended before clearing (Showdown's
+        // `fnt`).
+        status: pokemon
+            .status
+            .as_ref()
+            .filter(|_| !pokemon.is_fainted())
+            .map(|s| format!("{:?}", s.kind)),
         boosts: STATS.iter().map(|stat| pokemon.stages.get(*stat)).collect(),
         tera: pokemon.terastallized.map(|t| format!("{t:?}")),
         item: pokemon

@@ -731,6 +731,13 @@ impl BattleEngine {
             && status.kind == NonVolatileStatus::Toxic
         {
             status.kind = NonVolatileStatus::Poison;
+            // No line says so: the status the observers saw on the switch-in turns (DESIGN.md
+            // §48.4.5).
+            self.trace.push(TraceEvent::StatusApplied {
+                target: pokemon_id,
+                status: NonVolatileStatus::Poison,
+                source: crate::engine::EffectSource::Rule,
+            });
         }
         let Some(side) = self.state.pokemon(pokemon_id).map(|p| p.side) else {
             return;

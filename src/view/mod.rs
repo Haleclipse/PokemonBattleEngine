@@ -536,9 +536,10 @@ impl<'a> PokemonView<'a> {
         if self.known() {
             return Hp::Exact { hp, max };
         }
-        // Off the field, as it was last seen; a faint is seen.
+        // Off the field, as it was last seen; a faint is seen, out of the max HP it fell with
+        // (a forme going back as it faints takes its own, unseen).
         let (hp, max) = match self.sighting {
-            _ if self.seen_fainted => (0, max),
+            _ if self.seen_fainted => (0, self.fell().map_or(max, |fell| fell.max_hp)),
             Some(sighting) => (sighting.hp, sighting.max_hp),
             _ => (hp, max),
         };
@@ -555,13 +556,26 @@ impl<'a> PokemonView<'a> {
         }
     }
 
+    /// Its status: none once it fainted (Showdown's `fnt`), whatever the battle ended before
+    /// clearing.
     pub fn status(&self) -> Option<NonVolatileStatus> {
+        if self.fainted() {
+            return None;
+        }
         match self.sighting {
             // A disguise was seen fainting in its guise: nothing of it was seen.
             _ if self.seen_fainted && !self.pokemon.is_fainted() => None,
             Some(sighting) => sighting.status,
             _ => self.pokemon.status.as_ref().map(|status| status.kind),
         }
+    }
+
+    /// How the observer saw it fall, where it saw it fall as itself.
+    fn fell(&self) -> Option<Sighting> {
+        if !self.seen_fainted {
+            return None;
+        }
+        self.view.engine.knowledge().sighting(self.pokemon.id())
     }
 
     /// Its stage in `stat`: public.
@@ -573,8 +587,13 @@ impl<'a> PokemonView<'a> {
     }
 
     /// The type it has Terastallized into: public — off the field, as it was last seen (a
-    /// disguise an Illusion's holder Terastallized in, and left in, is believed Terastallized).
+    /// disguise an Illusion's holder Terastallized in, and left in, is believed Terastallized);
+    /// seen fainting, as it fell — the faint ends it with no line (Showdown's details keep it,
+    /// as a Revival Blessing finds it, R-M11-82).
     pub fn terastallized(&self) -> Option<PokemonType> {
+        if let Some(fell) = self.fell() {
+            return fell.terastallized;
+        }
         self.sighting
             .map_or(self.pokemon.terastallized, |sighting| {
                 sighting.terastallized

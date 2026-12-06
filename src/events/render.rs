@@ -7,7 +7,7 @@ use crate::engine::{
     self, AbilityChangeLine, BeforeMoveBlockReason, CanMoveResult, CureReason, EffectSource,
     HitBlockReason, MoveFailReason, TraceEvent,
 };
-use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SpeciesId};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId, SpeciesId};
 use crate::rules::ResolvedRules;
 use crate::state::{
     BattleState, CallSource, Disclosure, FieldConditionKind, Gender, Sighting,
@@ -73,6 +73,7 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::DragOutBlocked { .. }
             | TraceEvent::Transformed { .. }
             | TraceEvent::FormeChanged { .. }
+            | TraceEvent::FormeRegressed { .. }
             | TraceEvent::MegaEvolved { .. }
             | TraceEvent::Terastallized { .. }
             | TraceEvent::ZPower { .. }
@@ -285,11 +286,13 @@ impl Renderer<'_> {
                 sighting,
             } => BattleEvent::SwitchedIn {
                 pokemon: self.shown(eye, *pokemon, *seen_as),
+                side: self.side(*pokemon),
                 position: *position,
                 details: self.details(eye, *pokemon, *seen_as, sighting),
                 kind: SwitchKind::Lead,
             },
             TraceEvent::Switched {
+                side,
                 position,
                 incoming,
                 seen_as,
@@ -297,6 +300,7 @@ impl Renderer<'_> {
                 ..
             } => BattleEvent::SwitchedIn {
                 pokemon: self.shown(eye, *incoming, *seen_as),
+                side: *side,
                 position: *position,
                 details: self.details(eye, *incoming, *seen_as, sighting),
                 kind: if self.dragged == Some(*incoming) {
@@ -449,9 +453,12 @@ impl Renderer<'_> {
                     kind: *kind,
                 }
             }
-            TraceEvent::PassedOn { from, to, .. } => BattleEvent::VolatilesPassed {
+            TraceEvent::PassedOn {
+                from, to, stages, ..
+            } => BattleEvent::VolatilesPassed {
                 from: id(from),
                 to: id(to),
+                stages: *stages,
             },
             // Sturdy, a Focus Sash, Endure say so; False Swipe's hold does not.
             TraceEvent::DamageReduced {
@@ -503,6 +510,13 @@ impl Renderer<'_> {
                 species: self.species(eye, *pokemon, *species),
                 permanent: *permanent,
                 cause: cause(source),
+            },
+            // A forme going back as its Pokémon faints (`formeRegression`): its details since.
+            TraceEvent::FormeRegressed { pokemon, species } => BattleEvent::FormeChanged {
+                pokemon: id(pokemon),
+                species: self.species(eye, *pokemon, *species),
+                permanent: true,
+                cause: None,
             },
             TraceEvent::MegaEvolved {
                 pokemon,
@@ -823,6 +837,13 @@ impl Renderer<'_> {
             },
         };
         self.cause(eye, source, event)
+    }
+
+    /// `pokemon`'s side (P1's for one not in the battle, which no event names).
+    fn side(&self, pokemon: PokemonId) -> SideId {
+        self.state
+            .pokemon(pokemon)
+            .map_or(SideId::P1, |holder| holder.side)
     }
 
     /// Whether `eye` knows `pokemon`'s side in full.

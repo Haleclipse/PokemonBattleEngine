@@ -5,6 +5,7 @@
 
 pub mod compare;
 pub mod fixture;
+pub mod fold;
 pub mod pool;
 pub mod projection;
 pub mod scenario;

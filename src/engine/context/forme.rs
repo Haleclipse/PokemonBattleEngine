@@ -50,6 +50,7 @@ impl BattleContext<'_> {
         };
         let own = holder.species.and_then(|own| holder.forme_of(own).copied());
         let old_ability = crate::engine::raw_ability(holder);
+        let (hp_before, max_hp_before) = (holder.hp, holder.max_hp);
         let Some(holder) = self.state.pokemon_mut(pokemon) else {
             return false;
         };
@@ -79,6 +80,20 @@ impl BattleContext<'_> {
                 target: pokemon,
                 kind: crate::state::VolatileConditionKind::Autotomize,
                 seen: true,
+            });
+        }
+        // A forme with other max HP (Power Construct's, Tera Shift's) takes its HP with it, as a
+        // silent heal shows (`-heal|p|…|[silent]`, DESIGN.md §48.4.5).
+        if let Some(holder) = self.state.pokemon(pokemon)
+            && holder.max_hp != max_hp_before
+        {
+            self.trace.push(TraceEvent::HealApplied {
+                target: pokemon,
+                amount: holder.hp.saturating_sub(hp_before),
+                hp_before,
+                hp_after: holder.hp,
+                max_hp: holder.max_hp,
+                source,
             });
         }
         // Showdown `formeChange`'s `formeRegression`: a permanent change sourced at an item

@@ -100,9 +100,10 @@ pub enum BattleEvent {
         cause: Option<Cause>,
     },
 
-    /// A Pokémon came in at `position` (`switch`, `drag`).
+    /// A Pokémon came in at `side`'s `position` (`switch`, `drag`).
     SwitchedIn {
         pokemon: PokemonId,
+        side: SideId,
         position: PositionId,
         details: Details,
         kind: SwitchKind,
@@ -175,10 +176,12 @@ pub enum BattleEvent {
         pokemon: PokemonId,
         kind: VolatileConditionKind,
     },
-    /// Baton Pass or Shed Tail: `to` took over from `from`.
+    /// Baton Pass or Shed Tail: `to` took over from `from`, its stat stages with it where
+    /// `stages` (Baton Pass).
     VolatilesPassed {
         from: PokemonId,
         to: PokemonId,
+        stages: bool,
     },
     /// The Pokémon held on with 1 HP (Sturdy, a Focus Sash, Endure).
     Endured {

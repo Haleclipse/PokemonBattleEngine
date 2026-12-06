@@ -147,6 +147,10 @@ impl EventLog {
         false
     }
 
+    pub(crate) fn records(&self) -> &[EventRecord] {
+        &self.records
+    }
+
     /// The records rendered so far, leaving the log empty.
     pub(crate) fn take_records(&mut self) -> Vec<EventRecord> {
         std::mem::take(&mut self.records)

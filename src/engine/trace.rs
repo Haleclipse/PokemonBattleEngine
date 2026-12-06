@@ -1832,6 +1832,11 @@ impl BattleTrace {
         true
     }
 
+    /// The public events rendered and not taken yet.
+    pub(crate) fn records(&self) -> &[crate::events::EventRecord] {
+        self.log.as_ref().map_or(&[], |log| log.records())
+    }
+
     /// The public events rendered so far, leaving none (empty where the trace notes none).
     pub(crate) fn take_records(&mut self) -> Vec<crate::events::EventRecord> {
         self.log

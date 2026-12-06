@@ -261,8 +261,14 @@ impl<'a> BattleContext<'a> {
                 .conditions
                 .self_switch_passes_last_move
                 .then_some((self.state.last_move, self.state.last_move_base));
+            // `target.clearStatus()`: no line of its own — the heal's health shows the status
+            // gone, which an event of its own says here (DESIGN.md §48.4.5).
+            let healer = match kind {
+                crate::state::SlotHealKind::HealingWish => crate::ids::MoveId::HEALING_WISH,
+                crate::state::SlotHealKind::LunarDance => crate::ids::MoveId::LUNAR_DANCE,
+            };
+            self.cure_status(pokemon, crate::engine::CureReason::Move(healer));
             if let Some(entrant) = self.state.pokemon_mut(pokemon) {
-                entrant.status = None;
                 if kind == crate::state::SlotHealKind::LunarDance {
                     for slot in entrant.move_slots_mut() {
                         slot.pp = slot.max_pp;
