@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "id": "gen1-counter-with-nothing-to-answer-leaves-the-last-damage-for-bide",
+  "battle": {
+    "generation": 1,
+    "mode": "singles",
+    "format": "gen1customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Bider",
+        "species": "Jolteon",
+        "level": 100,
+        "nature": "Hardy",
+        "moves": [
+          "Bide",
+          "Sand Attack"
+        ]
+      }
+    ],
+    "p2": [
+      {
+        "label": "Counterer",
+        "species": "Golduck",
+        "level": 60,
+        "nature": "Hardy",
+        "moves": [
+          "Swift",
+          "Counter"
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Sand Attack",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Sand Attack",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Sand Attack",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Sand Attack",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Sand Attack",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Sand Attack",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Bide",
+      "p2": "move Swift"
+    },
+    {
+      "p1": "move Bide",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Bide",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Bide",
+      "p2": "move Counter"
+    },
+    {
+      "p1": "move Bide",
+      "p2": "move Counter"
+    }
+  ],
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "notes": [
+    "Gen 1 Counter with nothing to strike back at (the foe's last move Sand Attack or Bide) misses before the accuracy roll, as pokered's HandleCounterMove returns before MoveHitTest: nothing is drawn and the last damage stays, so the Bide stores Swift's damage on each of its turns (issues.md I242, R-M11-273)",
+    "promoted from gen1-counter-with-nothing-to-answer-leaves-the-last-damage-for-bide (tools/minimize.py, tools/promote.py)"
+  ]
+}

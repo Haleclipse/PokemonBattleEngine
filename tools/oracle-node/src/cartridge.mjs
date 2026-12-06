@@ -4778,3 +4778,35 @@ if (patched) {
     };
   }
 }
+
+// I242 — Gen 1 Counter with nothing to strike back at misses before the hit test. pokered's
+// `HandleCounterMove` checks the move the target last selected (not Counter, a power above 0,
+// Normal or Fighting) and the last damage, and returns with the move missed before it calls
+// `MoveHitTest`: nothing is drawn and `wDamage` stays — a Bide still stores it. Showdown's gen1
+// `tryMoveHit` rolls the accuracy first and its miss clears `lastDamage`; Counter's
+// `damageCallback` fails the move only after a hit. The patch: for a Counter its `damageCallback`
+// will fail, the `Accuracy` event of `tryMoveHit` returns `true` — no roll, no miss — and the
+// callback fails it as before (`-fail`). The accuracy draw is gone (TESTING.md §7).
+if (patched) {
+  const actions = Dex.mod('gen1').data.Scripts.actions;
+  const tryMoveHit = actions.tryMoveHit;
+  const counterable = (dex, id) => {
+    const move = id && dex.moves.get(id);
+    return !!move && move.basePower > 0 && ['Normal', 'Fighting'].includes(move.type) && move.id !== 'counter';
+  };
+  actions.tryMoveHit = function (target, pokemon, move) {
+    const battle = this.battle;
+    const fails = move.id === 'counter' && target && !(counterable(battle.dex, target.side.lastMove?.id) &&
+      counterable(battle.dex, target.side.lastSelectedMove) && battle.lastDamage > 0);
+    if (!fails) return tryMoveHit.call(this, target, pokemon, move);
+    const runEvent = battle.runEvent;
+    battle.runEvent = function (eventid, ...rest) {
+      return eventid === 'Accuracy' ? true : runEvent.call(this, eventid, ...rest);
+    };
+    try {
+      return tryMoveHit.call(this, target, pokemon, move);
+    } finally {
+      battle.runEvent = runEvent;
+    }
+  };
+}

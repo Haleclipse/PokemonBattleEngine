@@ -2,8 +2,11 @@
 //! immunity, TryHit (Protect, abilities, items, powder), one-hit KO immunity and accuracy in the
 //! generation's order; a Substitute against a status move.
 
-use crate::dex::{MoveCategory, PrimaryEffect, ResolvedMove, StatusMoveEffect};
+use crate::dex::{
+    FixedDamage, MoveCategory, PrimaryEffect, ResolvedMove, Retaliation, StatusMoveEffect,
+};
 use crate::effects;
+use crate::engine;
 use crate::ids::{PokemonId, SideId};
 use crate::rules::{Fraction, HitStepOrder};
 use crate::state::{
@@ -176,6 +179,7 @@ impl<'a> MovePipeline<'a> {
                 }
                 self.powder_immunity_step(actor, target, move_def)?;
                 self.ohko_step(actor, target, move_def)?;
+                self.gen1_counter_step(target, move_def)?;
                 self.gate_accuracy(actor, target, move_def)?;
                 effectiveness
             }
@@ -771,6 +775,26 @@ impl<'a> MovePipeline<'a> {
     ) -> Result<(), HitOutcome> {
         if crate::engine::ohko_blocked(self.state, self.rules, actor, target, move_def) {
             return Err(self.block(actor, target, move_def.id, HitBlockReason::Ohko));
+        }
+        Ok(())
+    }
+
+    /// Gen 1 Counter with nothing to strike back at — the move its target last selected is not
+    /// counterable, or there is no last damage — misses before the accuracy roll (pokered
+    /// `HandleCounterMove` returns before `MoveHitTest`): nothing is drawn and the battle's last
+    /// damage stays for a Bide to store (R-M11-273). Showdown rolls the accuracy first, and its
+    /// miss clears the last damage.
+    fn gen1_counter_step(
+        &self,
+        target: PokemonId,
+        move_def: &ResolvedMove,
+    ) -> Result<(), HitOutcome> {
+        let counter = move_def.fixed_damage == Some(FixedDamage::Retaliation(Retaliation::Counter));
+        if self.rules.conditions.retaliation.gen1_last_damage
+            && counter
+            && engine::gen1_counter_damage(self.state, self.dex, target).is_none()
+        {
+            return Err(HitOutcome::NoEffect { target });
         }
         Ok(())
     }
