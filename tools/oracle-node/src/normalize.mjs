@@ -228,6 +228,8 @@ export function parseEvents(lines, stillTarget = () => undefined, disguised = ()
       case '-waiting':
         events.push({kind: 'waiting', pokemon: who(parts[2]), of: who(parts[3])});
         break;
+      // Two Pledges combined (`-combine`): the public events' `PledgesCombined` (E5b).
+      case '-combine': events.push({kind: 'combine'}); break;
       case '-weather': case '-fieldstart': case '-fieldend': case '-sidestart': case '-sideend':
       case '-start': case '-end': case '-activate': case '-ability': case '-item': case '-enditem':
       // Gastro Acid (`-endability|POKEMON`): the ability stops counting.

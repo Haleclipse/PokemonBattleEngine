@@ -139,6 +139,35 @@ pub enum BattleEvent {
     Fainted {
         pokemon: PokemonAt,
     },
+    /// Snatch took `from`'s move for `pokemon` (Showdown `-activate|snatcher|move: Snatch|[of]
+    /// user`).
+    MoveSnatched {
+        pokemon: PokemonAt,
+        from: PokemonAt,
+        move_id: MoveId,
+    },
+    /// Instruct made `pokemon` use its last move again at once (Showdown `-singleturn|p|move:
+    /// Instruct|[of] user`).
+    Instructed {
+        pokemon: PokemonAt,
+        by: PokemonAt,
+        move_id: MoveId,
+    },
+    /// A Pledge waits for its ally's (Showdown `-waiting`).
+    PledgeWaiting {
+        pokemon: PokemonAt,
+        move_id: MoveId,
+    },
+    /// Two Pledges combined into `move_id`'s effect (Showdown `-combine`).
+    PledgesCombined {
+        move_id: MoveId,
+    },
+    /// After You or Quash moved `pokemon`'s action this turn (Showdown `-activate|p|move: After
+    /// You` / `move: Quash`).
+    OrderChanged {
+        pokemon: PokemonAt,
+        to: TurnOrder,
+    },
     /// `user`'s move missed `target` (Showdown `-miss`): the accuracy roll, or a target out of
     /// reach (in the air, underground …).
     Missed {
@@ -435,6 +464,16 @@ pub struct OwnMember {
     /// evasion): none off the field.
     pub stages: [i8; 7],
     pub volatiles: VolatileKinds,
+}
+
+/// Where After You or Quash put an action in the turn's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), non_exhaustive)]
+pub enum TurnOrder {
+    /// Next (After You).
+    Next,
+    /// Last (Quash).
+    Last,
 }
 
 /// How effective a hit was.

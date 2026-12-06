@@ -13,13 +13,13 @@ use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, Speci
 use crate::rules::{Fraction, ResolvedRules};
 use crate::state::{
     BattleState, CallSource, Disclosure, FieldConditionKind, Gender, MemberSheet, PokemonState,
-    Sighting, Stat, VolatileConditionKind, VolatileSet,
+    QueueRequest, Sighting, Stat, VolatileConditionKind, VolatileSet,
 };
 use crate::view::{self, Eye, Hp, Seen};
 
 use super::battle_event::{
     BattleEvent, BlockReason, CantReason, Cause, Details, Effectiveness, FailReason, ItemLoss,
-    Lasts, OwnMember, PokemonAt, PreviewSheet, SwitchKind, VolatileKinds,
+    Lasts, OwnMember, PokemonAt, PreviewSheet, SwitchKind, TurnOrder, VolatileKinds,
 };
 
 /// Whether `event` may show an observer something: the log notes it as it is pushed, the
@@ -120,6 +120,13 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::SemiInvulnerableDodged { .. }
             | TraceEvent::OutOfReach { .. }
             | TraceEvent::HitsCounted { .. }
+            | TraceEvent::MoveSnatched { .. }
+            | TraceEvent::Instructed { .. }
+            | TraceEvent::PledgeWaiting { .. }
+            | TraceEvent::PledgeCombined { .. }
+            | TraceEvent::QueueChangeRequested {
+                request: QueueRequest::Prioritize(_) | QueueRequest::Quash(_),
+            }
     ) || matches!(
         event,
         TraceEvent::DamageCalculated { critical, type_effectiveness, shown: true, .. }
@@ -864,6 +871,44 @@ impl Renderer<'_> {
             TraceEvent::HitsCounted { target, hits, .. } => BattleEvent::HitCount {
                 target: id(target),
                 hits: *hits,
+            },
+            TraceEvent::MoveSnatched {
+                snatcher,
+                from,
+                move_id,
+            } => BattleEvent::MoveSnatched {
+                pokemon: id(snatcher),
+                from: id(from),
+                move_id: *move_id,
+            },
+            TraceEvent::Instructed {
+                target,
+                instructor,
+                move_id,
+            } => BattleEvent::Instructed {
+                pokemon: id(target),
+                by: id(instructor),
+                move_id: *move_id,
+            },
+            TraceEvent::PledgeWaiting { waiting, move_id } => BattleEvent::PledgeWaiting {
+                pokemon: id(waiting),
+                move_id: *move_id,
+            },
+            TraceEvent::PledgeCombined { move_id, .. } => {
+                BattleEvent::PledgesCombined { move_id: *move_id }
+            }
+            // After You and Quash (the queue's own reorderings, Round's, say nothing).
+            TraceEvent::QueueChangeRequested {
+                request: QueueRequest::Prioritize(pokemon),
+            } => BattleEvent::OrderChanged {
+                pokemon: id(pokemon),
+                to: TurnOrder::Next,
+            },
+            TraceEvent::QueueChangeRequested {
+                request: QueueRequest::Quash(pokemon),
+            } => BattleEvent::OrderChanged {
+                pokemon: id(pokemon),
+                to: TurnOrder::Last,
             },
             _ => return None,
         };
