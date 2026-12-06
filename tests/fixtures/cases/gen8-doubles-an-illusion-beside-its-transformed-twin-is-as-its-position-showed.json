@@ -1,0 +1,289 @@
+{
+  "schema": 1,
+  "id": "gen8-doubles-an-illusion-beside-its-transformed-twin-is-as-its-position-showed",
+  "notes": [
+    "Cloud Nightly 47662794056: an Illusion holder stands disguised beside the Terrakion it shows, which transforms; the view shows the holder as its disguise is now (the id they share), the fold as each position showed itself — twins' species are not compared, like their items and abilities",
+    "promoted from m8-gen8-doubles-s116800-017-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "doubles",
+    "format": "gen8doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Palpitoad",
+        "species": "Palpitoad",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Spore",
+          "Transform",
+          "Dragon Tail"
+        ],
+        "ability": "Illusion",
+        "gender": "F"
+      },
+      {
+        "label": "Copperajah",
+        "species": "Copperajah",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Roar",
+          "Transform",
+          "Circle Throw"
+        ],
+        "ability": "Poison Point",
+        "gender": "M"
+      },
+      {
+        "label": "Claydol",
+        "species": "Claydol",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Whirlwind",
+          "Transform",
+          "Confuse Ray"
+        ],
+        "ability": "Run Away",
+        "item": "Lax Incense"
+      },
+      {
+        "label": "Terrakion",
+        "species": "Terrakion",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Teeter Dance",
+          "Transform",
+          "Sweet Kiss"
+        ],
+        "ability": "Run Away"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Avalugg",
+        "species": "Avalugg",
+        "level": 47,
+        "nature": "Hardy",
+        "moves": [
+          "Supersonic",
+          "Transform",
+          "Stun Spore"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Cottonee",
+        "species": "Cottonee",
+        "level": 46,
+        "nature": "Hardy",
+        "moves": [
+          "Thunder Wave",
+          "Transform",
+          "Glare",
+          "Stuff Cheeks"
+        ],
+        "ability": "Run Away",
+        "item": "Apicot Berry",
+        "gender": "F"
+      },
+      {
+        "label": "Scrafty",
+        "species": "Scrafty",
+        "level": 52,
+        "nature": "Hardy",
+        "moves": [
+          "Swagger",
+          "Transform",
+          "Flatter"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Crobat",
+        "species": "Crobat",
+        "level": 45,
+        "nature": "Hardy",
+        "moves": [
+          "Sunny Day",
+          "Transform",
+          "Thunder"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      54102,
+      34314,
+      40057,
+      53501
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Spore 1, move Roar 2",
+      "p2": "move Supersonic 1, move Thunder Wave 2"
+    },
+    {
+      "p1": "move Transform 1, move Transform 2",
+      "p2": "move Transform 1, move Transform 2"
+    },
+    {
+      "p1": "move 3 1, move 3 2",
+      "p2": "move 3 1, move 3 2"
+    },
+    {
+      "p1": "move 1 1, move 1 2",
+      "p2": "move 4, move 1 1"
+    },
+    {
+      "p1": "move Transform 1, move Transform 2",
+      "p2": "move Transform 2, move Transform 1"
+    },
+    {
+      "p1": "switch Copperajah, move 3 1",
+      "p2": "switch Crobat, move 3 2"
+    },
+    {
+      "p1": "move 3 2, move 1 1",
+      "p2": "move 3 1, move 1 2"
+    },
+    {
+      "p1": "move Roar 2, move Transform 1",
+      "p2": "move Sunny Day, move Transform 1"
+    },
+    {
+      "p1": "move 2 2, move 3 1",
+      "p2": "move 2 2, move 3 1"
+    },
+    {
+      "p1": "move 3 2, move 1 1",
+      "p2": "move 3 2, move 1 1"
+    },
+    {
+      "p1": "move 1 2, move 2 1",
+      "p2": "move 1, move 2 2"
+    },
+    {
+      "p1": "switch Palpitoad, move 3 2",
+      "p2": "switch Avalugg, move 3 1"
+    },
+    {
+      "p1": "move 2 1, move 1 2",
+      "p2": "move 2 2, move 1 1"
+    },
+    {
+      "p1": "move Dragon Tail 1, move Transform 2",
+      "p2": "move Stun Spore 2, move Transform 1"
+    },
+    {
+      "p1": "move 1 1, move 3 2",
+      "p2": "move 1 2, move 3 1"
+    },
+    {
+      "p1": "move 2 1, move 1 2",
+      "p2": "move 2 2, move 1 1"
+    },
+    {
+      "p1": "move Dragon Tail 1, move Transform 2",
+      "p2": "move Stun Spore 2, move Transform 1"
+    },
+    {
+      "p1": "switch Copperajah, move 3 1",
+      "p2": "switch Crobat, move 3 2"
+    },
+    {
+      "p1": "move 1 2, move 1 1",
+      "p2": "move 1, move 1 1"
+    },
+    {
+      "p1": "move Transform 2, move Transform 1",
+      "p2": "move Transform 2, move Transform 1"
+    },
+    {
+      "p1": "move 3 2, move 3 1",
+      "p2": "move 3 2, move 3 1"
+    },
+    {
+      "p1": "move 1, move 1 2",
+      "p2": "move 1, move 1 2"
+    },
+    {
+      "p1": "move Transform 1, move Transform 2",
+      "p2": "move Transform 1, move Transform 2"
+    },
+    {
+      "p1": "switch Palpitoad, move 3 1",
+      "p2": "switch Cottonee, move 3 1"
+    },
+    {
+      "p1": "move 3 2, move 1 1",
+      "p2": "move 3 2, move 1 1"
+    },
+    {
+      "p1": "move Roar 2, move Transform 1",
+      "p2": "move Thunder Wave 2, move Transform 1"
+    },
+    {
+      "p1": "move Transform 2, move Transform 1",
+      "p2": "move Transform 2, move Stun Spore 1"
+    },
+    {
+      "p1": "move Circle Throw 2, move Transform 1",
+      "p2": "move Glare 2, move Supersonic 1"
+    },
+    {
+      "p1": "move 1 2, move 1",
+      "p2": "move 1 2, move 2 1"
+    },
+    {
+      "p1": "switch Palpitoad, move 1",
+      "p2": "switch Avalugg, move 3 2"
+    },
+    {
+      "p1": "move 2 1, move 1",
+      "p2": "move 2 1, move 1 2"
+    },
+    {
+      "p1": "move 3 2, move 1",
+      "p2": "move 3 1, move 2 2"
+    },
+    {
+      "p2": "pass, switch Cottonee"
+    },
+    {
+      "p1": "move 1 1, move 1",
+      "p2": "move 1, move 3 1"
+    },
+    {
+      "p1": "pass, switch Copperajah",
+      "p2": "switch Avalugg, pass"
+    },
+    {
+      "p1": "move Transform 2, move Roar 1",
+      "p2": "move Transform 2, move Thunder Wave 1"
+    },
+    {
+      "p1": "move 3 2, move 2 1",
+      "p2": "move 3 2, move 2 1"
+    },
+    {
+      "p1": "pass, switch Terrakion"
+    },
+    {
+      "p1": "move 3 1, move 2 2",
+      "p2": "move 3 2, move 2 1"
+    }
+  ]
+}

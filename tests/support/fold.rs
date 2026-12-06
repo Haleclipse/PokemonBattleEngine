@@ -283,9 +283,19 @@ impl Fold {
             && let Some(moves) = sheet.moves
         {
             self.sheets.insert(member.id);
-            for move_id in moves.into_iter().flatten() {
-                self.bump(member.id, None, move_id, 0);
-            }
+            // Known from the preview on (`Knowledge::show_team_preview`): ahead of the moves seen
+            // of it since — an Illusion's holder's, in its disguise.
+            let sheet: Vec<MoveRecord> = moves
+                .into_iter()
+                .flatten()
+                .map(|move_id| MoveRecord {
+                    shown: member.id,
+                    stay: None,
+                    move_id,
+                    uses: 0,
+                })
+                .collect();
+            self.moves.splice(0..0, sheet);
         }
         self.active.insert(position, member);
     }
@@ -1123,10 +1133,12 @@ pub fn fold_diffs(fold: &Fold, view: &BattleView<'_>, at: &str) -> Vec<(String, 
             if let (Some(pokemon), Some(member)) = (standing, folded) {
                 // Two shown as one (an Illusion beside its disguise): the view keeps what either
                 // showed of its ability and item by the id they share, the fold by position —
-                // the observer cannot tell, and the events name both.
+                // the observer cannot tell, and the events name both. So with the species: the
+                // view shows the holder as its disguise is now, transformed or changed in forme
+                // beside it; the fold, as each position showed itself.
                 let twins = fold.twins.contains(&member.id);
                 for (field, viewed, folded) in member_fields(&pokemon, member, true) {
-                    if twins && matches!(field, "item" | "ability") {
+                    if twins && matches!(field, "item" | "ability" | "species") {
                         continue;
                     }
                     differ(format!("{at}.{field}"), viewed, folded);
