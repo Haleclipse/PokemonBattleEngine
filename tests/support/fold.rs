@@ -515,14 +515,20 @@ impl Fold {
                     }
                 }
                 self.arrive(position, holder);
-                // The disguise is as it was believed before: what its sheet showed, if anything.
+                // The disguise is as it was seen as itself — off the field while the holder stood
+                // as it (beside it, as two of one), or before the holder came in — or else as it
+                // showed itself; what it is believed of its sheet, if anything.
                 let sheet = self.sheet_beliefs(shown.side, shown.own_species);
-                let mut seen = self.shadowed.remove(&disguise.pokemon).unwrap_or_else(|| {
-                    let mut seen = shown;
-                    seen.leave();
-                    seen.beliefs = sheet;
-                    seen
-                });
+                let shadowed = self.shadowed.remove(&disguise.pokemon);
+                let mut seen = match self.bench.remove(&disguise.pokemon).or(shadowed) {
+                    Some(seen) => seen,
+                    None => {
+                        let mut seen = shown;
+                        seen.leave();
+                        seen.beliefs = sheet;
+                        seen
+                    }
+                };
                 seen.terastallized = None;
                 self.bench.insert(disguise.pokemon, seen);
             }
