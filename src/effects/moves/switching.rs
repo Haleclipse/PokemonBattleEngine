@@ -24,7 +24,8 @@ pub fn perish_song(
         if ctx.is_fainted(pokemon) {
             continue;
         }
-        if ctx.out_of_reach(user, pokemon) || ctx.holders_refuse(user, pokemon, MoveId::PERISH_SONG)
+        if ctx.misses_out_of_reach(user, pokemon, MoveId::PERISH_SONG)
+            || ctx.holders_refuse(user, pokemon, MoveId::PERISH_SONG)
         {
             result = true;
         } else if !ctx.perishing(pokemon) {

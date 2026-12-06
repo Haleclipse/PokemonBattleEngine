@@ -488,11 +488,20 @@ function cartridgeGetDamage(source, target, move, suppressMessages = false) {
     return this.trunc(this.trunc(damage * (100 - seen.roll)) / 100);
   };
   let result;
+  const lines = battle.log.length;
   try {
     result = Object.getPrototypeOf(this).getDamage.call(this, source, target, move, suppressMessages);
   } finally {
     battle.runEvent = runEvent;
     battle.randomizer = randomizer;
+  }
+  // I20 — Beat Up is typeless on the cartridge (`BattleSystem_CalcBaseDamage` with type `???`):
+  // no type matchup, so no `-supereffective` / `-resisted` of the calculation it ran (E5a: the
+  // hit messages compared). Its `-crit` stays; nothing is drawn.
+  if (typeof move === 'object' && move.id === 'beatup') {
+    for (let i = battle.log.length - 1; i >= lines; i--) {
+      if (/^\|-(supereffective|resisted)\|/.test(battle.log[i])) battle.log.splice(i, 1);
+    }
   }
   // I228 — a power the event halved to 0 (Heatproof on an Eruption of power 1): Showdown's
   // `getDamage` stops at `if (!basePower) return 0`, before the roll; pokeplatinum's
@@ -4809,4 +4818,14 @@ if (patched) {
       battle.runEvent = runEvent;
     }
   };
+}
+
+// I74 — Gen 1 Roar and Whirlwind skip the hit test. pokered lists `SWITCH_AND_TELEPORT_EFFECT` in
+// `ResidualEffects1`, which `ExecutePlayerMove` sends to `JumpMoveEffect` before the damage and
+// `MoveHitTest`: in a trainer battle the move does nothing ("unaffected") without a roll.
+// Showdown's gen1 Roar (accuracy 100) and Whirlwind (85) do nothing too but roll the accuracy,
+// and may write `-miss`. The patch makes both sure hits in the gen1 mod: one accuracy draw fewer
+// each (TESTING.md §7); the hit messages compared (E5a) saw the `-miss` it takes away.
+if (patched) {
+  for (const id of ['roar', 'whirlwind']) Dex.mod('gen1').data.Moves[id].accuracy = true;
 }

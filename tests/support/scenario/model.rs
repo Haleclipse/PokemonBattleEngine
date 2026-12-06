@@ -219,6 +219,9 @@ pub struct Compiled {
     /// The public events the engines rendered (DESIGN.md §48.4.5), each with the log's length
     /// as it was moved here (`flush_trace`): cut back with the log (`cut_log`).
     pub events: Vec<(usize, EventRecord)>,
+    /// How many of those records, the current engine's after them, the hit messages were
+    /// compared through (`messages::compare_messages`).
+    pub messages_compared: usize,
 }
 
 /// Moves the current engine's trace into the battle's log (`Compiled::log`). Done as each step
@@ -662,6 +665,7 @@ pub(super) fn compile_format(scenario: &Scenario, format_id: &str) -> Compiled {
         preview,
         log: Vec::new(),
         events: Vec::new(),
+        messages_compared: 0,
     }
 }
 
@@ -739,6 +743,7 @@ pub fn compile(scenario: &Scenario) -> Compiled {
         preview: None,
         log: Vec::new(),
         events: Vec::new(),
+        messages_compared: 0,
         party: teams.clone(),
         labels: [
             scenario

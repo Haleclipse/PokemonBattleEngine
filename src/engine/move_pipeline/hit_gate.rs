@@ -30,6 +30,17 @@ pub(super) enum PastTryHit {
     Done(Fraction),
 }
 
+/// Whether an accuracy check's miss shows (Showdown `-miss`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MissLine {
+    /// It shows — but for a split Dragon Darts' dart (`smartTarget`), which misses without a
+    /// word.
+    Shown,
+    /// It does not: a later hit of a `multiaccuracy` move, whose sequence ends quietly; a Gen 3
+    /// miss against an immune target, shown as the immunity.
+    Quiet,
+}
+
 impl<'a> MovePipeline<'a> {
     /// The shared per-target hit gate: semi-invulnerability, then type immunity (damaging
     /// primaries only, because a custom primary's own pipeline such as status application owns
@@ -114,7 +125,7 @@ impl<'a> MovePipeline<'a> {
             HitStepOrder::AccuracyBeforeTryHit => {
                 let effectiveness = self.type_immunity_step(actor, target, move_def)?;
                 self.ohko_step(actor, target, move_def)?;
-                self.gate_accuracy(actor, target, move_def)?;
+                self.gate_accuracy(actor, target, move_def, MissLine::Shown)?;
                 self.move_immunity_step(actor, target, move_def)?;
                 self.try_hit_step(actor, target, move_def)?;
                 Ok(PastTryHit::Done(effectiveness))
@@ -129,7 +140,12 @@ impl<'a> MovePipeline<'a> {
                         .then_some(HitBlockReason::MoveRule)
                 });
                 self.ohko_step(actor, target, move_def)?;
-                let accuracy = self.gate_accuracy(actor, target, move_def);
+                let miss = if immunity.is_some() {
+                    MissLine::Quiet
+                } else {
+                    MissLine::Shown
+                };
+                let accuracy = self.gate_accuracy(actor, target, move_def, miss);
                 if let Some(reason) = immunity
                     && accuracy.is_err()
                 {
@@ -180,7 +196,7 @@ impl<'a> MovePipeline<'a> {
                 self.powder_immunity_step(actor, target, move_def)?;
                 self.ohko_step(actor, target, move_def)?;
                 self.gen1_counter_step(target, move_def)?;
-                self.gate_accuracy(actor, target, move_def)?;
+                self.gate_accuracy(actor, target, move_def, MissLine::Shown)?;
                 effectiveness
             }
             PastTryHit::TypeAhead => {
@@ -189,7 +205,7 @@ impl<'a> MovePipeline<'a> {
                 self.powder_immunity_step(actor, target, move_def)?;
                 self.prankster_immunity_step(actor, target, move_id)?;
                 self.ohko_step(actor, target, move_def)?;
-                self.gate_accuracy(actor, target, move_def)?;
+                self.gate_accuracy(actor, target, move_def, MissLine::Shown)?;
                 effectiveness
             }
             PastTryHit::Done(effectiveness) => effectiveness,
@@ -343,7 +359,7 @@ impl<'a> MovePipeline<'a> {
             && move_def.drain.is_some()
             && behind_substitute
         {
-            return Err(self.block(actor, target, move_id, HitBlockReason::Substitute));
+            return Err(self.block(actor, target, move_id, HitBlockReason::MissesSubstitute));
         }
 
         Ok(type_effectiveness)
@@ -807,8 +823,9 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         target: PokemonId,
         move_def: &ResolvedMove,
+        miss: MissLine,
     ) -> Result<(), HitOutcome> {
-        let checked = self.accuracy_step(actor, target, move_def);
+        let checked = self.accuracy_step(actor, target, move_def, miss);
         if checked.is_err() && move_def.ohko.is_none() {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             crate::effects::items::hit_items::use_blunder_policy(&mut ctx, actor, move_def.id);
@@ -846,6 +863,7 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         target: PokemonId,
         move_def: &ResolvedMove,
+        miss: MissLine,
     ) -> Result<(), HitOutcome> {
         let move_id = move_def.id;
         let roll = crate::engine::accuracy_roll(self.state, self.rules, actor, target, move_def);
@@ -880,12 +898,19 @@ impl<'a> MovePipeline<'a> {
                     .roll_ratio_for(RandomRequestKind::Accuracy, numerator, denominator)
             }
         };
+        // A split Dragon Darts' dart misses without a word and ends the split (Showdown sets
+        // `move.smartTarget` false instead of the line).
+        let shown = miss == MissLine::Shown && !self.smart_quiet;
+        if !hit && self.smart_quiet {
+            self.smart_quiet = false;
+        }
         self.trace.push(TraceEvent::AccuracyChecked {
             actor,
             target,
             move_id,
             chance: (final_basis_points / 100).min(100) as u8,
             hit,
+            shown,
         });
         if hit {
             Ok(())

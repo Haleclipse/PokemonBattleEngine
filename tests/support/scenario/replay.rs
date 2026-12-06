@@ -178,6 +178,7 @@ pub(super) fn replay_pinned(
         let frame = report.rust_frames.last().cloned().unwrap_or_default();
         crate::support::views::compare_views(&mut report, "initial", &compiled, &frame, initial);
         crate::support::fold::compare_folds(&mut report, "initial", &compiled);
+        super::messages::compare_messages(&mut report, "initial", &mut compiled, initial);
     }
 
     // What each actor intends to use this turn, so the tape can be planned even when the
@@ -857,6 +858,7 @@ pub(super) fn drive_and_compare(
     let frame = report.rust_frames.last().cloned().unwrap_or_default();
     crate::support::views::compare_views(report, checkpoint, compiled, &frame, oracle_frame);
     crate::support::fold::compare_folds(report, checkpoint, compiled);
+    super::messages::compare_messages(report, checkpoint, compiled, oracle_frame);
     step
 }
 

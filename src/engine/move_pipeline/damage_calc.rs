@@ -86,6 +86,7 @@ impl<'a> MovePipeline<'a> {
             burn_applied: false,
             random_percent: 100,
             final_damage: amount,
+            shown: !self.quiet_damage,
         });
         DamageBreakdown {
             base_power: BasePower(0),
@@ -199,10 +200,11 @@ impl<'a> MovePipeline<'a> {
             critical: critical.0,
             weather_modifier,
             stab_modifier,
-            type_effectiveness,
+            type_effectiveness: result.effectiveness,
             burn_applied,
             random_percent,
             final_damage: result.damage,
+            shown: !self.quiet_damage,
         });
         DamageBreakdown {
             base_power: power,
@@ -1460,6 +1462,7 @@ impl<'a> MovePipeline<'a> {
             burn_applied,
             random_percent,
             final_damage: final_damage.0,
+            shown: !self.quiet_damage,
         });
 
         DamageBreakdown {

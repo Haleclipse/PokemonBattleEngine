@@ -153,6 +153,8 @@ pub(crate) struct MovePipeline<'a> {
     /// Dragon Darts still split over its targets' hit gates (Showdown `move.smartTarget`): the
     /// first protection or Wonder Guard to turn one away does so without a word, and ends it.
     smart_quiet: bool,
+    /// The damage being reckoned is a crash move's would-be damage: its hit's word is not shown.
+    quiet_damage: bool,
     /// The move's own `self` has landed (Showdown `move.selfDropped`): a single-hit move's
     /// comes once, at its first hit that went through (`hit_sequence::move_self`).
     self_dropped: bool,
@@ -320,6 +322,7 @@ impl<'a> MovePipeline<'a> {
             beat_up_members: Vec::new(),
             smart_hit: false,
             smart_quiet: false,
+            quiet_damage: false,
             self_dropped: false,
             gem: None,
             z_move: None,

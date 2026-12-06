@@ -338,6 +338,9 @@ impl<'a> MovePipeline<'a> {
             as u16;
 
         let mut damage = u32::from(base);
+        // The type chart as it was applied, for the trace (the hit's word, E5a): a move the gate
+        // passed no effectiveness for (Gen 1's binding moves) is still charted here.
+        let mut charted = Fraction::ONE;
         for (index, kind) in self.rules.damage.modifier_order.iter().enumerate() {
             let before = damage;
             let source = match kind {
@@ -458,6 +461,12 @@ impl<'a> MovePipeline<'a> {
                 DamageModifierKind::TypeEffectiveness => {
                     if !typeless && !foreseen {
                         damage = self.cartridge_type_chart(damage, target, move_def, profile);
+                        charted =
+                            super::hit_gate::type_factors(self.state, self.rules, target, move_def)
+                                .iter()
+                                .fold(Fraction::ONE, |product, (_, factor)| {
+                                    product.multiply(*factor)
+                                });
                     }
                     ModifierSource::Rule("TypeEffectiveness")
                 }
@@ -516,10 +525,11 @@ impl<'a> MovePipeline<'a> {
             critical: critical.0,
             weather_modifier,
             stab_modifier,
-            type_effectiveness,
+            type_effectiveness: charted,
             burn_applied,
             random_percent,
             final_damage: final_damage.0,
+            shown: !self.quiet_damage,
         });
         DamageBreakdown {
             base_power: power,
@@ -851,6 +861,7 @@ impl<'a> MovePipeline<'a> {
             burn_applied: false,
             random_percent,
             final_damage: final_damage.0,
+            shown: !self.quiet_damage,
         });
         DamageBreakdown {
             base_power: power,

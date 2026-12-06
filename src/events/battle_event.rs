@@ -139,6 +139,24 @@ pub enum BattleEvent {
     Fainted {
         pokemon: PokemonAt,
     },
+    /// `user`'s move missed `target` (Showdown `-miss`): the accuracy roll, or a target out of
+    /// reach (in the air, underground …).
+    Missed {
+        user: PokemonAt,
+        target: PokemonAt,
+    },
+    /// A hit worth a word (Showdown `-supereffective` / `-resisted`, `-crit`): it was super
+    /// effective or not very, or a critical hit. Neutral hits that were not critical give none.
+    HitResult {
+        target: PokemonAt,
+        critical: bool,
+        effectiveness: Effectiveness,
+    },
+    /// A multi-hit move's hits on `target`, once it is over (Showdown `-hitcount`).
+    HitCount {
+        target: PokemonAt,
+        hits: u8,
+    },
     /// Revival Blessing brought the fainted Pokémon back, off the field, to `side` (the one it
     /// fell as may have been a disguise).
     Revived {
@@ -417,6 +435,17 @@ pub struct OwnMember {
     /// evasion): none off the field.
     pub stages: [i8; 7],
     pub volatiles: VolatileKinds,
+}
+
+/// How effective a hit was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(feature = "internals"), non_exhaustive)]
+pub enum Effectiveness {
+    Neutral,
+    /// Super effective.
+    Super,
+    /// Not very effective.
+    Resisted,
 }
 
 /// How a Pokémon came in.

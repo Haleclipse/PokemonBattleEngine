@@ -88,6 +88,8 @@ pub(crate) struct LegacyDamage {
     pub damage: u16,
     /// The random roll drawn (217..=255), if the damage was above 1.
     pub random: Option<u16>,
+    /// The type chart's factor as the damage took it (the trace's, for the hit's word).
+    pub effectiveness: Fraction,
 }
 
 /// Showdown gen2 `getStat` for an offensive or defensive stat: the stage (unless a critical
@@ -154,6 +156,7 @@ pub(crate) fn gen2_damage(
             base: 0,
             damage: 0,
             random: None,
+            effectiveness: Fraction::ONE,
         };
     };
     let (atk_value, atk_stage, def_value, def_stage) = match hit.pair {
@@ -327,6 +330,7 @@ pub(crate) fn gen2_damage(
         base,
         damage: damage as u16,
         random,
+        effectiveness: hit.type_effectiveness,
     }
 }
 
@@ -351,6 +355,7 @@ pub(crate) fn gen1_damage(
             base: 0,
             damage: 0,
             random: None,
+            effectiveness: Fraction::ONE,
         };
     };
     let (atk_stat, def_stat) = match hit.pair {
@@ -407,6 +412,7 @@ pub(crate) fn gen1_damage(
         DefensiveStat(defense),
     );
 
+    let mut charted = Fraction::ONE;
     let mut damage = u32::from(base);
     let mut random = None;
     for kind in rules.damage.modifier_order {
@@ -434,8 +440,10 @@ pub(crate) fn gen1_damage(
                     let modifier = rules.type_chart().effectiveness(move_type, defending);
                     if modifier.numerator > modifier.denominator {
                         damage = damage * 20 / 10;
+                        charted = charted.multiply(Fraction::new(2, 1));
                     } else if modifier.numerator < modifier.denominator && !modifier.is_zero() {
                         damage = damage * 5 / 10;
+                        charted = charted.multiply(Fraction::new(1, 2));
                     }
                 }
                 ModifierSource::Rule("TypeEffectiveness")
@@ -466,6 +474,7 @@ pub(crate) fn gen1_damage(
         base,
         damage: damage.min(u32::from(u16::MAX)) as u16,
         random,
+        effectiveness: charted,
     }
 }
 

@@ -9,6 +9,7 @@
 
 mod bundle;
 mod log;
+mod messages;
 mod model;
 mod plan;
 mod replay;

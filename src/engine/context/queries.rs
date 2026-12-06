@@ -107,6 +107,25 @@ impl<'a> BattleContext<'a> {
             && !crate::engine::no_guard(self.state, self.rules, user, pokemon)
     }
 
+    /// A field-wide move's `onHitField` passing over `pokemon` out of reach (`out_of_reach`),
+    /// which Showdown writes as a miss.
+    pub fn misses_out_of_reach(
+        &mut self,
+        user: PokemonId,
+        pokemon: PokemonId,
+        move_id: MoveId,
+    ) -> bool {
+        let missed = self.out_of_reach(user, pokemon);
+        if missed {
+            self.trace.push(TraceEvent::OutOfReach {
+                actor: user,
+                target: pokemon,
+                move_id,
+            });
+        }
+        missed
+    }
+
     /// Showdown `isSemiInvulnerable`: `pokemon` is in a semi-invulnerable charge (Fly, Dig …)
     /// or carried up by Sky Drop.
     pub fn semi_invulnerable(&self, pokemon: PokemonId) -> bool {

@@ -1679,7 +1679,7 @@ pub(super) fn move_result(
 ) -> MoveResult {
     let quiet = |hit: &HitOutcome| match hit {
         HitOutcome::Blocked {
-            reason: HitBlockReason::Substitute,
+            reason: HitBlockReason::Substitute | HitBlockReason::MissesSubstitute,
             ..
         } => true,
         HitOutcome::NoEffect { .. } => match move_def.primary_effect {

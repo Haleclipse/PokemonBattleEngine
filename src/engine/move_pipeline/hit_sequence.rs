@@ -7,6 +7,7 @@ use crate::ids::PokemonId;
 use crate::rules::{Fraction, RecoilTiming, Rounding, ShellBellCount};
 use crate::state::RandomRequestKind;
 
+use super::hit_gate::MissLine;
 use super::rage::RageHit;
 use super::{ArmedFocusItem, HitOutcome, MovePipeline};
 use crate::engine::damage::{DamageAmount, DamageApplication};
@@ -92,6 +93,19 @@ impl<'a> MovePipeline<'a> {
                     break;
                 }
             }
+            // Showdown `-hitcount`: the hits that healed.
+            let healed = outcomes
+                .iter()
+                .filter(|outcome| !matches!(outcome, HitOutcome::NoEffect { .. }))
+                .count();
+            if count > 1 && healed > 0 {
+                self.trace.push(TraceEvent::HitsCounted {
+                    actor,
+                    target,
+                    move_id: move_def.id,
+                    hits: u8::try_from(healed).unwrap_or(u8::MAX),
+                });
+            }
             return outcomes;
         }
         let hit_rules = self.rules.hits;
@@ -147,7 +161,9 @@ impl<'a> MovePipeline<'a> {
             // again; a miss ends the sequence quietly.
             if hit > 1
                 && move_def.multi_accuracy
-                && self.accuracy_step(actor, target, move_def).is_err()
+                && self
+                    .accuracy_step(actor, target, move_def, MissLine::Quiet)
+                    .is_err()
             {
                 break;
             }
@@ -461,6 +477,24 @@ impl<'a> MovePipeline<'a> {
         ctx.knocked_out_bonds();
         ctx.knocked_out_gas_ends();
         ctx.knocked_out_strong_weather_ends();
+        // Showdown `-hitcount` (after `faintMessages`, before the recoil): the hits landed.
+        let landed = outcomes
+            .iter()
+            .filter(|outcome| {
+                matches!(
+                    outcome,
+                    HitOutcome::Damaged { .. } | HitOutcome::SubstituteDamaged { .. }
+                )
+            })
+            .count();
+        if multi_hit && !move_def.smart_target && landed > 0 {
+            self.trace.push(TraceEvent::HitsCounted {
+                actor,
+                target,
+                move_id: move_def.id,
+                hits: u8::try_from(landed).unwrap_or(u8::MAX),
+            });
+        }
         // Struggle from Gen 4 (`struggleRecoil`, after the hit loop): a quarter of the user's max
         // HP once a hit landed — on the body or a Substitute, whatever it dealt (an Endure at 1
         // HP takes nothing).
@@ -1703,11 +1737,14 @@ impl<'a> MovePipeline<'a> {
                     }
                     target_max_hp
                 } else {
-                    match self
+                    // Reckoned without a word (Showdown `getDamage(…, true)`).
+                    self.quiet_damage = true;
+                    let reckoned = self
                         .resolve_standard_damage(actor, target, move_def, 1, effectiveness)
                         .final_damage
-                        .0
-                    {
+                        .0;
+                    self.quiet_damage = false;
+                    match reckoned {
                         0 => target_max_hp,
                         damage => damage,
                     }

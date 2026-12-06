@@ -46,7 +46,7 @@ pub fn teatime(
         // `onHitField`: each Pokémon's `Invulnerability`, then its `runEvent('TryHit')` — a Max
         // Guard holder's refuses it before any berry is asked about (R-M11-45).
         if ctx.is_fainted(pokemon)
-            || ctx.out_of_reach(user, pokemon)
+            || ctx.misses_out_of_reach(user, pokemon, MoveId::TEATIME)
             || ctx.max_guard_refuses(user, pokemon, MoveId::TEATIME)
             || ctx.holders_refuse(user, pokemon, MoveId::TEATIME)
         {

@@ -42,6 +42,8 @@ pub enum HitBlockReason {
     MoveRule,
     /// A status move against a Substitute (unless it bypasses it).
     Substitute,
+    /// Gen 2: a draining move misses a Pokémon behind a Substitute (`-miss`).
+    MissesSubstitute,
     /// Wide Guard / Quick Guard on the target's side.
     WideGuard,
     QuickGuard,

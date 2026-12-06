@@ -456,6 +456,10 @@ pub enum TraceEvent {
         move_id: MoveId,
         chance: u8,
         hit: bool,
+        /// Whether a miss shows (Showdown `-miss`): not a later hit's of a `multiaccuracy` move,
+        /// whose sequence ends without a word; nor a dart of a split Dragon Darts
+        /// (`smartTarget`); nor a Gen 3 miss against an immune target, shown as the immunity.
+        shown: bool,
     },
     OffensiveStatResolved {
         actor: PokemonId,
@@ -518,6 +522,9 @@ pub enum TraceEvent {
         burn_applied: bool,
         random_percent: u16,
         final_damage: u16,
+        /// Whether the hit's word shows (`-supereffective` / `-resisted`, `-crit`): not for the
+        /// damage a crash move would have dealt, reckoned for its crash (`getDamage(…, true)`).
+        shown: bool,
     },
     DamageApplied {
         target: PokemonId,
@@ -836,6 +843,22 @@ pub enum TraceEvent {
         move_id: MoveId,
         count: u8,
     },
+    /// A field-wide move's `onHitField` passed over `target`, out of reach in a charge or inside
+    /// Dondozo (Showdown `Invulnerability` → `-miss`: Perish Song, Teatime).
+    OutOfReach {
+        actor: PokemonId,
+        target: PokemonId,
+        move_id: MoveId,
+    },
+    /// A multi-hit move's sequence on `target` is over with `hits` landed (Showdown `-hitcount`,
+    /// after the hit loop's faints, before its recoil): not Dragon Darts', each dart a move's
+    /// hit of its own; none when no hit landed.
+    HitsCounted {
+        actor: PokemonId,
+        target: PokemonId,
+        move_id: MoveId,
+        hits: u8,
+    },
     /// A phazer or Red Card ordered `target` out; the drag happens at the end of the action.
     DragOutRequested {
         target: PokemonId,
@@ -938,7 +961,9 @@ impl TraceEvent {
             | Self::StabResolved { .. }
             | Self::TypeEffectivenessResolved { .. }
             | Self::DamageCalculated { .. } => TraceCategory::Calculation,
-            Self::AbilityActivated { .. }
+            Self::HitsCounted { .. }
+            | Self::OutOfReach { .. }
+            | Self::AbilityActivated { .. }
             | Self::AbilityAtWork { .. }
             | Self::AbilityChanged { .. }
             | Self::IllusionEnded { .. }

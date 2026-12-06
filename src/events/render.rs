@@ -2,13 +2,15 @@
 //! rules — a Pokémon under the identity it shows the observer, an ability or item named where the
 //! battle has shown it, a volatile where its generation shows it.
 
+use std::cmp::Ordering;
+
 use crate::dex::ResolvedDex;
 use crate::engine::{
     self, AbilityChangeLine, BeforeMoveBlockReason, CanMoveResult, CureReason, EffectSource,
     HitBlockReason, MoveFailReason, TraceEvent,
 };
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, SpeciesId};
-use crate::rules::ResolvedRules;
+use crate::rules::{Fraction, ResolvedRules};
 use crate::state::{
     BattleState, CallSource, Disclosure, FieldConditionKind, Gender, MemberSheet, PokemonState,
     Sighting, Stat, VolatileConditionKind, VolatileSet,
@@ -16,8 +18,8 @@ use crate::state::{
 use crate::view::{self, Eye, Hp, Seen};
 
 use super::battle_event::{
-    BattleEvent, BlockReason, CantReason, Cause, Details, FailReason, ItemLoss, Lasts, OwnMember,
-    PokemonAt, PreviewSheet, SwitchKind, VolatileKinds,
+    BattleEvent, BlockReason, CantReason, Cause, Details, Effectiveness, FailReason, ItemLoss,
+    Lasts, OwnMember, PokemonAt, PreviewSheet, SwitchKind, VolatileKinds,
 };
 
 /// Whether `event` may show an observer something: the log notes it as it is pushed, the
@@ -110,7 +112,28 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::SideConditionLayered { .. }
             | TraceEvent::SideConditionEnded { .. }
             | TraceEvent::SideConditionsSwapped
+            | TraceEvent::AccuracyChecked {
+                hit: false,
+                shown: true,
+                ..
+            }
+            | TraceEvent::SemiInvulnerableDodged { .. }
+            | TraceEvent::OutOfReach { .. }
+            | TraceEvent::HitsCounted { .. }
+    ) || matches!(
+        event,
+        TraceEvent::DamageCalculated { critical, type_effectiveness, shown: true, .. }
+            if *critical || effectiveness(*type_effectiveness) != Effectiveness::Neutral
     )
+}
+
+/// What a hit's type effectiveness says (Showdown `-supereffective` / `-resisted`).
+fn effectiveness(modifier: Fraction) -> Effectiveness {
+    match modifier.numerator.cmp(&modifier.denominator) {
+        Ordering::Greater => Effectiveness::Super,
+        Ordering::Less => Effectiveness::Resisted,
+        Ordering::Equal => Effectiveness::Neutral,
+    }
 }
 
 /// The battle as an event is rendered: the state with its knowledge up to the event (the
@@ -206,6 +229,17 @@ impl Renderer<'_> {
             } => BattleEvent::FutureAttackStruck {
                 target: id(target),
                 move_id: *move_id,
+            },
+            // Gen 2's draining move against a Substitute is a miss (Showdown `-miss`).
+            TraceEvent::HitBlocked {
+                actor,
+                target,
+                reason: HitBlockReason::MissesSubstitute,
+                shown: true,
+                ..
+            } => BattleEvent::Missed {
+                user: id(actor),
+                target: id(target),
             },
             TraceEvent::HitBlocked {
                 actor,
@@ -795,6 +829,42 @@ impl Renderer<'_> {
                 kind: *kind,
             },
             TraceEvent::SideConditionsSwapped => BattleEvent::SideConditionsSwapped,
+            // A miss (Showdown `-miss`): the accuracy roll, or a target out of reach.
+            TraceEvent::AccuracyChecked {
+                actor,
+                target,
+                hit: false,
+                shown: true,
+                ..
+            }
+            | TraceEvent::SemiInvulnerableDodged { actor, target, .. }
+            | TraceEvent::OutOfReach { actor, target, .. } => BattleEvent::Missed {
+                user: id(actor),
+                target: id(target),
+            },
+            // A hit's word as its damage is reckoned: its effectiveness, a critical hit — in one
+            // event, the order of Showdown's lines being the generation's.
+            TraceEvent::DamageCalculated {
+                target,
+                critical,
+                type_effectiveness,
+                shown: true,
+                ..
+            } => {
+                let effectiveness = effectiveness(*type_effectiveness);
+                if !*critical && effectiveness == Effectiveness::Neutral {
+                    return None;
+                }
+                BattleEvent::HitResult {
+                    target: id(target),
+                    critical: *critical,
+                    effectiveness,
+                }
+            }
+            TraceEvent::HitsCounted { target, hits, .. } => BattleEvent::HitCount {
+                target: id(target),
+                hits: *hits,
+            },
             _ => return None,
         };
         debug_assert!(noted(event), "{event:?} rendered, not noted");
@@ -1194,7 +1264,7 @@ fn block_reason(reason: HitBlockReason) -> BlockReason {
         HitBlockReason::Protect => BlockReason::Protected,
         HitBlockReason::Ability(ability) => BlockReason::Ability(ability),
         HitBlockReason::Item(item) => BlockReason::Item(item),
-        HitBlockReason::Substitute => BlockReason::Substitute,
+        HitBlockReason::Substitute | HitBlockReason::MissesSubstitute => BlockReason::Substitute,
         HitBlockReason::WideGuard => BlockReason::WideGuard,
         HitBlockReason::QuickGuard => BlockReason::QuickGuard,
         HitBlockReason::CraftyShield => BlockReason::CraftyShield,
