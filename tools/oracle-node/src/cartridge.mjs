@@ -2356,9 +2356,12 @@ if (patched) {
     condition.onBeforeTurn = function (pokemon) {
       if (!rageChosen(this, pokemon)) delete pokemon.volatiles['rage'];
     };
+    // A holder the hit knocked out builds nothing: `checkfaint` comes first and ends the move's
+    // effect (pokecrystal `BattleCommand_CheckFaint` → `EndMoveEffect`; R-M11-289).
     const count = (battle, target, source, move) => {
       const state = target.volatiles['rage'];
-      if (target === source || move.category === 'Status' || !state || (state.counter || 0) >= 255) return;
+      if (target === source || move.category === 'Status' || !state || !target.hp) return;
+      if ((state.counter || 0) >= 255) return;
       state.counter = (state.counter || 0) + 1;
       battle.add('-activate', target, 'move: Rage');
     };

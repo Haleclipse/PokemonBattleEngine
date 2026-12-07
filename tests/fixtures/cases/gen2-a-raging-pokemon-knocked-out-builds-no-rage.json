@@ -1,0 +1,248 @@
+{
+  "schema": 1,
+  "id": "gen2-a-raging-pokemon-knocked-out-builds-no-rage",
+  "notes": [
+    "Gen 2 OU: Ursaring's Strength knocks out the raging Rattata; pokecrystal's checkfaint ends the move's effect before buildopponentrage, so no 'Rage is building'. The oracle's gen2 Rage (I77) counted the hit and wrote -activate|move: Rage for the fallen holder (local Nightly 20261207-122109, minimized; R-M11-289)",
+    "promoted from m9-gen2ou-s1091-002-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 2,
+    "mode": "singles",
+    "format": "gen2ou"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Beedrill",
+        "species": "Beedrill",
+        "ability": "",
+        "moves": [
+          "Sleep Talk",
+          "Rest",
+          "Mimic",
+          "Snore"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Igglybuff",
+        "species": "Igglybuff",
+        "ability": "",
+        "moves": [
+          "Sunny Day",
+          "Feint Attack",
+          "Sleep Talk",
+          "Rollout"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 81
+      },
+      {
+        "label": "Ursaring",
+        "species": "Ursaring",
+        "ability": "",
+        "moves": [
+          "Strength",
+          "Counter",
+          "Earthquake",
+          "Dynamic Punch"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "happiness": 122
+      }
+    ],
+    "p2": [
+      {
+        "label": "Rattata",
+        "species": "Rattata",
+        "ability": "",
+        "moves": [
+          "Rage",
+          "Iron Tail",
+          "Quick Attack",
+          "Bite"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Pichu",
+        "species": "Pichu",
+        "ability": "",
+        "moves": [
+          "Toxic",
+          "Flash",
+          "Rain Dance",
+          "Petal Dance"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 63
+      },
+      {
+        "label": "Flareon",
+        "species": "Flareon",
+        "ability": "",
+        "moves": [
+          "Fire Blast",
+          "Focus Energy",
+          "Sleep Talk",
+          "Shadow Ball"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Magcargo",
+        "species": "Magcargo",
+        "ability": "",
+        "moves": [
+          "Frustration",
+          "Rock Slide",
+          "Harden"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 125643",
+    "p2": "team 361524"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      11822,
+      1091,
+      1002,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Rage"
+    },
+    {
+      "p1": "move Rest",
+      "p2": "move Iron Tail"
+    },
+    {
+      "p1": "move Mimic",
+      "p2": "move Quick Attack"
+    },
+    {
+      "p1": "move Snore",
+      "p2": "move Bite"
+    },
+    {
+      "p1": "switch Igglybuff",
+      "p2": "switch Pichu"
+    },
+    {
+      "p1": "move Sunny Day",
+      "p2": "move Toxic"
+    },
+    {
+      "p1": "move Feint Attack",
+      "p2": "move Flash"
+    },
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Rain Dance"
+    },
+    {
+      "p1": "move Rollout",
+      "p2": "move Petal Dance"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "switch Beedrill"
+    },
+    {
+      "p1": "move Rest",
+      "p2": "move Flash"
+    },
+    {
+      "p1": "move Mimic",
+      "p2": "move Rain Dance"
+    },
+    {
+      "p1": "move Snore",
+      "p2": "move Petal Dance"
+    },
+    {
+      "p2": "switch Rattata"
+    },
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Rage"
+    },
+    {
+      "p1": "switch Ursaring",
+      "p2": "switch Flareon"
+    },
+    {
+      "p1": "move Counter",
+      "p2": "move Focus Energy"
+    },
+    {
+      "p1": "move Earthquake",
+      "p2": "move Sleep Talk"
+    },
+    {
+      "p1": "move Dynamic Punch",
+      "p2": "move Shadow Ball"
+    },
+    {
+      "p1": "move Strength",
+      "p2": "move Fire Blast"
+    },
+    {
+      "p2": "switch Rattata"
+    },
+    {
+      "p1": "switch Beedrill",
+      "p2": "switch Magcargo"
+    },
+    {
+      "p1": "move Rest",
+      "p2": "move Rock Slide"
+    },
+    {
+      "p1": "move Mimic",
+      "p2": "move Harden"
+    },
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Frustration"
+    },
+    {
+      "p1": "switch Ursaring",
+      "p2": "switch Rattata"
+    },
+    {
+      "p1": "move Strength",
+      "p2": "move Rage"
+    }
+  ]
+}
