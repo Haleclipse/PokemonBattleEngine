@@ -2,15 +2,17 @@
 //! request — each queued action run (`execute_queued_action`) — Dynamax's end, the faint check,
 //! the next turn.
 
-use crate::engine::{
-    ActionChoice, ActionStep, BattleContext, BattleError, BattleRequest, EngineStep,
-    MechanicChoice, MovePipeline, PendingExecution, PendingFaints, QueuedAction, SideChoice,
-    TraceEvent,
-};
+use crate::engine::action::{ActionStep, QueuedAction};
+use crate::engine::choice::{ActionChoice, MechanicChoice, SideChoice};
+use crate::engine::context::{BattleContext, PendingFaints};
+use crate::engine::error::BattleError;
+use crate::engine::execution::{BattleRequest, EngineStep, PendingExecution};
+use crate::engine::move_pipeline::MovePipeline;
+use crate::engine::trace::TraceEvent;
 use crate::ids::{PokemonId, SideId};
 use crate::state::{BattlePhase, VolatileConditionKind};
 
-use super::*;
+use super::engine::BattleEngine;
 
 impl BattleEngine {
     pub(super) fn submit_turn_choices_inner(

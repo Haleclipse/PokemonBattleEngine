@@ -4,13 +4,16 @@
 //! expiry. The one owner of the order: each condition's own handler is in
 //! `residual_effects.rs`, run from here.
 
-use super::BattleEngine;
-use crate::engine::{BattleContext, EffectSource, TraceEvent};
+use crate::engine::context::{BattleContext, EffectSource};
+use crate::engine::trace::TraceEvent;
 use crate::ids::{PokemonId, SideId};
 use crate::rules::ResidualKind;
 use crate::state::{
     BattlePhase, NonVolatileStatus, RandomRequestKind, VolatileConditionKind, WeatherKind,
 };
+
+use super::durations::DurationHandler;
+use super::engine::BattleEngine;
 
 impl BattleEngine {
     /// End-of-turn residual scheduler (ROADMAP §7.3): every residual instance on the field is
@@ -1039,4 +1042,16 @@ pub(super) enum ResidualRun {
     /// Its count ran out and its `end` ran instead: the faints it caused wait for the next
     /// handler's settling (or the residual's end).
     Ended,
+}
+
+/// The end-of-turn speed ties a replay has to plan (`BattleEngine::pending_residual_ties`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResidualTies {
+    /// Tied residual handlers (holder, kind, tie group), in the order their decisions are drawn.
+    pub handlers: Vec<(PokemonId, crate::rules::ResidualKind, usize)>,
+    /// Tied duration-only handlers (handler, tie group), drawn after `handlers`; a tie group may
+    /// hold both kinds.
+    pub durations: Vec<(DurationHandler, usize)>,
+    /// Pokémon tied for the order the weather chips them (Pokémon, tie group), drawn after.
+    pub weather: Vec<(PokemonId, usize)>,
 }

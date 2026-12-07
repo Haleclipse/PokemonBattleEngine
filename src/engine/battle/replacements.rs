@@ -1,15 +1,16 @@
 //! Forced replacements (DESIGN.md §30): what each side must send in, the choices checked and
 //! resolved.
 
-use crate::engine::stats::current_handler_speed;
-use crate::engine::{
-    BattleError, ChoiceError, ForcedReplacement, ForcedSwitchChoice, PendingExecution,
-    PendingFaints, TraceEvent,
-};
-use crate::ids::{PokemonId, SideId};
-use crate::state::BattlePhase;
+use crate::engine::choice::{ChoiceError, ForcedReplacement, ForcedSwitchChoice};
+use crate::engine::context::PendingFaints;
+use crate::engine::error::BattleError;
+use crate::engine::execution::PendingExecution;
+use crate::engine::stats;
+use crate::engine::trace::TraceEvent;
+use crate::ids::{PokemonId, PositionId, SideId};
+use crate::state::{BattleOutcome, BattlePhase};
 
-use super::*;
+use super::engine::BattleEngine;
 
 impl BattleEngine {
     internal!(
@@ -196,7 +197,7 @@ impl BattleEngine {
                     side.battle_order.get(spec.slot as usize).copied()
                 });
                 let speed = replaced.map_or(0, |replaced| {
-                    current_handler_speed(&self.state, &self.rules, replaced)
+                    stats::current_handler_speed(&self.state, &self.rules, replaced)
                 });
                 (replacement.pokemon, speed)
             })
@@ -326,4 +327,29 @@ impl BattleEngine {
 
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplacementRequirement {
+    pub side: SideId,
+    /// Positions that must receive a replacement: fainted (empty) slots and slots whose occupant
+    /// was ordered out mid-turn (U-turn / Volt Switch).
+    pub positions: Vec<ReplacementSlot>,
+    pub available_pokemon: Vec<PokemonId>,
+    pub required_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplacementSlot {
+    pub position: PositionId,
+    /// `Some` when the slot is still occupied by a Pokémon ordered out; the replacement then
+    /// runs the full switch lifecycle (cleanup, hazards, switch-in ability).
+    pub outgoing: Option<PokemonId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnResult {
+    pub phase: BattlePhase,
+    pub outcome: Option<BattleOutcome>,
+    pub replacements: [ReplacementRequirement; 2],
 }

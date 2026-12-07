@@ -2597,7 +2597,8 @@ fn the_engine_never_reads_its_trace() {
 /// DESIGN.md §47.0 item 12 (M10.4c): what the battle has shown its observers is the views'
 /// alone, as the trace is the caller's: no rule reads `knowledge`. The engine writes it as control
 /// goes back (`handed_back`) and reads it back only for the views and a snapshot
-/// (`engine/battle/mod.rs`); the state holds it (`state/battle.rs`, `state/knowledge.rs`).
+/// (`engine/battle/engine.rs`, `engine/battle/knowledge.rs`); the state holds it
+/// (`state/battle.rs`, `state/knowledge.rs`).
 #[test]
 fn the_engine_never_reads_its_knowledge() {
     fn scan(dir: &std::path::Path, offenders: &mut Vec<String>) {
@@ -2606,7 +2607,8 @@ fn the_engine_never_reads_its_knowledge() {
             if path.is_dir() {
                 scan(&path, offenders);
             } else if path.extension().is_some_and(|ext| ext == "rs")
-                && !path.ends_with("engine/battle/mod.rs")
+                && !path.ends_with("engine/battle/engine.rs")
+                && !path.ends_with("engine/battle/knowledge.rs")
                 && !path.ends_with("state/battle.rs")
                 && !path.ends_with("state/knowledge.rs")
             {

@@ -1,14 +1,16 @@
 //! The gimmicks as they run (DESIGN.md §44): Mega Evolution and its reinsertion in the queue,
 //! Dynamax and its end, Terastallization.
 
-use crate::engine::{
-    ActionChoice, ActionOrder, ActionStep, BattleError, EffectSource, MechanicChoice,
-    PendingExecution, TraceEvent,
-};
+use crate::engine::action::{ActionOrder, ActionStep};
+use crate::engine::choice::{ActionChoice, MechanicChoice};
+use crate::engine::context::EffectSource;
+use crate::engine::error::BattleError;
+use crate::engine::execution::PendingExecution;
+use crate::engine::trace::TraceEvent;
 use crate::ids::PokemonId;
 use crate::state::{FieldConditionKind, RandomRequestKind, VolatileConditionKind};
 
-use super::*;
+use super::engine::BattleEngine;
 
 impl BattleEngine {
     /// The gimmick itself: it is used up for its side (`SideMechanicState`) and takes effect.

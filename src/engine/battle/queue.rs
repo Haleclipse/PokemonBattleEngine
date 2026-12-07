@@ -4,15 +4,18 @@
 
 use crate::dex::MoveCategory;
 use crate::effects::PriorityBoost;
-use crate::engine::stats::action_speed;
-use crate::engine::{
-    ActionChoice, ActionOrder, ActionQueue, ActionStep, BattleError, MechanicChoice,
-    PendingExecution, PriorityChance, QueuedAction, SideChoice, SlotChoice, TraceEvent,
-};
+use crate::engine::action::{ActionOrder, ActionQueue, ActionStep, PriorityChance, QueuedAction};
+use crate::engine::choice::{ActionChoice, MechanicChoice, SideChoice, SlotChoice};
+use crate::engine::error::BattleError;
+use crate::engine::execution::PendingExecution;
+use crate::engine::stats;
+use crate::engine::trace::TraceEvent;
 use crate::ids::PokemonId;
 use crate::state::{FieldConditionKind, RandomRequestKind, SelectedMove, VolatileConditionKind};
 
-use super::*;
+use super::engine::BattleEngine;
+use super::ordering::{ActionOrderPreview, ActionPriority, PreparedAction};
+use super::{binding, ordering};
 
 impl BattleEngine {
     /// Round's `onTry` (Showdown `queue.prioritizeAction`): the next queued action using
@@ -31,7 +34,7 @@ impl BattleEngine {
         let uses = |action: &QueuedAction| {
             action.step == ActionStep::Act
                 && matches!(action.choice, ActionChoice::Move { .. })
-                && walked_move(state, action) == Some(move_id)
+                && ordering::walked_move(state, action) == Some(move_id)
         };
         let Some(index) = actions.iter().position(uses) else {
             return;
@@ -53,7 +56,7 @@ impl BattleEngine {
                 actions,
                 strategy: crate::rules::ActionOrderStrategy::RecalculateAfterAction,
                 ..
-            } if !actions.is_empty() && next_is_move(actions)
+            } if !actions.is_empty() && ordering::next_is_move(actions)
         )
     }
 
@@ -146,7 +149,7 @@ impl BattleEngine {
             side == state.pokemon(action.actor).map(|pokemon| pokemon.side)
                 && action.step == ActionStep::Act
                 && matches!(action.choice, ActionChoice::Move { .. })
-                && walked_move(state, action) == Some(move_id)
+                && ordering::walked_move(state, action) == Some(move_id)
         }) else {
             return;
         };
@@ -254,7 +257,7 @@ impl BattleEngine {
             action.order = self.refreshed_order(action);
         }
         // Gen 8+ `updateSpeed` after an action followed by a move.
-        if resort_ties && next_is_move(actions) {
+        if resort_ties && ordering::next_is_move(actions) {
             crate::engine::stats::update_handler_speeds(&mut self.state, &self.rules);
         }
         let trick_room = self.state.field.contains(FieldConditionKind::TrickRoom);
@@ -262,7 +265,7 @@ impl BattleEngine {
         // `speedSort` shuffles each group of tied actions anew: one SpeedTie decision per
         // tied action, in queue order (as at the start of the turn). The tie break is no part
         // of the key.
-        if resort_ties && next_is_move(actions) {
+        if resort_ties && ordering::next_is_move(actions) {
             for index in 0..actions.len() {
                 let key = actions[index].order.key();
                 if actions
@@ -332,7 +335,7 @@ impl BattleEngine {
             };
             if *strategy != crate::rules::ActionOrderStrategy::RecalculateAfterAction
                 || !*resort_ties
-                || !next_is_move(actions)
+                || !ordering::next_is_move(actions)
             {
                 return Vec::new();
             }
@@ -343,7 +346,7 @@ impl BattleEngine {
             let mut groups: Vec<(i16, i8, i8, u32)> = Vec::new();
             let mut tied = Vec::new();
             for (index, action) in actions.iter().enumerate() {
-                if !tied_at(&keys, index) {
+                if !ordering::tied_at(&keys, index) {
                     continue;
                 }
                 let group = groups
@@ -391,7 +394,7 @@ impl BattleEngine {
         struggles: bool,
     ) -> Result<PreparedAction, BattleError> {
         let actor = slot_choice.actor;
-        let speed = action_speed(&self.state, &self.rules, actor, quick_claw);
+        let speed = stats::action_speed(&self.state, &self.rules, actor, quick_claw);
         let ActionPriority {
             action_priority,
             move_priority,
@@ -399,7 +402,9 @@ impl BattleEngine {
             category,
         } = self.action_priority(actor, &slot_choice.action, struggles)?;
         let (fractional, chances) = match category {
-            Some(category) => fractional_priority(&self.state, &self.rules, actor, category),
+            Some(category) => {
+                ordering::fractional_priority(&self.state, &self.rules, actor, category)
+            }
             None => (0, Vec::new()),
         };
         let custap = category.is_some() && self.custap_goes_off(actor);
@@ -666,7 +671,7 @@ impl BattleEngine {
     /// the fractional priority and tie break stay.
     pub(super) fn refreshed_order(&self, action: &QueuedAction) -> ActionOrder {
         let mut order = action.order;
-        order.speed = action_speed(&self.state, &self.rules, action.actor, None);
+        order.speed = stats::action_speed(&self.state, &self.rules, action.actor, None);
         let struggles = self.state.struggling.contains(&action.actor);
         if let Ok(priority) = self.action_priority(action.actor, &action.choice, struggles) {
             order.move_priority = priority.move_priority;
@@ -680,7 +685,7 @@ impl BattleEngine {
     /// its chances in handler order, each that goes off announced, then a Custap Berry at a
     /// pinch (eaten now from Gen 5). The fractional priority they leave.
     fn roll_fractional(&mut self, action: &PreparedAction) -> i8 {
-        let mut fractional = settle_fractional(action, |chance| {
+        let mut fractional = ordering::settle_fractional(action, |chance| {
             let (numerator, denominator) = chance.odds();
             let rolled = self.state.rng.roll_ratio_for(
                 RandomRequestKind::PriorityChance,
@@ -688,7 +693,7 @@ impl BattleEngine {
                 denominator,
             );
             if rolled {
-                self.trace.push(activation(action.actor, chance));
+                self.trace.push(ordering::activation(action.actor, chance));
                 self.state.priority_chance_activated.push(action.actor);
             }
             rolled
@@ -841,7 +846,7 @@ impl BattleEngine {
             let prepared = self.prepared_actions(choices, Some(quick_claw.unwrap_or(false)))?;
             let mut orders = Vec::new();
             for action in &prepared {
-                let mut fractional = settle_fractional(action, |chance| {
+                let mut fractional = ordering::settle_fractional(action, |chance| {
                     let rolled = activated(action.actor, chance);
                     chances.push((action.actor, chance, rolled));
                     rolled
@@ -855,7 +860,7 @@ impl BattleEngine {
             let mut groups: Vec<(i16, i8, i8, u32)> = Vec::new();
             let mut ties = Vec::new();
             for (index, (actor, _)) in orders.iter().enumerate() {
-                if !tied_at(&keys, index) {
+                if !ordering::tied_at(&keys, index) {
                     continue;
                 }
                 let group = groups
@@ -964,7 +969,7 @@ impl BattleEngine {
                 entries.push((
                     ActionStep::Act,
                     order,
-                    without_mechanic(action.choice),
+                    ordering::without_mechanic(action.choice),
                     action.actor,
                 ));
                 continue;
@@ -976,7 +981,7 @@ impl BattleEngine {
         let keys: Vec<_> = entries.iter().map(|(_, order, _, _)| order.key()).collect();
         let mut queue = ActionQueue::default();
         for (index, (step, mut order, choice, actor)) in entries.into_iter().enumerate() {
-            if tied_at(&keys, index) {
+            if ordering::tied_at(&keys, index) {
                 order.tie_break = self.state.rng.next_u64_for(RandomRequestKind::SpeedTie);
             }
             self.trace.push(TraceEvent::ActionOrderResolved {
