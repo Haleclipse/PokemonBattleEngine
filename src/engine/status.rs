@@ -440,13 +440,21 @@ pub(crate) fn set_status(
             );
         }
         // Safeguard (`onSetStatus`): what someone else inflicts. Its line (`-activate|p|move:
-        // Safeguard`) for Synchronize's or a move with no secondary effect.
+        // Safeguard`) for Synchronize's (`effect.id === 'synchronize'`: Gen 5+'s carried status,
+        // Gen 3-4's the ability itself, R-M11-305) or a move with no secondary effect.
+        let synchronized = matches!(
+            source,
+            EffectSource::Ability {
+                ability: AbilityId::SYNCHRONIZE,
+                ..
+            }
+        );
         if super::protections::safeguard_refuses(
             state,
             target,
             super::protections::Culprit::of(state, rules, source, target),
         ) {
-            let shown_by = (ctx.carried() || plain_move)
+            let shown_by = (ctx.carried() || plain_move || synchronized)
                 .then_some(EffectSource::SideCondition(SideConditionKind::Safeguard));
             return blocked_shown(
                 trace,
