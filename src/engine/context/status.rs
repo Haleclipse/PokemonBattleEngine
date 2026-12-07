@@ -113,7 +113,24 @@ impl<'a> BattleContext<'a> {
                 replace: false,
                 inflicted_by,
                 carried: false,
+                by_plain_move: false,
             },
+        )
+    }
+
+    /// `try_set_status` whose Showdown effect is the move that hit, not the source's
+    /// (Gulp Missile's paralysis: `trySetStatus('par', target, move)`); `plain`: that move has no
+    /// secondary effect, which Safeguard and Electric Terrain say as for its own status
+    /// (`SetStatusHow::by_plain_move`).
+    pub fn try_set_status_with_move(
+        &mut self,
+        target: PokemonId,
+        status: NonVolatileStatus,
+        source: EffectSource,
+        plain: bool,
+    ) -> crate::engine::StatusApplyResult {
+        crate::engine::status::apply_status_with_move(
+            self.state, self.rules, self.trace, target, status, source, plain,
         )
     }
 }

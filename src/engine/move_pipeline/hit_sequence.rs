@@ -1311,6 +1311,7 @@ impl<'a> MovePipeline<'a> {
                 effectiveness.numerator > effectiveness.denominator
             },
             fixed_damage: move_def.fixed_damage.is_some(),
+            has_secondaries: move_def.has_secondaries,
         };
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
         if let Some(handler) = handler {
@@ -1454,6 +1455,7 @@ impl<'a> MovePipeline<'a> {
                 effectiveness.numerator > effectiveness.denominator
             },
             fixed_damage: move_def.fixed_damage.is_some(),
+            has_secondaries: move_def.has_secondaries,
         };
         let reactors = crate::engine::chance_reactors(self.state, self.rules, attacker, holder);
         // Static / Flame Body / Poison Point (ability order 1, so before any item): the chance

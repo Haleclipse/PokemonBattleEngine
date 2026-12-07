@@ -274,10 +274,13 @@ pub fn gulp_missile_spit(ctx: &mut BattleContext<'_>, hit: crate::engine::Damagi
             cause: crate::engine::StatChangeCause::Ability,
         });
     } else {
-        ctx.try_set_status(
+        // Its effect is the move that hit (`trySetStatus('par', target, move)`): Safeguard says
+        // so for a move with no secondary effect.
+        ctx.try_set_status_with_move(
             hit.attacker,
             crate::state::NonVolatileStatus::Paralysis,
             source,
+            !hit.has_secondaries,
         );
     }
     ctx.forme_change(

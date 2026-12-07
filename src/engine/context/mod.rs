@@ -102,6 +102,9 @@ pub struct DamagingHit {
     pub super_effective: bool,
     /// The move deals a fixed damage (Showdown `move.damage` / `damageCallback`).
     pub fixed_damage: bool,
+    /// The move as used has a secondary effect (Showdown `move.secondaries`; Sheer Force took
+    /// them away).
+    pub has_secondaries: bool,
 }
 
 /// An ability or item reacting to a hit that reached its holder's HP (Rough Skin, Rocky

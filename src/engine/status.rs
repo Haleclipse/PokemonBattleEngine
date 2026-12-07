@@ -157,6 +157,34 @@ pub(crate) fn apply_status(
             replace: false,
             inflicted_by,
             carried,
+            by_plain_move: false,
+        },
+    )
+}
+
+/// `apply_status` with the move that hit for its effect (`SetStatusHow::by_plain_move`).
+pub(crate) fn apply_status_with_move(
+    state: &mut BattleState,
+    rules: &ResolvedRules,
+    trace: &mut BattleTrace,
+    target: PokemonId,
+    status: NonVolatileStatus,
+    source: EffectSource,
+    plain: bool,
+) -> StatusApplyResult {
+    let inflicted_by = inflicter_side(state, source, target);
+    set_status(
+        state,
+        rules,
+        trace,
+        target,
+        status,
+        source,
+        SetStatusHow {
+            replace: false,
+            inflicted_by,
+            carried: false,
+            by_plain_move: plain,
         },
     )
 }
@@ -202,6 +230,7 @@ pub(crate) fn replace_status(
             replace: true,
             inflicted_by,
             carried: false,
+            by_plain_move: false,
         },
     )
 }
@@ -215,6 +244,10 @@ pub(crate) struct SetStatusHow {
     pub inflicted_by: Option<crate::ids::SideId>,
     /// `TrySetStatusContext::carried`.
     pub carried: bool,
+    /// Set with a move with no secondary effect for its effect, the source not the move's
+    /// (Gulp Missile's paralysis: `trySetStatus('par', target, move)`): Safeguard and Electric
+    /// Terrain say so as for that move's own.
+    pub by_plain_move: bool,
 }
 
 pub(crate) fn set_status(
@@ -230,6 +263,7 @@ pub(crate) fn set_status(
         replace,
         inflicted_by,
         carried,
+        by_plain_move,
     } = how;
     let Some(target_state) = state.pokemon(target) else {
         return blocked(
@@ -376,14 +410,15 @@ pub(crate) fn set_status(
             return blocked_shown(trace, target, status, source, reason, shown_by);
         }
         // A move with no secondary effect that does not carry the status (`effect.status`):
-        // Psycho Shift's, Rest's.
-        let plain_move = matches!(
-            source,
-            EffectSource::Move {
-                move_id: crate::ids::MoveId::PSYCHO_SHIFT | crate::ids::MoveId::REST,
-                ..
-            }
-        );
+        // Psycho Shift's, Rest's, or one a reaction sets the status with (`by_plain_move`).
+        let plain_move = by_plain_move
+            || matches!(
+                source,
+                EffectSource::Move {
+                    move_id: crate::ids::MoveId::PSYCHO_SHIFT | crate::ids::MoveId::REST,
+                    ..
+                }
+            );
         // Safeguard (`onSetStatus`): what someone else inflicts. Its line (`-activate|p|move:
         // Safeguard`) for Synchronize's or a move with no secondary effect.
         if super::protections::safeguard_refuses(
