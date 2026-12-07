@@ -199,6 +199,13 @@ fn immune_kind(detail: &str) -> Option<&'static str> {
     if detail == "confusion|[from] ability: Own Tempo" {
         return Some("immune confusion");
     }
+    // Pastel Veil keeps poison off its holder twice over: its `onSetStatus` (`-immune`) and its
+    // `onAllySetStatus`, the holder among the allies (`-block`). The two handlers tie and
+    // Showdown's `speedSort` shuffles them, so the holder's refusal reads either way; the engine
+    // has one event for it, keyed as the block (R-M11-314).
+    if detail == "[from] ability: Pastel Veil" {
+        return Some("block: Pastel Veil");
+    }
     let first = detail.split('|').next()?;
     let name = first
         .strip_prefix("[from] ability: ")

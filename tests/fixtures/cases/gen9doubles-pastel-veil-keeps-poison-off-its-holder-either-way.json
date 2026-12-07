@@ -1,0 +1,390 @@
+{
+  "schema": 1,
+  "id": "gen9doubles-pastel-veil-keeps-poison-off-its-holder-either-way",
+  "notes": [
+    "Pastel Veil's holder refusing Toxic Thread's poison: its onSetStatus (-immune) and its onAllySetStatus (-block) tie and Showdown shuffles them, so the line reads either way; the engine's one event is keyed as the block (R-M11-314)",
+    "promoted from m8-gen9-doubles-s105-011-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 9,
+    "mode": "doubles",
+    "format": "gen9doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Bulbasaur",
+        "species": "Bulbasaur",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Synthesis"
+        ],
+        "ability": "Run Away",
+        "item": "Assault Vest",
+        "gender": "F"
+      },
+      {
+        "label": "Rolycoly",
+        "species": "Rolycoly",
+        "level": 47,
+        "nature": "Hardy",
+        "moves": [
+          "Whirlwind",
+          "Parting Shot",
+          "Roar",
+          "Toxic Thread"
+        ],
+        "ability": "Comatose",
+        "gender": "M"
+      },
+      {
+        "label": "Zapdos",
+        "species": "Zapdos",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Circle Throw",
+          "Parting Shot",
+          "Dragon Tail",
+          "Toxic Thread"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Espathra",
+        "species": "Espathra",
+        "level": 47,
+        "nature": "Hardy",
+        "moves": [
+          "Teeter Dance",
+          "Parting Shot",
+          "Confuse Ray",
+          "Toxic Thread"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Copperajah",
+        "species": "Copperajah",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Sweet Kiss",
+          "Parting Shot",
+          "Supersonic",
+          "Toxic Thread"
+        ],
+        "ability": "Run Away",
+        "item": "Power Weight",
+        "gender": "F"
+      },
+      {
+        "label": "Volcanion",
+        "species": "Volcanion",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Life Dew",
+          "Parting Shot",
+          "Howl",
+          "Toxic Thread"
+        ],
+        "ability": "Shed Skin"
+      },
+      {
+        "label": "Dragalge",
+        "species": "Dragalge",
+        "level": 46,
+        "nature": "Hardy",
+        "moves": [
+          "Stun Spore",
+          "Parting Shot",
+          "Glare",
+          "Toxic Thread"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Sunflora",
+        "species": "Sunflora",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Thunder Wave",
+          "Parting Shot",
+          "Slack Off",
+          "Toxic Thread"
+        ],
+        "ability": "Pastel Veil",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      56225,
+      35542,
+      54467,
+      22445
+    ]
+  },
+  "script": [
+    {
+      "p1": "move 1, move 1 1",
+      "p2": "move 1 1, move 1"
+    },
+    {
+      "p1": "move 1, move 2 2",
+      "p2": "move 2 2, move 2 1"
+    },
+    {
+      "p2": "pass, switch Dragalge"
+    },
+    {
+      "p2": "switch Volcanion, pass"
+    },
+    {
+      "p1": "pass, switch Zapdos"
+    },
+    {
+      "p1": "move 1, move 3 1",
+      "p2": "move 3, move 3 2"
+    },
+    {
+      "p1": "move 1, move 4 2",
+      "p2": "move 4 1, move 4 2"
+    },
+    {
+      "p1": "switch Rolycoly, pass"
+    },
+    {
+      "p1": "switch Espathra, move Circle Throw 1",
+      "p2": "switch Sunflora, move Stun Spore 1"
+    },
+    {
+      "p1": "move Teeter Dance, move Parting Shot 2",
+      "p2": "move Sweet Kiss 2, move Parting Shot 1"
+    },
+    {
+      "p1": "pass, switch Rolycoly"
+    },
+    {
+      "p2": "pass, switch Volcanion"
+    },
+    {
+      "p1": "move Parting Shot 1, move Roar 2",
+      "p2": "move Parting Shot 2, move Howl"
+    },
+    {
+      "p1": "switch Zapdos, pass"
+    },
+    {
+      "p2": "switch Dragalge, pass"
+    },
+    {
+      "p1": "move Dragon Tail 1, move Toxic Thread 2",
+      "p2": "move Glare 1, move Toxic Thread 2"
+    },
+    {
+      "p1": "move Toxic Thread 1, move Whirlwind 2",
+      "p2": "move Toxic Thread 1, move Sweet Kiss 2"
+    },
+    {
+      "p1": "switch Espathra, move Parting Shot 1",
+      "p2": "switch Copperajah, move Parting Shot 1"
+    },
+    {
+      "p2": "pass, switch Sunflora"
+    },
+    {
+      "p1": "move Teeter Dance, move Roar 2",
+      "p2": "move Sweet Kiss 2, move Slack Off"
+    },
+    {
+      "p1": "move Parting Shot 1, move Toxic Thread 2",
+      "p2": "move Parting Shot 1, move Toxic Thread 2"
+    },
+    {
+      "p1": "switch Zapdos, pass"
+    },
+    {
+      "p2": "switch Volcanion, pass"
+    },
+    {
+      "p1": "move Dragon Tail 1, move Whirlwind 2",
+      "p2": "move Howl, move Stun Spore 1"
+    },
+    {
+      "p1": "move Toxic Thread 1, move Parting Shot 2",
+      "p2": "move Toxic Thread 2, move Parting Shot 1"
+    },
+    {
+      "p2": "pass, switch Dragalge"
+    },
+    {
+      "p1": "pass, switch Espathra"
+    },
+    {
+      "p1": "switch Rolycoly, move Confuse Ray 1",
+      "p2": "switch Copperajah, move Glare 2"
+    },
+    {
+      "p1": "move Whirlwind 2, move Toxic Thread 1",
+      "p2": "move Sweet Kiss 1, move Toxic Thread 2"
+    },
+    {
+      "p1": "move Parting Shot 2, move Teeter Dance",
+      "p2": "move Parting Shot 1, move Stun Spore 2"
+    },
+    {
+      "p2": "switch Sunflora, pass"
+    },
+    {
+      "p1": "move Roar 1, move Parting Shot 2",
+      "p2": "move Slack Off, move Parting Shot 1"
+    },
+    {
+      "p2": "pass, switch Copperajah"
+    },
+    {
+      "p1": "pass, switch Zapdos"
+    },
+    {
+      "p1": "pass, switch Espathra"
+    },
+    {
+      "p1": "move Toxic Thread 1, move Confuse Ray 2",
+      "p2": "move Toxic Thread 2, move Supersonic 1"
+    },
+    {
+      "p1": "move Whirlwind 1, move Toxic Thread 2",
+      "p2": "switch Dragalge, move Toxic Thread 2"
+    },
+    {
+      "p1": "move Parting Shot 1, move Teeter Dance",
+      "p2": "move Life Dew, move Sweet Kiss 1"
+    },
+    {
+      "p1": "move Roar 2, move Parting Shot 1",
+      "p2": "move Parting Shot 2, move Parting Shot 1"
+    },
+    {
+      "p2": "switch Dragalge, pass"
+    },
+    {
+      "p2": "pass, switch Volcanion"
+    },
+    {
+      "p1": "move Toxic Thread 2, move Confuse Ray 1",
+      "p2": "move Glare 2, move Howl"
+    },
+    {
+      "p1": "move Whirlwind 2, move Toxic Thread 1",
+      "p2": "move Toxic Thread 1, move Toxic Thread 2"
+    },
+    {
+      "p1": "move Parting Shot 2, move Teeter Dance",
+      "p2": "switch Volcanion, move Sweet Kiss 1"
+    },
+    {
+      "p1": "move Roar 1, move Parting Shot 2",
+      "p2": "move Life Dew, move Parting Shot 2"
+    },
+    {
+      "p2": "pass, switch Dragalge"
+    },
+    {
+      "p1": "move Toxic Thread 1, move Confuse Ray 2",
+      "p2": "move Parting Shot 1, move Glare 2"
+    },
+    {
+      "p2": "switch Copperajah, pass"
+    },
+    {
+      "p1": "move Whirlwind 1, move Toxic Thread 2",
+      "p2": "move Supersonic 1, move Toxic Thread 2"
+    },
+    {
+      "p1": "move Parting Shot 1, move Teeter Dance",
+      "p2": "move Toxic Thread 1, move Stun Spore 2"
+    },
+    {
+      "p1": "move Roar 2, move Parting Shot 1",
+      "p2": "switch Sunflora, move Parting Shot 1"
+    },
+    {
+      "p1": "move Toxic Thread 2, move Confuse Ray 1",
+      "p2": "move Thunder Wave 2, move Howl"
+    },
+    {
+      "p1": "move Whirlwind 2, move Toxic Thread 1",
+      "p2": "move Parting Shot 1, move Toxic Thread 2"
+    },
+    {
+      "p2": "switch Dragalge, pass"
+    },
+    {
+      "p1": "move Parting Shot 2, move Teeter Dance",
+      "p2": "move Glare 1, move Thunder Wave 2"
+    },
+    {
+      "p1": "move Roar 1, move Parting Shot 2",
+      "p2": "move Toxic Thread 1, move Parting Shot 2"
+    },
+    {
+      "p2": "pass, switch Volcanion"
+    },
+    {
+      "p1": "move Toxic Thread 1, move Confuse Ray 2",
+      "p2": "switch Dragalge, move Howl"
+    },
+    {
+      "p1": "move Whirlwind 1, move Toxic Thread 2",
+      "p2": "move Stun Spore 1, move Toxic Thread 2"
+    },
+    {
+      "p1": "move Parting Shot 1, move Teeter Dance",
+      "p2": "move Parting Shot 1, move Life Dew"
+    },
+    {
+      "p2": "switch Sunflora, pass"
+    },
+    {
+      "p1": "move Roar 2, move Parting Shot 1",
+      "p2": "move Slack Off, move Parting Shot 2"
+    },
+    {
+      "p1": "move Toxic Thread 2, move Confuse Ray 1",
+      "p2": "move Toxic Thread 1, move Supersonic 2"
+    },
+    {
+      "p1": "move Whirlwind 2, move Toxic Thread 1",
+      "p2": "switch Volcanion, move Toxic Thread 1"
+    },
+    {
+      "p1": "move Parting Shot 2, move Teeter Dance",
+      "p2": "move Life Dew, move Stun Spore 2"
+    },
+    {
+      "p1": "move Roar 1, move Parting Shot 2",
+      "p2": "move Parting Shot 1, move Parting Shot 2"
+    },
+    {
+      "p2": "pass, switch Sunflora"
+    },
+    {
+      "p1": "move Toxic Thread 1, move Confuse Ray 2",
+      "p2": "move Glare 1, move Slack Off"
+    },
+    {
+      "p1": "move Whirlwind 1, move Toxic Thread 2",
+      "p2": "move Toxic Thread 2, move Toxic Thread 1"
+    }
+  ]
+}
