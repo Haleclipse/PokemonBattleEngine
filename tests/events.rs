@@ -15,7 +15,7 @@ use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
 use pokemon_battle_engine::events::{
-    BattleEvent, EventMode, EventRecord, Lasts, PokemonAt, SwitchKind,
+    BattleEvent, EventBatch, EventBatchError, EventMode, EventRecord, Lasts, PokemonAt, SwitchKind,
 };
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
@@ -81,6 +81,50 @@ fn recording_the_events_changes_nothing_in_the_battle() {
     }
 }
 
+#[test]
+fn every_observers_batch_reads_back_from_its_json() {
+    for format_id in FORMATS {
+        let (_, _, records) = play(format_id, EventMode::On);
+        let batches = [
+            EventBatch::omniscient(&records),
+            EventBatch::seen_by(&records, P1),
+            EventBatch::seen_by(&records, P2),
+            EventBatch::seen_by(&records, SPECTATOR),
+        ];
+        for batch in batches {
+            let read = EventBatch::from_json(&batch.to_json()).expect("the batch reads back");
+            assert_eq!(read, batch, "{format_id}: {:?}", batch.observer());
+            let pretty = EventBatch::from_json(&batch.to_json_pretty()).expect("indented too");
+            assert_eq!(pretty, batch, "{format_id}");
+        }
+        // An observer's batch is the events it sees, numbered as the records are.
+        let p2 = EventBatch::seen_by(&records, P2);
+        let seen: Vec<_> = records
+            .iter()
+            .filter_map(|record| record.seen_by(P2).map(|event| (record.seq(), *event)))
+            .collect();
+        let batched: Vec<_> = p2.events().iter().map(|e| (e.seq, e.event)).collect();
+        assert_eq!(batched, seen, "{format_id}");
+    }
+    // Not a batch, or one of another layout.
+    let json = EventBatch::omniscient(&[]).to_json();
+    assert_eq!(
+        EventBatch::from_json(&json.replace("\"version\":1", "\"version\":9")),
+        Err(EventBatchError::UnsupportedVersion {
+            found: 9,
+            supported: 1
+        })
+    );
+    assert_eq!(
+        EventBatch::from_json(&json.replace("-events", "-snapshot")),
+        Err(EventBatchError::NotAnEventBatch)
+    );
+    assert!(matches!(
+        EventBatch::from_json("{"),
+        Err(EventBatchError::Json(_))
+    ));
+}
+
 /// The engine's next request's choices from `policy`, submitted.
 fn submit(engine: &mut BattleEngine, policy: &mut Policy) {
     let choices = [
@@ -107,7 +151,12 @@ fn the_events_number_on_across_a_pause_a_snapshot_and_a_rewind() {
     }
     advance(&mut engine, &mut policy).expect("a turn's request");
     let taken = engine.take_events();
-    let next = taken.last().map(EventRecord::seq).or(last).expect("records") + 1;
+    let next = taken
+        .last()
+        .map(EventRecord::seq)
+        .or(last)
+        .expect("records")
+        + 1;
     // Stopped and started again, the numbers go on.
     engine.set_event_mode(EventMode::Off);
     engine.set_event_mode(EventMode::On);

@@ -51,7 +51,7 @@ pub(crate) fn serialize_ref<T: Wire, S: Serializer>(
 }
 
 /// A `Wire` value written as a serde one.
-struct Out<'a, T>(&'a T);
+pub(crate) struct Out<'a, T>(pub(crate) &'a T);
 
 impl<T: Wire> Serialize for Out<'_, T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -60,7 +60,7 @@ impl<T: Wire> Serialize for Out<'_, T> {
 }
 
 /// A `Wire` value read as a serde one.
-struct In<T>(T);
+pub(crate) struct In<T>(pub(crate) T);
 
 impl<'de, T: Wire> Deserialize<'de> for In<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -511,6 +511,7 @@ macro_rules! wire_remote {
         }
     };
 }
+pub(crate) use wire_remote;
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "SpeciesId")]
