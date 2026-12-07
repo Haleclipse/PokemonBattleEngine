@@ -648,6 +648,8 @@ pub enum BlockReason {
     /// A one-hit KO move on a higher level or Sturdy.
     Ohko,
     PsychicTerrain,
+    /// The target's Heal Block kept the move's heal off it (Pollen Puff on an ally).
+    HealBlock,
     /// The move's own rule.
     Other,
 }

@@ -24,13 +24,20 @@
 //!   lines say it all), and Own Tempo's, Insomnia's, Vital Spirit's and Gooey's (their `-immune`,
 //!   `-fail` and `-ability` show the ability too: with the `-fail` / `-immune` comparison).
 //!
+//! - E5h, the refusals, first batch: every `cant` by its reason (Damp's and its kin's naming the
+//!   holder; Shell Trap's an unsprung failure; Heal Block's on Pollen Puff, Showdown's FIXME, the
+//!   target's refusal of its heal), `-prepare`, Gen 1-4's `-notarget`, `-immune|p|[ohko]` and
+//!   `[from] ability: X` for `IMMUNE_ABILITIES`, `-block` for Ability Shield, Dynamax and Pastel
+//!   Veil, a strong weather's `-fail`. The bare `-fail` and `-immune` wait for their typed
+//!   reasons.
+//!
 //! `MESSAGES_DEBUG=1` prints each checkpoint's events, both engines'.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use pokemon_battle_engine::dex::ResolvedDex;
 use pokemon_battle_engine::events::{
-    BattleEvent, BlockReason, Cause, Effectiveness, EventRecord, FailReason, TurnOrder,
+    BattleEvent, BlockReason, CantReason, Cause, Effectiveness, EventRecord, FailReason, TurnOrder,
 };
 use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use pokemon_battle_engine::spec::Generation;
@@ -122,7 +129,87 @@ impl Era<'_> {
         };
         (self.generation >= from).then_some(key)
     }
+
+    /// An ability's `-immune` key, as `IMMUNE_ABILITIES` has it.
+    fn immune_ability(&self, ability: AbilityId) -> Option<&'static str> {
+        let name = &self.dex.ability_by_id(ability)?.name;
+        IMMUNE_ABILITIES
+            .into_iter()
+            .find(|key| key.strip_prefix("immune: ") == Some(name.as_str()))
+    }
 }
+
+/// A `cant` line's key, by its reason (the detail's first part).
+fn cant_kind(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "slp" => "cant slp",
+        "par" => "cant par",
+        "frz" => "cant frz",
+        "flinch" => "cant flinch",
+        "recharge" => "cant recharge",
+        "Attract" => "cant Attract",
+        "partiallytrapped" => "cant partiallytrapped",
+        "ability: Truant" => "cant Truant",
+        "nopp" => "cant nopp",
+        "Disable" => "cant Disable",
+        "move: Taunt" => "cant Taunt",
+        "move: Imprison" => "cant Imprison",
+        "move: Heal Block" => "cant Heal Block",
+        "move: Gravity" => "cant Gravity",
+        "move: Throat Chop" => "cant Throat Chop",
+        "Focus Punch" => "cant Focus Punch",
+        "Shell Trap" => "cant Shell Trap",
+        // The holder's (`cant|holder|ability: Damp|move|[of] user`).
+        "ability: Damp"
+        | "ability: Dazzling"
+        | "ability: Queenly Majesty"
+        | "ability: Armor Tail" => "cant ability",
+        _ => return None,
+    })
+}
+
+/// An `-immune` line's key: a one-hit KO move's (`[ohko]`), an ability's (`[from] ability: X`;
+/// Gen 4-5 Oblivious's `[from] Oblivious`).
+fn immune_kind(detail: &str) -> Option<&'static str> {
+    if detail == "[ohko]" {
+        return Some("immune ohko");
+    }
+    let first = detail.split('|').next()?;
+    let name = first
+        .strip_prefix("[from] ability: ")
+        .or_else(|| (first == "[from] Oblivious").then_some("Oblivious"))?;
+    IMMUNE_ABILITIES
+        .into_iter()
+        .find(|key| key.strip_prefix("immune: ") == Some(name))
+}
+
+/// A `-block` line's key (Sweet Veil's and Flower Veil's wait for Yawn's refusals).
+fn block_kind(detail: &str) -> Option<&'static str> {
+    Some(match detail.split('|').next()? {
+        "item: Ability Shield" => "block: Ability Shield",
+        "Dynamax" => "block: Dynamax",
+        "ability: Pastel Veil" => "block: Pastel Veil",
+        _ => return None,
+    })
+}
+
+/// The abilities whose `-immune|p|[from] ability: X` is compared (E5h): a move's target's
+/// (`MoveBlocked`), a status's (`StatusBlocked`, the target's own). Not yet: Soundproof's, Good as
+/// Gold's and Sap Sipper's (Heal Bell's benched allies), the absorbing ones (no line where they
+/// absorb), Insomnia's and the others refusing Yawn too.
+const IMMUNE_ABILITIES: [&str; 11] = [
+    "immune: Bulletproof",
+    "immune: Comatose",
+    "immune: Immunity",
+    "immune: Levitate",
+    "immune: Limber",
+    "immune: Oblivious",
+    "immune: Overcoat",
+    "immune: Sturdy",
+    "immune: Thermal Exchange",
+    "immune: Water Bubble",
+    "immune: Wonder Guard",
+];
 
 /// The `-singleturn` effect compared.
 const INSTRUCT: &str = "move: Instruct";
@@ -312,6 +399,26 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
         {
             Some(("ability: Sturdy", Some(who_from_text(&event["args"][0])?)))
         }
+        // E5h: the Pokémon that cannot move, by its reason.
+        "cant" => Some((
+            cant_kind(event["detail"].as_str()?.split('|').next()?)?,
+            who(),
+        )),
+        // A two-turn move's charge (Chilly Reception's `[premajor]` is a line only).
+        "prepare" if event["move"].as_str() != Some("Chilly Reception") => Some(("prepare", who())),
+        // Gen 1-4 (Gen 5+ write `-fail`); Gen 1's names no one.
+        "notarget" => Some(("notarget", who())),
+        "immune" => Some((immune_kind(event["detail"].as_str()?)?, who())),
+        "block" => Some((block_kind(event["detail"].as_str()?)?, who())),
+        // A strong weather stopping a move (`-fail|user|move|[from] Desolate Land`).
+        "fail"
+            if event["detail"].as_str().is_some_and(|detail| {
+                detail.ends_with("|[from] Desolate Land")
+                    || detail.ends_with("|[from] Primordial Sea")
+            }) =>
+        {
+            Some(("fail weather", who()))
+        }
         kind => {
             let kind = KINDS.into_iter().find(|known| *known == kind)?;
             Some((kind, who()))
@@ -462,6 +569,13 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             }
             _ => {}
         },
+        // Heal Block refusing Pollen Puff's heal of an ally: Showdown names the user, as if it
+        // could not move (`cant|user|move: Heal Block|Pollen Puff`, its own FIXME).
+        BattleEvent::MoveBlocked {
+            user,
+            reason: BlockReason::HealBlock,
+            ..
+        } => add("cant Heal Block", Some(user.pokemon), 0),
         BattleEvent::MoveBlocked { target, reason, .. } => {
             let kind = match reason {
                 BlockReason::Protected => "protect",
@@ -472,11 +586,42 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                 BlockReason::CraftyShield => "move: Crafty Shield",
                 BlockReason::PsychicTerrain => "move: Psychic Terrain",
                 BlockReason::Item(ItemId::SAFETY_GOGGLES) => "item: Safety Goggles",
+                BlockReason::Item(ItemId::ABILITY_SHIELD) => "block: Ability Shield",
                 BlockReason::Ability(AbilityId::TELEPATHY) => "ability: Telepathy",
+                BlockReason::Ability(ability) => match era.immune_ability(ability) {
+                    Some(kind) => kind,
+                    None => return,
+                },
+                BlockReason::Ohko => "immune ohko",
                 _ => return,
             };
             add(kind, Some(target.pokemon), 0);
         }
+        BattleEvent::CantMove {
+            pokemon, reason, ..
+        } => {
+            let kind = match reason {
+                CantReason::Sleep => "cant slp",
+                CantReason::Freeze => "cant frz",
+                CantReason::Paralysis => "cant par",
+                CantReason::Flinch => "cant flinch",
+                CantReason::Recharge => "cant recharge",
+                CantReason::Disabled => "cant Disable",
+                CantReason::Gravity => "cant Gravity",
+                CantReason::Taunt => "cant Taunt",
+                CantReason::Imprison => "cant Imprison",
+                CantReason::HealBlock => "cant Heal Block",
+                CantReason::ThroatChop => "cant Throat Chop",
+                CantReason::Attract => "cant Attract",
+                CantReason::PartiallyTrapped => "cant partiallytrapped",
+                CantReason::LostFocus => "cant Focus Punch",
+                CantReason::Truant => "cant Truant",
+                CantReason::NoPp => "cant nopp",
+                _ => return,
+            };
+            add(kind, Some(pokemon.pokemon), 0);
+        }
+        BattleEvent::MoveCharging { user, .. } => add("prepare", Some(user.pokemon), 0),
         BattleEvent::DragBlocked {
             pokemon,
             cause: Some(cause),
@@ -491,6 +636,7 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                     ability: AbilityId::GUARD_DOG,
                     ..
                 } => "ability: Guard Dog",
+                Cause::Volatile(VolatileConditionKind::Dynamax) => "block: Dynamax",
                 _ => return,
             };
             add(kind, Some(pokemon.pokemon), 0);
@@ -542,6 +688,28 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             cause: Some(Cause::SideCondition(SideConditionKind::Safeguard)),
             ..
         } => add("move: Safeguard", Some(pokemon.pokemon), 0),
+        // The target's own ability (`-immune|p|[from] ability: X`); Pastel Veil's, its holder's
+        // too, is the ally's handler's (`-block|p|ability: Pastel Veil|[of] holder`).
+        BattleEvent::StatusBlocked {
+            pokemon,
+            cause:
+                Some(Cause::Ability {
+                    pokemon: holder,
+                    ability,
+                }),
+            ..
+        } => {
+            let kind = if ability == AbilityId::PASTEL_VEIL {
+                Some("block: Pastel Veil")
+            } else if holder.pokemon == pokemon.pokemon {
+                era.immune_ability(ability)
+            } else {
+                None
+            };
+            if let Some(kind) = kind {
+                add(kind, Some(pokemon.pokemon), 0);
+            }
+        }
         BattleEvent::StatusBlocked {
             pokemon,
             cause: Some(Cause::Terrain(terrain)),
@@ -566,9 +734,33 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
         } => add("move: Mist", Some(pokemon.pokemon), 0),
         BattleEvent::MoveFailed {
             user,
-            reason: FailReason::Powder,
-            ..
-        } => add("move: Powder", Some(user.pokemon), 0),
+            move_id,
+            reason,
+        } => {
+            let (kind, pokemon) = match reason {
+                FailReason::Powder => ("move: Powder", Some(user.pokemon)),
+                // Unsprung, Shell Trap's `cant|user|Shell Trap|Shell Trap`.
+                FailReason::Failed if move_id == MoveId::SHELL_TRAP => {
+                    ("cant Shell Trap", Some(user.pokemon))
+                }
+                FailReason::Ability {
+                    holder,
+                    ability:
+                        AbilityId::DAMP
+                        | AbilityId::DAZZLING
+                        | AbilityId::QUEENLY_MAJESTY
+                        | AbilityId::ARMOR_TAIL,
+                } => ("cant ability", Some(holder.pokemon)),
+                FailReason::Weather(_) => ("fail weather", Some(user.pokemon)),
+                // Gen 1-4's `-notarget` (Gen 1's naming no one); Gen 5+ write `-fail`.
+                FailReason::NoTarget if generation == Generation::Gen1 => ("notarget", None),
+                FailReason::NoTarget if generation <= Generation::Gen4 => {
+                    ("notarget", Some(user.pokemon))
+                }
+                _ => return,
+            };
+            add(kind, pokemon, 0);
+        }
         BattleEvent::AbilityShown { pokemon, ability } => {
             if ability == AbilityId::DANCER {
                 add("ability: Dancer", Some(pokemon.pokemon), 0);
@@ -623,6 +815,8 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
         BattleEvent::ItemActivated { pokemon, item } => {
             let kind = match item {
                 ItemId::QUICK_CLAW => "item: Quick Claw",
+                // `-block|holder|item: Ability Shield`.
+                ItemId::ABILITY_SHIELD => "block: Ability Shield",
                 ItemId::PROTECTIVE_PADS => "item: Protective Pads",
                 // Gen 4's is a `-message` naming no one.
                 ItemId::CUSTAP_BERRY if generation >= Generation::Gen5 => "item: Custap Berry",

@@ -1557,6 +1557,23 @@ impl<'a> MovePipeline<'a> {
             self.rage_struck(actor, target, move_def, RageHit::Heal);
             return HitOutcome::Effect { target };
         }
+        // Heal Block's `onTryHeal` on Pollen Puff's heal of an ally below its max HP says so —
+        // as `cant|user|move: Heal Block|Pollen Puff`, Showdown's own FIXME (R-M11-291).
+        if result == crate::engine::HealResult::Blocked(crate::engine::HealBlockReason::HealBlock)
+            && matches!(heal, crate::engine::HealInstead::Ally(_))
+            && self
+                .state
+                .pokemon(target)
+                .is_some_and(|pokemon| pokemon.hp < pokemon.max_hp)
+        {
+            self.trace.push(TraceEvent::HitBlocked {
+                actor,
+                target,
+                move_id: move_def.id,
+                reason: crate::engine::HitBlockReason::HealBlock,
+                shown: true,
+            });
+        }
         let fails = match heal {
             crate::engine::HealInstead::Drawn(_) => true,
             crate::engine::HealInstead::Ally(_) => self.rules.hits.ally_heal_fails_at_full_hp,

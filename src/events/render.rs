@@ -130,6 +130,7 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::MagnitudeDrawn { .. }
             | TraceEvent::ProtectionLifted { .. }
             | TraceEvent::TerrainActivated { .. }
+            | TraceEvent::MovesWhileAsleep { .. }
             | TraceEvent::EntryHazardTriggered {
                 kind: SideConditionKind::StickyWeb,
                 ..
@@ -907,6 +908,12 @@ impl Renderer<'_> {
                     .filter(|of| self.knows(eye, *of) || self.at(*of).is_some())
                     .map(|of| id(&of)),
             },
+            // Asleep, it goes ahead with Snore or Sleep Talk (`cant|p|slp`, then the move).
+            TraceEvent::MovesWhileAsleep { actor } => BattleEvent::CantMove {
+                pokemon: id(actor),
+                reason: CantReason::Sleep,
+                move_id: None,
+            },
             TraceEvent::TerrainActivated { pokemon, terrain } => BattleEvent::TerrainActivated {
                 pokemon: id(pokemon),
                 terrain: *terrain,
@@ -1398,6 +1405,7 @@ fn block_reason(reason: HitBlockReason) -> BlockReason {
         HitBlockReason::MatBlock => BlockReason::MatBlock,
         HitBlockReason::Powder => BlockReason::Powder,
         HitBlockReason::Ohko => BlockReason::Ohko,
+        HitBlockReason::HealBlock => BlockReason::HealBlock,
         HitBlockReason::PsychicTerrain => BlockReason::PsychicTerrain,
         HitBlockReason::MoveRule => BlockReason::Other,
     }

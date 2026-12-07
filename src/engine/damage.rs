@@ -57,6 +57,9 @@ pub enum HitBlockReason {
     Ohko,
     /// A move with raised priority against a grounded foe in Psychic Terrain.
     PsychicTerrain,
+    /// The target's Heal Block kept the move's heal off it (Pollen Puff on an ally below its max
+    /// HP: Heal Block's `onTryHeal`). Pushed as the heal is refused, not a gate's answer.
+    HealBlock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

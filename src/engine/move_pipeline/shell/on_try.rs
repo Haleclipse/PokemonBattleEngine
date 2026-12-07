@@ -19,8 +19,9 @@ impl MovePipeline<'_> {
             declared_target,
             ..
         } = *run;
-        // Gen 3-4 Focus Punch's `onTry` (§15.8): a user that lost its focus stops (`cant`), the
-        // PP spent, neither succeeding nor failing.
+        // Gen 3-4 Focus Punch's `onTry` (§15.8): a user that lost its focus stops (`cant|user|
+        // Focus Punch|Focus Punch`, after the move's line), the PP spent, neither succeeding nor
+        // failing.
         if move_def.behavior.lost_focus_fails
             && self
                 .state
@@ -30,7 +31,7 @@ impl MovePipeline<'_> {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
-                reason: MoveFailReason::NoEffect,
+                reason: MoveFailReason::BeforeMove(crate::engine::BeforeMoveBlockReason::LostFocus),
             });
             return Ok(ControlFlow::Break(MoveExecution {
                 actor,
