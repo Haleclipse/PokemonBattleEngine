@@ -335,6 +335,26 @@ impl<'a> BattleContext<'a> {
         }
     }
 
+    /// `try_set_confusion` for a status move's own confusion (Confuse Ray, Swagger): Safeguard
+    /// refusing it says so (`-activate|p|move: Safeguard`, a move with no secondary effect;
+    /// R-M11-284).
+    pub fn try_set_confusion_by_status_move(
+        &mut self,
+        target: PokemonId,
+        source: PokemonId,
+    ) -> Result<(), ConditionApplyError> {
+        let lifecycle = self.rules.status.lifecycle;
+        let culprit =
+            crate::engine::protections::Culprit::by_move(self.state, self.rules, source, target);
+        self.start_confusion_by(
+            target,
+            source,
+            culprit,
+            ConfusionTime::Drawn(lifecycle.confusion_time_min, lifecycle.confusion_time_max),
+            true,
+        )
+    }
+
     /// `try_set_confusion` with its `time` drawn from `time` (Gen 2 Thrash's fatigue: 2-3).
     pub fn try_set_confusion_lasting(
         &mut self,
@@ -355,7 +375,7 @@ impl<'a> BattleContext<'a> {
     ) -> Result<(), ConditionApplyError> {
         let lifecycle = self.rules.status.lifecycle;
         let time = ConfusionTime::Drawn(lifecycle.confusion_time_min, lifecycle.confusion_time_max);
-        self.start_confusion_by(eater, eater, culprit, time)
+        self.start_confusion_by(eater, eater, culprit, time, false)
     }
 
     fn start_confusion(
@@ -366,7 +386,7 @@ impl<'a> BattleContext<'a> {
     ) -> Result<(), ConditionApplyError> {
         let culprit =
             crate::engine::protections::Culprit::by_move(self.state, self.rules, source, target);
-        self.start_confusion_by(target, source, culprit, time)
+        self.start_confusion_by(target, source, culprit, time, false)
     }
 
     fn start_confusion_by(
@@ -375,6 +395,7 @@ impl<'a> BattleContext<'a> {
         source: PokemonId,
         culprit: crate::engine::protections::Culprit,
         time: ConfusionTime,
+        safeguard_shown: bool,
     ) -> Result<(), ConditionApplyError> {
         let Some(pokemon) = self.state.pokemon(target).filter(|p| !p.is_fainted()) else {
             return Err(ConditionApplyError::InvalidTarget);
@@ -388,6 +409,12 @@ impl<'a> BattleContext<'a> {
         }
         // Safeguard (`onTryAddVolatile`), before the duration is drawn: someone else's doing.
         if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
+            if safeguard_shown {
+                self.trace.push(TraceEvent::SideConditionActivated {
+                    pokemon: target,
+                    kind: crate::state::SideConditionKind::Safeguard,
+                });
+            }
             return Err(ConditionApplyError::Immune);
         }
         // Misty Terrain (Gen 7+ `onTryAddVolatile`): no confusion for a grounded Pokémon that
@@ -443,7 +470,12 @@ impl<'a> BattleContext<'a> {
         }
         let culprit =
             crate::engine::protections::Culprit::by_move(self.state, self.rules, source, target);
+        // Yawn's own: Safeguard says so (`-activate|p|move: Safeguard`, R-M11-284).
         if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
+            self.trace.push(TraceEvent::SideConditionActivated {
+                pokemon: target,
+                kind: crate::state::SideConditionKind::Safeguard,
+            });
             return Err(ConditionApplyError::Immune);
         }
         if self.state.field.terrain.map(|t| t.kind) == Some(TerrainKind::Electric)

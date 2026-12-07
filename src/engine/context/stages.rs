@@ -83,6 +83,7 @@ impl<'a> BattleContext<'a> {
     ) -> bool {
         let start = self.state.pokemon(target).map(|pokemon| pokemon.stages);
         let outer = self.boost_batch.take();
+        let outer_mist = std::mem::take(&mut self.mist_shown);
         self.boost_batch = start.map(|start| (target, source, start));
         let mut changed = false;
         for (stat, stages) in changes {
@@ -96,6 +97,7 @@ impl<'a> BattleContext<'a> {
             changed |= matches!(result, StatChangeResult::Applied { .. });
         }
         self.boost_batch = outer;
+        self.mist_shown = outer_mist;
         changed
     }
 
@@ -322,13 +324,32 @@ impl<'a> BattleContext<'a> {
         }
         if crate::engine::protections::mist_refuses(self.state, self.rules, &request) {
             let reason = StatChangeBlockReason::Mist;
+            // `-activate|p|move: Mist` once for the `boost()` that lost its drops, unless a
+            // secondary effect's (`!effect.secondaries`): the Gen 1-2 holder's volatile, the
+            // Gen 3+ side's condition (R-M11-284).
+            let in_batch = self.boost_batch.is_some_and(|(target, source, _)| {
+                target == request.target && source == request.source
+            });
+            let shown =
+                request.cause != StatChangeCause::Secondary && !(in_batch && self.mist_shown);
+            self.mist_shown |= shown && in_batch;
+            let shown_by =
+                shown.then(|| {
+                    if self.state.pokemon(request.target).is_some_and(|pokemon| {
+                        pokemon.volatiles.contains(VolatileConditionKind::Mist)
+                    }) {
+                        EffectSource::Volatile(VolatileConditionKind::Mist)
+                    } else {
+                        EffectSource::SideCondition(crate::state::SideConditionKind::Mist)
+                    }
+                });
             self.trace.push(TraceEvent::StatChangeBlocked {
                 target: request.target,
                 stat: request.stat,
                 stages: request.stages,
                 source: request.source,
                 reason,
-                shown_by: None,
+                shown_by,
             });
             return StatChangeResult::Blocked(reason);
         }

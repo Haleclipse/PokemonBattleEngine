@@ -13,7 +13,7 @@ use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, Speci
 use crate::rules::{Fraction, ResolvedRules};
 use crate::state::{
     BattleState, CallSource, Disclosure, FieldConditionKind, Gender, MemberSheet, PokemonState,
-    QueueRequest, Sighting, Stat, VolatileConditionKind, VolatileSet,
+    QueueRequest, SideConditionKind, Sighting, Stat, VolatileConditionKind, VolatileSet,
 };
 use crate::view::{self, Eye, Hp, Seen};
 
@@ -125,6 +125,11 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::OneHitKnockOut { .. }
             | TraceEvent::PerishCounted { .. }
             | TraceEvent::FieldConditionActivated { .. }
+            | TraceEvent::SideConditionActivated { .. }
+            | TraceEvent::EntryHazardTriggered {
+                kind: SideConditionKind::StickyWeb,
+                ..
+            }
             | TraceEvent::MoveSnatched { .. }
             | TraceEvent::Instructed { .. }
             | TraceEvent::PledgeWaiting { .. }
@@ -886,6 +891,21 @@ impl Renderer<'_> {
                     kind: *kind,
                 }
             }
+            TraceEvent::SideConditionActivated { pokemon, kind } => {
+                BattleEvent::SideConditionActivated {
+                    pokemon: id(pokemon),
+                    kind: *kind,
+                }
+            }
+            // The web's line, before the drop (the other hazards' are their damage and status).
+            TraceEvent::EntryHazardTriggered {
+                target,
+                kind: SideConditionKind::StickyWeb,
+                ..
+            } => BattleEvent::SideConditionActivated {
+                pokemon: id(target),
+                kind: SideConditionKind::StickyWeb,
+            },
             TraceEvent::PerishCounted { pokemon, count } => BattleEvent::PerishCount {
                 pokemon: id(pokemon),
                 count: *count,

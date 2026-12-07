@@ -13,6 +13,10 @@
 //!   storing, `trapped`, a partial trap starting (not in Gen 1, whose binding says nothing),
 //!   Skill Swap, Mimic's copy (`-start|p|Mimic|move` in Gen 1 and from Gen 5) and Sketch's (Gen
 //!   2-4 write Mimic's line), Quick Claw, Spite, Lock-On and Mind Reader (counted, not named).
+//! - E5e, the other `-activate`s of an event shown: the guards' blocks, the PP and items, a drag
+//!   held, Court Change, the abilities shown as they act (`ACTIVATED_ABILITIES`).
+//! - E5f, the side conditions': Sticky Web catching an entrant, Mist refusing a `boost()`'s drops
+//!   (once, none for a secondary effect), Safeguard refusing a status, confusion or Yawn.
 //!
 //! `MESSAGES_DEBUG=1` prints each checkpoint's events, both engines'.
 
@@ -24,7 +28,7 @@ use pokemon_battle_engine::events::{
 };
 use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use pokemon_battle_engine::spec::Generation;
-use pokemon_battle_engine::state::{FieldConditionKind, VolatileConditionKind};
+use pokemon_battle_engine::state::{FieldConditionKind, SideConditionKind, VolatileConditionKind};
 use serde_json::Value;
 
 use super::log::who_from_text;
@@ -349,6 +353,10 @@ fn activate_kind(effect: &str) -> Option<&'static str> {
         "ability: Telepathy" => "ability: Telepathy",
         "ability: Mimicry" => "ability: Mimicry",
         "move: Court Change" => "move: Court Change",
+        // E5f: the side conditions' (Gen 1-2's Mist the holder's).
+        "move: Sticky Web" => "move: Sticky Web",
+        "move: Mist" => "move: Mist",
+        "move: Safeguard" => "move: Safeguard",
         // Orichalcum Pulse setting the sun (`-activate|p|Orichalcum Pulse|[source]`).
         "Orichalcum Pulse" => "ability: Orichalcum Pulse",
         effect => {
@@ -445,6 +453,28 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             add(kind, Some(pokemon.pokemon), 0);
         }
         BattleEvent::SideConditionsSwapped => add("move: Court Change", None, 0),
+        BattleEvent::SideConditionActivated { pokemon, kind } => {
+            let kind = match kind {
+                SideConditionKind::StickyWeb => "move: Sticky Web",
+                SideConditionKind::Safeguard => "move: Safeguard",
+                _ => return,
+            };
+            add(kind, Some(pokemon.pokemon), 0);
+        }
+        BattleEvent::StatusBlocked {
+            pokemon,
+            cause: Some(Cause::SideCondition(SideConditionKind::Safeguard)),
+            ..
+        } => add("move: Safeguard", Some(pokemon.pokemon), 0),
+        BattleEvent::StatChangeBlocked {
+            pokemon,
+            cause:
+                Some(
+                    Cause::SideCondition(SideConditionKind::Mist)
+                    | Cause::Volatile(VolatileConditionKind::Mist),
+                ),
+            ..
+        } => add("move: Mist", Some(pokemon.pokemon), 0),
         BattleEvent::MoveFailed {
             user,
             reason: FailReason::Powder,

@@ -304,6 +304,8 @@ pub struct BattleContext<'a> {
     /// A move's stat changes under way as one `boost()` (`try_change_stat_stages`): its target,
     /// its source and the stages it began with, which cap each of its changes (R-M11-208).
     boost_batch: Option<(PokemonId, EffectSource, crate::state::StatStages)>,
+    /// Mist has said it refused a drop of the batch under way (one `-activate` for a `boost()`).
+    mist_shown: bool,
 }
 
 impl<'a> BattleContext<'a> {
@@ -330,6 +332,7 @@ impl<'a> BattleContext<'a> {
             trace,
             dex: None,
             boost_batch: None,
+            mist_shown: false,
         }
     }
 

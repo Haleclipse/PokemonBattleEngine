@@ -2,7 +2,9 @@ use crate::dex::PokemonType;
 use crate::effects;
 use crate::ids::{AbilityId, ItemId, PokemonId};
 use crate::rules::{EffectRules, ResolvedRules};
-use crate::state::{BattleState, NonVolatileStatus, RandomRequestKind, StatusState, TerrainKind};
+use crate::state::{
+    BattleState, NonVolatileStatus, RandomRequestKind, SideConditionKind, StatusState, TerrainKind,
+};
 
 use super::{BattleContext, BattleTrace, EffectSource, TraceEvent};
 
@@ -343,13 +345,31 @@ pub(crate) fn set_status(
         {
             return blocked_shown(trace, target, status, source, reason, shown_by);
         }
-        // Safeguard (`onSetStatus`): what someone else inflicts.
+        // Safeguard (`onSetStatus`): what someone else inflicts. Its line (`-activate|p|move:
+        // Safeguard`) for Synchronize's or a move with no secondary effect: the status it carries,
+        // Psycho Shift's.
         if super::protections::safeguard_refuses(
             state,
             target,
             super::protections::Culprit::of(state, rules, source, target),
         ) {
-            return blocked(trace, target, status, source, StatusBlockReason::Safeguard);
+            let psycho_shift = matches!(
+                source,
+                EffectSource::Move {
+                    move_id: crate::ids::MoveId::PSYCHO_SHIFT,
+                    ..
+                }
+            );
+            let shown_by = (ctx.carried() || psycho_shift)
+                .then_some(EffectSource::SideCondition(SideConditionKind::Safeguard));
+            return blocked_shown(
+                trace,
+                target,
+                status,
+                source,
+                StatusBlockReason::Safeguard,
+                shown_by,
+            );
         }
         if let Some(terrain) = terrain_prevention(&ctx) {
             return blocked(

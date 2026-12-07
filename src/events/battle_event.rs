@@ -174,6 +174,12 @@ pub enum BattleEvent {
         pokemon: PokemonAt,
         kind: FieldConditionKind,
     },
+    /// A side condition acted on `pokemon` (Showdown `-activate|p|move: X`): Sticky Web caught
+    /// it as it came in, Safeguard kept a status move's confusion or Yawn off it.
+    SideConditionActivated {
+        pokemon: PokemonAt,
+        kind: SideConditionKind,
+    },
     /// Perish Song's count on `pokemon` went down to `count` as the turn ended (Showdown
     /// `-start|p|perishN`); at 0 it faints.
     PerishCount {

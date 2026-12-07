@@ -125,7 +125,7 @@ impl<'a> MovePipeline<'a> {
                         crate::engine::StatusApplyResult::Applied { .. }
                     ),
                     FollowUp::Volatile(VolatileConditionKind::Confusion) if !follow_up_dropped => {
-                        let confused = ctx.try_set_confusion(target, actor).is_ok();
+                        let confused = ctx.try_set_confusion_by_status_move(target, actor).is_ok();
                         ctx.confusion_move_hit(target);
                         confused || changed
                     }
@@ -149,7 +149,7 @@ impl<'a> MovePipeline<'a> {
                 followed
             }
             StatusMoveEffect::Volatile(VolatileConditionKind::Confusion) => {
-                let confused = ctx.try_set_confusion(target, actor).is_ok();
+                let confused = ctx.try_set_confusion_by_status_move(target, actor).is_ok();
                 ctx.confusion_move_hit(target);
                 confused
             }

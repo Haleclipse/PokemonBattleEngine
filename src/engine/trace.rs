@@ -856,6 +856,13 @@ pub enum TraceEvent {
         pokemon: PokemonId,
         kind: FieldConditionKind,
     },
+    /// A side condition kept something off `pokemon` and said so (Showdown `-activate|p|move:
+    /// Safeguard`: a status move's confusion or Yawn refused). Sticky Web catching an entrant is
+    /// `EntryHazardTriggered`'s.
+    SideConditionActivated {
+        pokemon: PokemonId,
+        kind: SideConditionKind,
+    },
     /// Perish Song's count went down as the turn ended (Showdown `-start|p|perishN`); at 0 the
     /// holder faints.
     PerishCounted {
@@ -992,6 +999,7 @@ impl TraceEvent {
             | Self::OneHitKnockOut { .. }
             | Self::PerishCounted { .. }
             | Self::FieldConditionActivated { .. }
+            | Self::SideConditionActivated { .. }
             | Self::AbilityActivated { .. }
             | Self::AbilityAtWork { .. }
             | Self::AbilityChanged { .. }
