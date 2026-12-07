@@ -848,6 +848,24 @@ pub(super) fn tape_template(
             {
                 return Some(true);
             }
+            // Sky Drop letting a Flying type go: its `onTryHit` refuses it (`-immune`) in
+            // `spreadMoveHit`, after the accuracy check, which hit (R-M11-290).
+            if move_def.behavior.sky_drop
+                && state
+                    .pokemon(actor)
+                    .and_then(|pokemon| pokemon.volatiles.sky_drop_target())
+                    == Some(id)
+                && state.pokemon(id).is_some_and(|pokemon| {
+                    pokemon_battle_engine::engine::has_type(
+                        state,
+                        rules,
+                        pokemon,
+                        pokemon_battle_engine::dex::PokemonType::Flying,
+                    )
+                })
+            {
+                return Some(true);
+            }
             // Gen 3 reports the move's own immunity (Dream Eater on an awake target) with the
             // type's; Gen 4 checks it right after a hit.
             let move_immune =

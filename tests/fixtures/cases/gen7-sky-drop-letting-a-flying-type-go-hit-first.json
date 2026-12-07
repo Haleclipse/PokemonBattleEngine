@@ -1,0 +1,196 @@
+{
+  "schema": 1,
+  "id": "gen7-sky-drop-letting-a-flying-type-go-hit-first",
+  "notes": [
+    "Gen 7 singles: Corphish's Sky Drop lets Drifloon (Ghost/Flying) go: Showdown's own onTryHit runs in spreadMoveHit after the accuracy check, so the check hit and then -immune. The replay left that roll free and took a miss (no HP shows it), which E5a's miss comparison caught (local Nightly 20261207-125237, minimized; R-M11-290)",
+    "promoted from m8-gen7-singles-s2534-005-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 7,
+    "mode": "singles",
+    "format": "gen7customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Drifloon",
+        "species": "Drifloon",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Geomancy",
+          "Follow Me",
+          "Dig",
+          "Happy Hour"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Sceptile",
+        "species": "Sceptile",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Aura Sphere",
+          "Follow Me",
+          "Acrobatics",
+          "Happy Hour"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Corphish",
+        "species": "Corphish",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Peck",
+          "Follow Me",
+          "Sky Drop",
+          "Happy Hour"
+        ],
+        "ability": "Moody",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      24420,
+      64440,
+      45412,
+      61482
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Geomancy",
+      "p2": "move Aura Sphere"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Follow Me"
+    },
+    {
+      "p1": "move Dig",
+      "p2": "move Acrobatics"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 4"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Aura Sphere"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Follow Me"
+    },
+    {
+      "p1": "move Dig",
+      "p2": "move Acrobatics"
+    },
+    {
+      "p1": "move 1",
+      "p2": "switch Corphish"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Happy Hour"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Peck"
+    },
+    {
+      "p1": "move Dig",
+      "p2": "move Follow Me"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 3"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move Follow Me",
+      "p2": "move Peck"
+    },
+    {
+      "p1": "move Dig",
+      "p2": "move Follow Me"
+    },
+    {
+      "p1": "move 1",
+      "p2": "switch Sceptile"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Acrobatics"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Happy Hour"
+    },
+    {
+      "p1": "move Dig",
+      "p2": "move Aura Sphere"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 2"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Acrobatics"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Happy Hour"
+    },
+    {
+      "p1": "move Dig",
+      "p2": "move Aura Sphere"
+    },
+    {
+      "p1": "move 1",
+      "p2": "switch Corphish"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Follow Me"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Sky Drop"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move Happy Hour",
+      "p2": "move Peck"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Follow Me"
+    },
+    {
+      "p1": "move Geomancy",
+      "p2": "move Sky Drop"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 1"
+    }
+  ]
+}
