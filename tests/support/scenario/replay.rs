@@ -1619,6 +1619,27 @@ pub(super) fn drive_to_boundary(
                     whos.iter()
                         .any(|who| who_to_id(&before.state, who) == Some(id))
                 };
+                // The user's own misses: those outside every reflection's stretch (R-M11-292).
+                let own_missed: Vec<Who> = {
+                    let stretches: Vec<std::ops::Range<usize>> = reflections
+                        .iter()
+                        .map(|reflection| {
+                            let start = decision.called[reflection.called].outcomes_from.0;
+                            let end = decision
+                                .called
+                                .get(reflection.called + 1)
+                                .map_or(decision.missed.len(), |next| next.outcomes_from.0);
+                            start..end
+                        })
+                        .collect();
+                    decision
+                        .missed
+                        .iter()
+                        .enumerate()
+                        .filter(|(at, _)| !stretches.iter().any(|stretch| stretch.contains(at)))
+                        .map(|(_, who)| who.clone())
+                        .collect()
+                };
                 let mut fates: Vec<(Option<PokemonId>, TargetFate)> = entries
                     .iter()
                     .map(|(id, by)| {
@@ -1628,7 +1649,7 @@ pub(super) fn drive_to_boundary(
                                 let outcomes = called_outcomes(&decision, reflections[*at].called);
                                 (reflections[*at].reflector, outcomes.missed, outcomes.immune)
                             }
-                            None => (actor, &decision.missed[..], &decision.immune[..]),
+                            None => (actor, &own_missed[..], &decision.immune[..]),
                         };
                         // The hit gate's own question: a sure hit, No Guard or a Lock-On
                         // reaches a hiding target.

@@ -1413,7 +1413,26 @@ pub fn extract_decisions_with(
                 if let Some(action) = out.last_mut() {
                     action.hit = false;
                     if let Some(target) = who_from_text(&event["detail"]) {
-                        action.missed.push(target);
+                        // A move another Pokémon sent back (Magic Bounce) reports its checks
+                        // first; a miss of the user's own move after it is the action's, not the
+                        // reflected move's (`-miss|user|target` names whose it is, R-M11-292).
+                        let same = |a: &Who, b: &Who| a.side == b.side && a.name == b.name;
+                        let by = who(&event["pokemon"]);
+                        let own_after_reflection =
+                            by.as_ref().is_some_and(|by| same(by, &action.user))
+                                && action
+                                    .called
+                                    .last()
+                                    .is_some_and(|called| !same(&called.user, &action.user));
+                        if own_after_reflection {
+                            let at = action.called[0].outcomes_from.0;
+                            action.missed.insert(at, target);
+                            for called in &mut action.called {
+                                called.outcomes_from.0 += 1;
+                            }
+                        } else {
+                            action.missed.push(target);
+                        }
                     }
                 }
             }

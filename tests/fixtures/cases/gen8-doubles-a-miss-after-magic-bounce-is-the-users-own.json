@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "gen8-doubles-a-miss-after-magic-bounce-is-the-users-own",
+  "notes": [
+    "Gen 8 doubles: Corrosive Gas comes back off Shiftry's Magic Bounce; the reflected move's checks come first, then the user's own (Naganadel's misses its partner Vibrava, -miss|Naganadel|Vibrava after the reflected move's lines). The replay put that miss in the reflected move's stretch and gave the user's own move every miss of the action (local Nightly 20261207-131722, minimized; R-M11-292)",
+    "promoted from m8-gen8-doubles-s2533-008-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "doubles",
+    "format": "gen8doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Machoke",
+        "species": "Machoke",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Ice Burn",
+          "Lava Plume",
+          "Corrosive Gas"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Rowlet",
+        "species": "Rowlet",
+        "level": 53,
+        "nature": "Hardy",
+        "moves": [
+          "Flamethrower",
+          "Minimize",
+          "Inferno"
+        ],
+        "ability": "Run Away",
+        "item": "Black Sludge",
+        "gender": "M"
+      },
+      {
+        "label": "Shiftry",
+        "species": "Shiftry",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Corrosive Gas"
+        ],
+        "ability": "Magic Bounce",
+        "gender": "F"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Naganadel",
+        "species": "Naganadel",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fire Fang",
+          "Minimize",
+          "Fire Blast",
+          "Corrosive Gas"
+        ],
+        "ability": "Run Away",
+        "item": "Power Anklet"
+      },
+      {
+        "label": "Vibrava",
+        "species": "Vibrava",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fire Punch",
+          "Minimize",
+          "Blue Flare",
+          "Corrosive Gas"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      64879,
+      30756,
+      20312,
+      32197
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Ice Burn 1, move Flamethrower 2",
+      "p2": "move Fire Fang 1, move Fire Punch 2"
+    },
+    {
+      "p1": "move 1, move 2",
+      "p2": "move 2, move 2"
+    },
+    {
+      "p1": "move Lava Plume, move Inferno 1",
+      "p2": "move Fire Blast 1, move Blue Flare 2"
+    },
+    {
+      "p1": "pass, switch Shiftry"
+    },
+    {
+      "p1": "move Corrosive Gas, move Corrosive Gas",
+      "p2": "move Corrosive Gas, move Corrosive Gas"
+    }
+  ]
+}
