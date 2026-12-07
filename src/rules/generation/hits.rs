@@ -194,6 +194,8 @@ pub struct HitRules {
     pub item_flinch: crate::rules::ItemFlinchRules,
     /// One-hit KO moves (DESIGN.md §22.6).
     pub ohko: OhkoRules,
+    /// When a one-hit KO move's word shows (Showdown `-ohko`, R-M11-280).
+    pub ohko_line: OhkoLine,
     /// The order of the hit gate's steps (DESIGN.md §15.1).
     pub step_order: HitStepOrder,
     /// Gen 4+: a spread move passes every target's gate, then hits them stage by stage
@@ -240,6 +242,15 @@ pub enum HitStepOrder {
     /// Gen 3: accuracy is rolled whether or not the target is immune by type; a hit then meets
     /// TryHit, and only then the immunity (a miss against an immune target is `-immune`).
     AccuracyFirst,
+}
+
+/// When a one-hit KO move says so: Gen 1-2 on every hit that lands, a Substitute's too (the gen1 /
+/// gen2 `tryMoveHit`, pokered's "One-hit KO!" after the hit); Gen 3+ as the target falls
+/// (`if (move.ohko && !target.hp)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OhkoLine {
+    EveryHit,
+    KnockOut,
 }
 
 /// One-hit KO moves: who they fail against, how their accuracy works, what they deal.
@@ -394,6 +405,10 @@ pub(super) fn resolve(generation: Generation) -> HitRules {
                 current_hp_damage: generation == Generation::Gen3,
                 one_point_less: generation == Generation::Gen3,
             },
+        },
+        ohko_line: match generation {
+            Generation::Gen1 | Generation::Gen2 => OhkoLine::EveryHit,
+            _ => OhkoLine::KnockOut,
         },
     }
 }

@@ -5,11 +5,16 @@
 //! - E5a, the hit messages: `-miss`, `-crit`, `-supereffective`, `-resisted`, `-hitcount`.
 //! - E5b, the other moves' notices: Snatch's, After You's, Quash's, Dancer's, Lightning Rod's and
 //!   Storm Drain's `-activate`, Instruct's `-singleturn`, a Pledge's `-waiting` and `-combine`.
+//! - E5c, a Substitute taking a hit: `-activate|p|Substitute|[damage]` (`move: Substitute` from
+//!   Gen 6); Endure's, Focus Band's and Sturdy's hold on 1 HP; confusion's and infatuation's
+//!   `-activate` as their holder comes to move; `-ohko`; Perish Song's `-start|p|perishN`;
+//!   Gravity's `-activate` on each Pokémon it brings down.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use pokemon_battle_engine::events::{BattleEvent, Cause, Effectiveness, EventRecord, TurnOrder};
-use pokemon_battle_engine::ids::{AbilityId, PokemonId};
+use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, PokemonId};
+use pokemon_battle_engine::state::{FieldConditionKind, VolatileConditionKind};
 use serde_json::Value;
 
 use super::log::who_from_text;
@@ -32,13 +37,15 @@ const KINDS: [&str; 6] = [
 ];
 
 /// The `-activate` effects compared.
-const ACTIVATED: [&str; 6] = [
+const ACTIVATED: [&str; 8] = [
     "move: Snatch",
     "move: After You",
     "move: Quash",
     "ability: Dancer",
     "ability: Lightning Rod",
     "ability: Storm Drain",
+    "move: Endure",
+    "item: Focus Band",
 ];
 
 /// The `-singleturn` effect compared.
@@ -85,10 +92,17 @@ pub(super) fn compare_messages(
             },
             None => None,
         };
-        let count = event["count"]
-            .as_u64()
-            .and_then(|count| u8::try_from(count).ok())
-            .unwrap_or(0);
+        // A hit count's number; Perish Song's count, off `perishN`.
+        let count = match kind {
+            "perish" => event["args"][1]
+                .as_str()
+                .and_then(|effect| effect.strip_prefix("perish"))
+                .and_then(|count| count.parse().ok()),
+            _ => event["count"]
+                .as_u64()
+                .and_then(|count| u8::try_from(count).ok()),
+        }
+        .unwrap_or(0);
         *theirs.entry((kind, pokemon, count)).or_default() += 1;
     }
     let keys: BTreeSet<_> = ours.keys().chain(theirs.keys()).copied().collect();
@@ -101,7 +115,7 @@ pub(super) fn compare_messages(
             let (kind, pokemon, count) = key;
             report.divergences.push(format!(
                 "{checkpoint}: messages: {kind} {pokemon:?}{} rust={rust} showdown={showdown}",
-                if kind == "hitcount" {
+                if matches!(kind, "hitcount" | "perish") {
                     format!(" ×{count}")
                 } else {
                     String::new()
@@ -116,6 +130,23 @@ pub(super) fn compare_messages(
 fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
     let who = || serde_json::from_value::<Who>(event["pokemon"].clone()).ok();
     match event["kind"].as_str()? {
+        "activate"
+            if matches!(
+                event["args"][1].as_str(),
+                Some("Substitute" | "move: Substitute")
+            ) && event["args"][2].as_str() == Some("[damage]") =>
+        {
+            Some(("substitute", Some(who_from_text(&event["args"][0])?)))
+        }
+        "activate" if event["args"][1].as_str() == Some("move: Gravity") => {
+            Some(("gravity", Some(who_from_text(&event["args"][0])?)))
+        }
+        "activate" if event["args"][1].as_str() == Some("confusion") => {
+            Some(("confusion", Some(who_from_text(&event["args"][0])?)))
+        }
+        "activate" if event["args"][1].as_str() == Some("move: Attract") => {
+            Some(("attract", Some(who_from_text(&event["args"][0])?)))
+        }
         "activate" => {
             let effect = event["args"][1].as_str()?;
             let kind = ACTIVATED.into_iter().find(|kind| *kind == effect)?;
@@ -123,6 +154,23 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
         }
         "singleturn" if event["move"].as_str() == Some(INSTRUCT) => Some((INSTRUCT, who())),
         "combine" => Some(("combine", None)),
+        "ohko" => Some(("ohko", None)),
+        // Perish Song's count as the turn ends (`-start|p|perishN`; the use's are `[silent]`).
+        "start"
+            if event["args"][1]
+                .as_str()
+                .is_some_and(|effect| effect.starts_with("perish"))
+                && event["args"].as_array().is_some_and(|args| args.len() == 2) =>
+        {
+            Some(("perish", Some(who_from_text(&event["args"][0])?)))
+        }
+        // Sturdy holding a hit (`-ability|p|Sturdy`, no `[from]`).
+        "ability"
+            if event["args"][1].as_str() == Some("Sturdy")
+                && event["args"].as_array().is_some_and(|args| args.len() == 2) =>
+        {
+            Some(("ability: Sturdy", Some(who_from_text(&event["args"][0])?)))
+        }
         kind => {
             let kind = KINDS.into_iter().find(|known| *known == kind)?;
             Some((kind, who()))
@@ -153,6 +201,42 @@ fn tally(tally: &mut Tally, event: &BattleEvent) {
         }
         BattleEvent::HitCount { target, hits } => add("hitcount", Some(target.pokemon), hits),
         BattleEvent::MoveSnatched { pokemon, .. } => add("move: Snatch", Some(pokemon.pokemon), 0),
+        BattleEvent::SubstituteHit {
+            pokemon,
+            broken: false,
+        } => add("substitute", Some(pokemon.pokemon), 0),
+        BattleEvent::OneHitKo { .. } => add("ohko", None, 0),
+        BattleEvent::FieldConditionActivated {
+            pokemon,
+            kind: FieldConditionKind::Gravity,
+        } => add("gravity", Some(pokemon.pokemon), 0),
+        BattleEvent::PerishCount { pokemon, count } => add("perish", Some(pokemon.pokemon), count),
+        BattleEvent::VolatileActivated { pokemon, kind } => match kind {
+            VolatileConditionKind::Confusion => add("confusion", Some(pokemon.pokemon), 0),
+            VolatileConditionKind::Attract => add("attract", Some(pokemon.pokemon), 0),
+            _ => {}
+        },
+        BattleEvent::Endured {
+            pokemon,
+            cause: Some(cause),
+        } => {
+            let kind = match cause {
+                Cause::Move {
+                    move_id: MoveId::ENDURE,
+                    ..
+                } => "move: Endure",
+                Cause::Item {
+                    item: ItemId::FOCUS_BAND,
+                    ..
+                } => "item: Focus Band",
+                Cause::Ability {
+                    ability: AbilityId::STURDY,
+                    ..
+                } => "ability: Sturdy",
+                _ => return,
+            };
+            add(kind, Some(pokemon.pokemon), 0);
+        }
         BattleEvent::OrderChanged { pokemon, to } => {
             let kind = match to {
                 TurnOrder::Next => "move: After You",

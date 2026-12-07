@@ -707,6 +707,13 @@ pub enum TraceEvent {
         status: NonVolatileStatus,
         reason: CureReason,
     },
+    /// A volatile condition showed itself as its holder came to move (Showdown `-activate`):
+    /// confusion still on (`-activate|p|confusion`, before the self-hit is drawn), infatuation
+    /// (`-activate|p|move: Attract|[of] source`, before the 1 in 2).
+    VolatileActivated {
+        pokemon: PokemonId,
+        kind: VolatileConditionKind,
+    },
     /// The confusion self-hit; the HP change itself is the following `DamageApplied`.
     ConfusionSelfHit {
         target: PokemonId,
@@ -843,6 +850,24 @@ pub enum TraceEvent {
         move_id: MoveId,
         count: u8,
     },
+    /// A field condition acted on `pokemon` (Showdown `-activate|p|move: Gravity`: Gravity
+    /// brought it down from the air).
+    FieldConditionActivated {
+        pokemon: PokemonId,
+        kind: FieldConditionKind,
+    },
+    /// Perish Song's count went down as the turn ended (Showdown `-start|p|perishN`); at 0 the
+    /// holder faints.
+    PerishCounted {
+        pokemon: PokemonId,
+        count: u8,
+    },
+    /// A one-hit KO move's hit (`ohko_line`: Gen 1-2 any that lands, Gen 3+ one that knocks
+    /// `target` out; Showdown `-ohko`).
+    OneHitKnockOut {
+        actor: PokemonId,
+        target: PokemonId,
+    },
     /// A field-wide move's `onHitField` passed over `target`, out of reach in a charge or inside
     /// Dondozo (Showdown `Invulnerability` → `-miss`: Perish Song, Teatime).
     OutOfReach {
@@ -963,6 +988,10 @@ impl TraceEvent {
             | Self::DamageCalculated { .. } => TraceCategory::Calculation,
             Self::HitsCounted { .. }
             | Self::OutOfReach { .. }
+            | Self::VolatileActivated { .. }
+            | Self::OneHitKnockOut { .. }
+            | Self::PerishCounted { .. }
+            | Self::FieldConditionActivated { .. }
             | Self::AbilityActivated { .. }
             | Self::AbilityAtWork { .. }
             | Self::AbilityChanged { .. }

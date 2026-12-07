@@ -101,6 +101,13 @@ impl BattleEngine {
             .pokemon_mut(holder)
             .filter(|p| !p.is_fainted())
             .and_then(|p| p.volatiles.tick_perish_song());
+        // Showdown `-start|p|perishN` as the count ticks, `perish0` too.
+        if let Some(count) = left {
+            self.trace.push(TraceEvent::PerishCounted {
+                pokemon: holder,
+                count,
+            });
+        }
         if left != Some(0) {
             return ResidualRun::Ran;
         }

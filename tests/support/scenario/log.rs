@@ -1091,6 +1091,12 @@ pub fn extract_decisions_with(
                     let hits = action.crits.len();
                     action.focus_band_held.push((holder, hits));
                 }
+                if what == "move: Endure"
+                    && let (Some(action), Some(holder)) =
+                        (out.last_mut(), args.first().and_then(who_from_text))
+                {
+                    action.endure_held.push(holder);
+                }
                 if what == "move: Pursuit" {
                     pursuit_intercept = args.first().and_then(who_from_text);
                 }

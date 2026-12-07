@@ -47,7 +47,7 @@ pub use generation::{
     DurationEffect, FaintRules, FaintTurnEffect, FlashFireBoost, FlashFireRules, FlowerGiftRules,
     Fraction, GenerationCapabilities, GenerationRules, HazeRules, HealAmount, HitRules,
     HitStepOrder, HpBands, LifeOrbSpares, LiquidOozeRules, MeFirstBoost, MirrorMoveSource,
-    MirrorTables, OhkoRules, ParalysisSpeedStage, PlusMinusPartners, PressurePaidFrom,
+    MirrorTables, OhkoLine, OhkoRules, ParalysisSpeedStage, PlusMinusPartners, PressurePaidFrom,
     ProtectStallRules, PsywaveDamage, QuashOrder, RechargeCheck, RecoilTiming, ResidualKind,
     ResidualRules, Rounding, SameWeatherMove, SemiInvulnerableKind, ShellBellCount,
     SpeciesItemStat, StageTable, StartNewAbility, StatRules, StatusResidualTiming, StatusRules,

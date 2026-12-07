@@ -371,6 +371,13 @@ pub(crate) fn resolve(
             .pokemon_mut(actor)
             .and_then(|pokemon| pokemon.volatiles.tick_confusion())
             .unwrap_or(0);
+        // Still confused: Showdown's `-activate|p|confusion`, then the self-hit is drawn.
+        if remaining > 0 {
+            trace.push(TraceEvent::VolatileActivated {
+                pokemon: actor,
+                kind: VolatileConditionKind::Confusion,
+            });
+        }
         if remaining == 0 {
             trace.push(TraceEvent::VolatileEnded {
                 target: actor,
@@ -429,7 +436,7 @@ pub(crate) fn resolve(
     //     paralysis (1), except in Gen 2, whose paralysis shares priority 2 and comes first, and
     //     in Gen 3-4 on the cartridge (issues.md I66).
     let attract_after_paralysis = rules.conditions.attract_after_paralysis;
-    if !attract_after_paralysis && infatuated(state, actor) {
+    if !attract_after_paralysis && infatuated(state, trace, actor) {
         return CanMoveResult::Blocked(BeforeMoveBlockReason::Attract);
     }
 
@@ -448,7 +455,7 @@ pub(crate) fn resolve(
         end_binding_lock(state, trace, actor);
         return CanMoveResult::Blocked(BeforeMoveBlockReason::Paralysis);
     }
-    if attract_after_paralysis && infatuated(state, actor) {
+    if attract_after_paralysis && infatuated(state, trace, actor) {
         return CanMoveResult::Blocked(BeforeMoveBlockReason::Attract);
     }
 
@@ -534,15 +541,22 @@ fn end_binding_lock(state: &mut BattleState, trace: &mut BattleTrace, actor: Pok
     }
 }
 
-/// Attract's `onBeforeMove`: an infatuated Pokémon draws an `Infatuation` decision, 1 in 2 to
-/// be immobilised by love.
-fn infatuated(state: &mut BattleState, actor: PokemonId) -> bool {
-    state
+/// Attract's `onBeforeMove`: an infatuated Pokémon shows it (`-activate|p|move: Attract|[of]
+/// source`) and draws an `Infatuation` decision, 1 in 2 to be immobilised by love.
+fn infatuated(state: &mut BattleState, trace: &mut BattleTrace, actor: PokemonId) -> bool {
+    let attracted = state
         .pokemon(actor)
-        .is_some_and(|pokemon| pokemon.volatiles.contains(VolatileConditionKind::Attract))
-        && state
-            .rng
-            .roll_ratio_for(RandomRequestKind::Infatuation, 1, 2)
+        .is_some_and(|pokemon| pokemon.volatiles.contains(VolatileConditionKind::Attract));
+    if !attracted {
+        return false;
+    }
+    trace.push(TraceEvent::VolatileActivated {
+        pokemon: actor,
+        kind: VolatileConditionKind::Attract,
+    });
+    state
+        .rng
+        .roll_ratio_for(RandomRequestKind::Infatuation, 1, 2)
 }
 
 /// Spends a pending recharge turn: clears the flag and says whether there was one. The

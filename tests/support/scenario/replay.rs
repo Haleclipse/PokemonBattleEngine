@@ -2387,6 +2387,7 @@ pub(super) fn drive_to_boundary(
                 .map(|(holder, _)| holder)
                 .collect()),
             sturdy: ids(decision.sturdy_held.iter().collect()),
+            endures: ids(decision.endure_held.iter().collect()),
             // Gen 4's sash (`holds_for_the_move`) is used after the move, which a Knock Off took
             // it from; Gen 5+'s is used as it holds, so one knocked off did not.
             unseen_sashes: if pokemon_battle_engine::engine::item_behavior(

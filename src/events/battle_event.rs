@@ -168,6 +168,35 @@ pub enum BattleEvent {
         pokemon: PokemonAt,
         to: TurnOrder,
     },
+    /// A field condition acted on `pokemon` (Showdown `-activate|p|move: Gravity`: Gravity
+    /// brought it down from the air).
+    FieldConditionActivated {
+        pokemon: PokemonAt,
+        kind: FieldConditionKind,
+    },
+    /// Perish Song's count on `pokemon` went down to `count` as the turn ended (Showdown
+    /// `-start|p|perishN`); at 0 it faints.
+    PerishCount {
+        pokemon: PokemonAt,
+        count: u8,
+    },
+    /// A one-hit KO move struck `target` down (Showdown `-ohko`; Gen 1-2 also on a hit its
+    /// Substitute took).
+    OneHitKo {
+        target: PokemonAt,
+    },
+    /// A volatile condition showed itself as `pokemon` came to move (Showdown `-activate`):
+    /// confusion still on, infatuation.
+    VolatileActivated {
+        pokemon: PokemonAt,
+        kind: VolatileConditionKind,
+    },
+    /// A hit struck `pokemon`'s Substitute (Showdown `-activate|p|Substitute|[damage]`, unless
+    /// it `broken` it: the Substitute's end follows).
+    SubstituteHit {
+        pokemon: PokemonAt,
+        broken: bool,
+    },
     /// `user`'s move missed `target` (Showdown `-miss`): the accuracy roll, or a target out of
     /// reach (in the air, underground …).
     Missed {

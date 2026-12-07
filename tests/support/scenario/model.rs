@@ -1058,6 +1058,9 @@ pub struct ActionOracle {
     /// `-ability|p|Sturdy` (no `[from]`: an OHKO move it stops is `-immune|p|[from] ability:
     /// Sturdy`): the Pokémon Sturdy left on 1 from full HP.
     pub sturdy_held: Vec<Who>,
+    /// `-activate|p|move: Endure`: the Pokémon Endure left on 1 (E5c: a roll that leaves it on 1
+    /// by itself shows the same HP, not the line).
+    pub endure_held: Vec<Who>,
     /// Whose Substitute each such hit struck, and whether it broke. The protocol does not
     /// show a Substitute's HP; the boundary frame does.
     pub substitute_struck: Vec<(Who, bool)>,
@@ -1252,6 +1255,7 @@ impl ActionOracle {
             focus_sash_held: Vec::new(),
             focus_sash_knocked_off: Vec::new(),
             sturdy_held: Vec::new(),
+            endure_held: Vec::new(),
             substitute_struck: Vec::new(),
             failed: false,
             no_target: false,

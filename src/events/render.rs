@@ -120,6 +120,11 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::SemiInvulnerableDodged { .. }
             | TraceEvent::OutOfReach { .. }
             | TraceEvent::HitsCounted { .. }
+            | TraceEvent::SubstituteDamaged { .. }
+            | TraceEvent::VolatileActivated { .. }
+            | TraceEvent::OneHitKnockOut { .. }
+            | TraceEvent::PerishCounted { .. }
+            | TraceEvent::FieldConditionActivated { .. }
             | TraceEvent::MoveSnatched { .. }
             | TraceEvent::Instructed { .. }
             | TraceEvent::PledgeWaiting { .. }
@@ -581,18 +586,21 @@ impl Renderer<'_> {
                 stages: *stages,
                 kinds: VolatileKinds(*lets_through),
             },
-            // Sturdy, a Focus Sash, Endure say so; False Swipe's hold does not.
-            TraceEvent::DamageReduced {
-                target,
-                by:
-                    by @ (EffectSource::Ability { .. }
-                    | EffectSource::Item { .. }
-                    | EffectSource::Volatile(_)),
-                ..
-            } => BattleEvent::Endured {
-                pokemon: id(target),
-                cause: cause(by),
-            },
+            // Sturdy, a Focus Sash, Endure (the holder's own move) say so; False Swipe's hold
+            // (the attacker's) does not.
+            TraceEvent::DamageReduced { target, by, .. }
+                if matches!(
+                    by,
+                    EffectSource::Ability { .. }
+                        | EffectSource::Item { .. }
+                        | EffectSource::Volatile(_)
+                ) || matches!(by, EffectSource::Move { pokemon, .. } if pokemon == target) =>
+            {
+                BattleEvent::Endured {
+                    pokemon: id(target),
+                    cause: cause(by),
+                }
+            }
             TraceEvent::DragOutBlocked { target, by } => BattleEvent::DragBlocked {
                 pokemon: id(target),
                 cause: cause(by),
@@ -871,6 +879,27 @@ impl Renderer<'_> {
             TraceEvent::HitsCounted { target, hits, .. } => BattleEvent::HitCount {
                 target: id(target),
                 hits: *hits,
+            },
+            TraceEvent::FieldConditionActivated { pokemon, kind } => {
+                BattleEvent::FieldConditionActivated {
+                    pokemon: id(pokemon),
+                    kind: *kind,
+                }
+            }
+            TraceEvent::PerishCounted { pokemon, count } => BattleEvent::PerishCount {
+                pokemon: id(pokemon),
+                count: *count,
+            },
+            TraceEvent::OneHitKnockOut { target, .. } => {
+                BattleEvent::OneHitKo { target: id(target) }
+            }
+            TraceEvent::VolatileActivated { pokemon, kind } => BattleEvent::VolatileActivated {
+                pokemon: id(pokemon),
+                kind: *kind,
+            },
+            TraceEvent::SubstituteDamaged { target, broken, .. } => BattleEvent::SubstituteHit {
+                pokemon: id(target),
+                broken: *broken,
             },
             TraceEvent::MoveSnatched {
                 snatcher,

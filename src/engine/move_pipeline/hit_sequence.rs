@@ -425,6 +425,18 @@ impl<'a> MovePipeline<'a> {
                 // through); kept exhaustive so a new handler cannot fall through silently.
                 DamageApplication::Prevented { .. } => (HitOutcome::NoEffect { target }, 0, false),
             };
+            // A one-hit KO move's word (`HitRules::ohko_line`).
+            if move_def.ohko.is_some()
+                && matches!(
+                    outcome,
+                    HitOutcome::Damaged { .. } | HitOutcome::SubstituteDamaged { .. }
+                )
+                && (self.rules.hits.ohko_line == crate::rules::OhkoLine::EveryHit
+                    || self.state.pokemon(target).is_none_or(|p| p.is_fainted()))
+            {
+                self.trace
+                    .push(TraceEvent::OneHitKnockOut { actor, target });
+            }
             outcomes.push(outcome);
             // Showdown `hitStepMoveHitLoop`'s `mindBlownRecoil`: after the first hit that struck,
             // before the hit's `Update` (a user it knocks out ends the loop below).

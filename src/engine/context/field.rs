@@ -35,6 +35,7 @@ impl<'a> BattleContext<'a> {
                     Some(MoveId::FLY | MoveId::BOUNCE)
                 )
             });
+            let mut grounded = flying;
             if flying {
                 self.end_volatile(pokemon, VolatileConditionKind::TwoTurnMove);
                 self.cancel_move(pokemon);
@@ -45,6 +46,7 @@ impl<'a> BattleContext<'a> {
                 .pokemon(pokemon)
                 .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::SkyDrop))
             {
+                grounded = true;
                 self.cancel_move(pokemon);
                 self.end_sky_drop(pokemon);
                 self.end_volatile(pokemon, VolatileConditionKind::TwoTurnMove);
@@ -53,7 +55,18 @@ impl<'a> BattleContext<'a> {
                 VolatileConditionKind::MagnetRise,
                 VolatileConditionKind::Telekinesis,
             ] {
+                grounded |= self
+                    .state
+                    .pokemon(pokemon)
+                    .is_some_and(|p| p.volatiles.contains(lift));
                 self.end_volatile(pokemon, lift);
+            }
+            // Each Pokémon it brought down says so (`-activate|p|move: Gravity`).
+            if grounded {
+                self.trace.push(TraceEvent::FieldConditionActivated {
+                    pokemon,
+                    kind: FieldConditionKind::Gravity,
+                });
             }
         }
         true

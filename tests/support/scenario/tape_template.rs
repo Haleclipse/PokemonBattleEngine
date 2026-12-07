@@ -3818,7 +3818,8 @@ pub(super) fn open_psywave_level(entry: &Option<RandomOverride>) -> Option<u8> {
 }
 
 /// The holds on 1 HP an action's log names: whose Focus Sash held (`-enditem|p|Focus Sash`), whose
-/// Focus Band (`-activate|p|item: Focus Band`) and whose Sturdy (`-ability|p|Sturdy`). A roll that
+/// Focus Band (`-activate|p|item: Focus Band`), whose Sturdy (`-ability|p|Sturdy`) and whose
+/// Endure (`-activate|p|move: Endure`, E5c). A roll that
 /// leaves a Pokémon on 1 by itself shows the same HP; the search keeps the rolls under which each
 /// held where the log says, nowhere else (R-M10-41: a hold names its item or ability).
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -3826,6 +3827,7 @@ pub(super) struct ShownHolds {
     pub(super) sashes: Vec<PokemonId>,
     pub(super) bands: Vec<PokemonId>,
     pub(super) sturdy: Vec<PokemonId>,
+    pub(super) endures: Vec<PokemonId>,
     /// The Gen 4 sashes the action's Knock Off, Thief or Covet took (`ActionOracle::focus_sash_knocked_off`):
     /// held or not, the log is the same (R-M11-129).
     pub(super) unseen_sashes: Vec<PokemonId>,
@@ -3845,13 +3847,14 @@ impl ShownHolds {
         seen(&shown.sashes) == seen(&self.sashes)
             && shown.bands == self.bands
             && shown.sturdy == self.sturdy
+            && shown.endures == self.endures
     }
 
     /// The holds a candidate's trace shows (its `DamageReduced` by each; Gen 4's sash holds
     /// every hit of the move).
     pub(super) fn of(events: &[TraceEvent]) -> Self {
         use pokemon_battle_engine::engine::EffectSource;
-        use pokemon_battle_engine::ids::{AbilityId, ItemId};
+        use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId};
         let mut holds = Self::default();
         for event in events {
             let TraceEvent::DamageReduced { target, by, .. } = event else {
@@ -3870,6 +3873,10 @@ impl ShownHolds {
                     ability: AbilityId::STURDY,
                     ..
                 } => &mut holds.sturdy,
+                EffectSource::Move {
+                    move_id: MoveId::ENDURE,
+                    ..
+                } => &mut holds.endures,
                 _ => continue,
             };
             list.push(*target);
@@ -3879,7 +3886,12 @@ impl ShownHolds {
 
     /// Each holder once, in order.
     pub(super) fn settled(mut self) -> Self {
-        for list in [&mut self.sashes, &mut self.bands, &mut self.sturdy] {
+        for list in [
+            &mut self.sashes,
+            &mut self.bands,
+            &mut self.sturdy,
+            &mut self.endures,
+        ] {
             list.sort();
             list.dedup();
         }
