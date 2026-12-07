@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "id": "gen4-gastro-acid-sets-early-bird-aside-for-a-sleeps-turn",
+  "notes": [
+    "Gen 4: an Early Bird Marshtomp asleep from Yawn has Gastro Acid used on it before its turn, sleeps that turn at one step, and wakes on its next turn back with Early Bird again; the replay planner counted the Gastro Acid turn at Early Bird's two steps and gave too long a sleep (local sweep Nightly 20261207-201450, minimized; R-M11-306)",
+    "promoted from m8-gen4-singles-s102-015-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 4,
+    "mode": "singles",
+    "format": "gen4customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Butterfree",
+        "species": "Butterfree",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fissure",
+          "Yawn",
+          "Safeguard",
+          "Gastro Acid"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Tentacool",
+        "species": "Tentacool",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Sheer Cold",
+          "Yawn",
+          "Guillotine",
+          "Gastro Acid"
+        ],
+        "ability": "Run Away",
+        "item": "Sticky Barb",
+        "gender": "M"
+      },
+      {
+        "label": "Honchkrow",
+        "species": "Honchkrow",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Gastro Acid"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Cacnea",
+        "species": "Cacnea",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Moonlight",
+          "Yawn",
+          "Morning Sun"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Mismagius",
+        "species": "Mismagius",
+        "level": 52,
+        "nature": "Hardy",
+        "moves": [
+          "Stealth Rock",
+          "Yawn",
+          "Psych Up",
+          "Gastro Acid"
+        ],
+        "ability": "Run Away",
+        "item": "Flame Orb",
+        "gender": "F"
+      },
+      {
+        "label": "Marshtomp",
+        "species": "Marshtomp",
+        "level": 53,
+        "nature": "Hardy",
+        "moves": [
+          "Mimic",
+          "Yawn",
+          "Spore",
+          "Gastro Acid"
+        ],
+        "ability": "Early Bird",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      11334,
+      25072,
+      44421,
+      20594
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Fissure",
+      "p2": "move Stealth Rock"
+    },
+    {
+      "p1": "move Yawn",
+      "p2": "move Yawn"
+    },
+    {
+      "p1": "move Safeguard",
+      "p2": "move Psych Up"
+    },
+    {
+      "p1": "switch Tentacool",
+      "p2": "switch Marshtomp"
+    },
+    {
+      "p1": "move Gastro Acid",
+      "p2": "move Gastro Acid"
+    },
+    {
+      "p1": "move Sheer Cold",
+      "p2": "move Mimic"
+    },
+    {
+      "p1": "move Yawn",
+      "p2": "move Yawn"
+    },
+    {
+      "p1": "switch Butterfree",
+      "p2": "switch Mismagius"
+    },
+    {
+      "p1": "move Safeguard",
+      "p2": "move Psych Up"
+    },
+    {
+      "p1": "move Gastro Acid",
+      "p2": "move Gastro Acid"
+    },
+    {
+      "p1": "move Fissure",
+      "p2": "move Stealth Rock"
+    },
+    {
+      "p1": "switch Tentacool",
+      "p2": "switch Marshtomp"
+    },
+    {
+      "p1": "move Yawn",
+      "p2": "move Yawn"
+    },
+    {
+      "p1": "move Guillotine",
+      "p2": "move Spore"
+    },
+    {
+      "p1": "switch Honchkrow"
+    },
+    {
+      "p1": "move Gastro Acid",
+      "p2": "move Gastro Acid"
+    },
+    {
+      "p1": "switch Cacnea",
+      "p2": "switch Mismagius"
+    },
+    {
+      "p1": "move Moonlight",
+      "p2": "move Stealth Rock"
+    },
+    {
+      "p1": "move Yawn",
+      "p2": "move Yawn"
+    },
+    {
+      "p2": "switch Marshtomp"
+    },
+    {
+      "p1": "move Morning Sun",
+      "p2": "move Spore"
+    }
+  ]
+}

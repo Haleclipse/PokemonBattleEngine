@@ -3137,8 +3137,9 @@ pub(super) fn sleep_duration_hint(
                 }
                 break;
             };
-            // An ability a move gave it earlier this turn (Entrainment before its BeforeMove)
-            // counts over the one the frame before the turn shows (R-M11-181).
+            // An ability a move gave it earlier this turn (Entrainment before its BeforeMove), or
+            // set aside (Gastro Acid: none), counts over the one the frame before the turn shows
+            // (R-M11-181, R-M11-306).
             let step = decisions[..position]
                 .iter()
                 .flat_map(|earlier| &earlier.abilities_set)

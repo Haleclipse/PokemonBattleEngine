@@ -1193,6 +1193,20 @@ pub fn extract_decisions_with(
                     pending_crits.push(target);
                 }
             }
+            // Gastro Acid setting the target's ability aside (`-endability|p`): a sleep it is in
+            // counts down without its Early Bird from here on, as for an ability a move gave
+            // (R-M11-306).
+            "endability" => {
+                if let (Some(action), Some(who)) = (
+                    out.last_mut(),
+                    event["args"]
+                        .as_array()
+                        .and_then(|args| args.first())
+                        .and_then(who_from_text),
+                ) {
+                    action.abilities_set.push((who, String::new()));
+                }
+            }
             // Lightning Rod / Storm Drain / Motor Drive / Well-Baked Body / Sap Sipper / Wind Rider
             // took the move instead of being hit (`-ability|target|Lightning Rod|boost`): like an
             // immunity, the target draws no decision.
