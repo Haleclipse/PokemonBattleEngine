@@ -1356,10 +1356,16 @@ pub fn fold_diffs(fold: &Fold, view: &BattleView<'_>, at: &str) -> Vec<(String, 
                 continue;
             };
             let at = format!("{at}.{:?}", pokemon.id());
+            // Off the field as on it, two shown as one: what either showed of its ability, item
+            // and species is as ambiguous to the fold as to the observer.
+            let twins = fold.twins.contains(&member.id);
             for (field, viewed, folded) in member_fields(pokemon, member, false) {
+                if twins && matches!(field, "item" | "ability" | "species") {
+                    continue;
+                }
                 differ(format!("{at}.{field}"), viewed, folded);
             }
-            if !fold.twins.contains(&member.id) {
+            if !twins {
                 let (viewed, folded) = move_fields(fold, pokemon, member);
                 differ(format!("{at}.moves"), viewed, folded);
             }

@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "id": "gen5doubles-an-illusion-beside-its-twin-leaves-whose-mummy-unknown",
+  "notes": [
+    "Gen 5 Doubles: an Illusion holder (a Floatzel) disguised as its side's Croagunk stands beside the real one; the real one takes Mummy, then faints, and the Illusion ends: whose ability the observer saw is as ambiguous off the field as on it, so the fold compares no ability, item or species of the twins benched either (local sweep Nightly 20261207-183644, minimized; R-M11-302)",
+    "promoted from m8-gen5-doubles-s100-019-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 5,
+    "mode": "doubles",
+    "format": "gen5doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Leavanny",
+        "species": "Leavanny",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Bite",
+          "Heal Pulse",
+          "Needle Arm",
+          "Follow Me"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Simisear",
+        "species": "Simisear",
+        "level": 51,
+        "nature": "Hardy",
+        "moves": [
+          "Zen Headbutt",
+          "Poison Fang",
+          "Stomp",
+          "Leech Seed"
+        ],
+        "ability": "Download",
+        "gender": "F"
+      },
+      {
+        "label": "Croagunk",
+        "species": "Croagunk",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Astonish",
+          "Poison Fang",
+          "Dragon Rush"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Floatzel",
+        "species": "Floatzel",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Bone Club"
+        ],
+        "ability": "Illusion",
+        "gender": "M"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Empoleon",
+        "species": "Empoleon",
+        "level": 53,
+        "nature": "Hardy",
+        "moves": [
+          "Icicle Crash",
+          "Poison Fang",
+          "Extrasensory",
+          "Heal Pulse"
+        ],
+        "ability": "Mummy",
+        "gender": "F"
+      },
+      {
+        "label": "Venomoth",
+        "species": "Venomoth",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fly",
+          "Acrobatics"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Linoone",
+        "species": "Linoone",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Wing Attack",
+          "Heal Pulse",
+          "Drill Peck",
+          "Nature Power"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      59423,
+      1380,
+      1031,
+      38456
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Bite 1, move Zen Headbutt 2",
+      "p2": "move Icicle Crash 1, move Fly 2"
+    },
+    {
+      "p1": "move 2 1, move 2 2",
+      "p2": "move 2 1, move 1"
+    },
+    {
+      "p1": "move Needle Arm 1, move Stomp 2",
+      "p2": "move Extrasensory 2, move Acrobatics 1"
+    },
+    {
+      "p2": "pass, switch Linoone"
+    },
+    {
+      "p1": "move Follow Me, move Leech Seed 1",
+      "p2": "move Heal Pulse 2, move Nature Power"
+    },
+    {
+      "p1": "pass, switch Croagunk"
+    },
+    {
+      "p1": "move Bite 2, move Astonish 1",
+      "p2": "move Icicle Crash 1, move Wing Attack 2"
+    },
+    {
+      "p1": "move Heal Pulse 2, move Poison Fang 1",
+      "p2": "move Poison Fang 1, move Heal Pulse 2"
+    },
+    {
+      "p1": "switch Floatzel, pass"
+    },
+    {
+      "p1": "move Bone Club 2, move Dragon Rush 1",
+      "p2": "move Extrasensory 1, move Drill Peck 2"
+    }
+  ]
+}
