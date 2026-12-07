@@ -2574,7 +2574,7 @@ fn the_engine_never_reads_its_trace() {
             if path.is_dir() {
                 scan(&path, offenders);
             } else if path.extension().is_some_and(|ext| ext == "rs")
-                && !path.ends_with("engine/trace.rs")
+                && !path.ends_with("engine/trace/battle_trace.rs")
             {
                 let source = std::fs::read_to_string(&path).expect("read");
                 if source.contains(".events()") {
