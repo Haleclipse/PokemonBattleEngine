@@ -57,6 +57,10 @@ pub fn teatime(
             eaters.push(pokemon);
         }
     }
+    // Nobody to eat: `-fail|user|move: Teatime`, then `NOT_FAIL`.
+    if eaters.is_empty() {
+        ctx.move_fail_said(user, MoveId::TEATIME, user);
+    }
     for pokemon in eaters {
         ctx.force_eat_item(pokemon);
     }

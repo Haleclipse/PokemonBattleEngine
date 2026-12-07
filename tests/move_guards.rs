@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, PokemonType, build_pokemon};
-use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
+use pokemon_battle_engine::engine::{
+    ActionChoice, EngineStep, HitBlockReason, SideChoice, SlotChoice, TraceEvent,
+};
 use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
@@ -166,10 +168,15 @@ fn soundproof_announces_a_partners_sound_move_at_its_side_from_gen_6() {
     for (generation, announces) in [(Generation::Gen9, true), (Generation::Gen5, false)] {
         let (rules, mut engine) = doubles(generation, leads(), |_| {});
         turn(&rules, &mut engine);
-        assert_eq!(
-            announced(&engine, P1B, AbilityId::SOUNDPROOF),
-            announces,
-            "{generation:?}"
-        );
+        // `-immune|holder|[from] ability: Soundproof`: a said refusal (R-M11-297).
+        let refused = engine.trace().events().iter().any(|event| {
+            matches!(event, TraceEvent::HitBlocked {
+                target,
+                reason: HitBlockReason::Ability(AbilityId::SOUNDPROOF),
+                shown: true,
+                ..
+            } if *target == P1B)
+        });
+        assert_eq!(refused, announces, "{generation:?}");
     }
 }

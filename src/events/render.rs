@@ -77,6 +77,7 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
                 shown_by: Some(_),
                 ..
             }
+            | TraceEvent::VolatileBlocked { .. }
             | TraceEvent::TypesChanged { .. }
             | TraceEvent::TypeAdded { .. }
             | TraceEvent::VolatileStarted { .. }
@@ -527,6 +528,11 @@ impl Renderer<'_> {
             } => BattleEvent::StatusBlocked {
                 pokemon: id(target),
                 status: *status,
+                cause: cause(by),
+            },
+            TraceEvent::VolatileBlocked { target, kind, by } => BattleEvent::VolatileBlocked {
+                pokemon: id(target),
+                kind: *kind,
                 cause: cause(by),
             },
             TraceEvent::TypesChanged {

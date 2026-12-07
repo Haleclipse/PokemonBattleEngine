@@ -15,7 +15,13 @@ pub fn corrosive_gas(
         let ResolvedTarget::Pokemon(target) = *target else {
             continue;
         };
-        let _ = ctx.take_item(target, user, Some(MoveId::CORROSIVE_GAS));
+        // `-fail|target|move: Corrosive Gas` for one that keeps it, or has none.
+        if ctx
+            .take_item(target, user, Some(MoveId::CORROSIVE_GAS))
+            .is_none()
+        {
+            ctx.move_fail_said(user, MoveId::CORROSIVE_GAS, target);
+        }
     }
     Ok(())
 }

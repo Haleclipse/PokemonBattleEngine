@@ -27,10 +27,10 @@ pub fn tries(ctx: &mut BattleContext<'_>, user: PokemonId) -> Result<(), Conditi
     if hp >= max_hp || crate::engine::heal_fails_255_short(&ctx.rules().conditions(), hp, max_hp) {
         return Err(ConditionApplyError::AlreadyActive);
     }
-    // `-fail|user|[from] ability: Insomnia|[of] user` names it (R-M10-40).
+    // `-fail|user|[from] ability: Insomnia|[of] user` names it (R-M10-40, R-M11-297).
     for ability in [AbilityId::INSOMNIA, AbilityId::VITAL_SPIRIT] {
         if ctx.has_ability(user, ability) {
-            ctx.ability_activated(user, ability);
+            ctx.move_refused_by_ability(user, MoveId::REST, ability);
             return Err(ConditionApplyError::AlreadyActive);
         }
     }

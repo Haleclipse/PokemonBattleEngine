@@ -306,6 +306,13 @@ pub enum BattleEvent {
         status: NonVolatileStatus,
         cause: Option<Cause>,
     },
+    /// A volatile condition refused, by what `cause` names (Own Tempo's confusion, Insomnia's
+    /// Yawn, Aroma Veil's Taunt).
+    VolatileBlocked {
+        pokemon: PokemonAt,
+        kind: VolatileConditionKind,
+        cause: Option<Cause>,
+    },
     /// The Pokémon's types became `types` (Protean, Color Change, Soak).
     TypesChanged {
         pokemon: PokemonAt,

@@ -38,7 +38,13 @@
 //!   (`shown`: not after a refusal's own line, Showdown's `null`); a heal at full HP
 //!   (`-fail|p|heal`); a move's own `-fail|…|move: X` (a Substitute that cannot be made, Sky
 //!   Drop's heavy target …), a weight move's at a Dynamax target, a strong weather keeping a
-//!   weather move's off. Not yet: Corrosive Gas, Ally Switch and Teatime (the third batch).
+//!   weather move's off. Not compared: Showdown's after a Gen 2 Splash and its gen2 Substitute's
+//!   `[block] Sketch` (the cartridge's "But nothing happened!", issues.md I243).
+//! - E5h, third batch (R-M11-297): the typed refusals — `VolatileBlocked` (Own Tempo's confusion,
+//!   Insomnia and its kin against Yawn, the veils' `-block`), Rest's user's Insomnia, Heal Bell's
+//!   and Aromatherapy's allies and Soundproof's side refusal as `HitBlocked` — and Corrosive Gas's,
+//!   Ally Switch's and Teatime's own `-fail`. Every `-immune` and `-block` line is compared; Own
+//!   Tempo's, Insomnia's, Vital Spirit's, Gooey's and Tangling Hair's own lines too.
 //!
 //! `MESSAGES_DEBUG=1` prints each checkpoint's events, both engines'.
 
@@ -75,26 +81,30 @@ const KINDS: [&str; 6] = [
 ];
 
 /// The abilities whose `-activate|p|ability: X` is compared as the ability shown (E5e); Guard
-/// Dog's, Suction Cups', Telepathy's and Mimicry's are their own events'. Not compared: Own
-/// Tempo's, Insomnia's and Vital Spirit's (their `-immune` and `-fail` show the ability too),
-/// Gooey's (its plain contact line is `-ability`).
-const ACTIVATED_ABILITIES: [&str; 35] = [
+/// Dog's, Suction Cups', Telepathy's and Mimicry's are their own events'. Own Tempo's,
+/// Insomnia's and Vital Spirit's are their cures alone, their refusals typed (R-M11-297); Gooey's
+/// and Tangling Hair's are `-ability|p|X` but where Protective Pads kept the contact off
+/// (`-activate`).
+const ACTIVATED_ABILITIES: [&str; 40] = [
     "ability: Battle Bond",
     "ability: Commander",
     "ability: Cud Chew",
     "ability: Disguise",
     "ability: Emergency Exit",
     "ability: Forewarn",
+    "ability: Gooey",
     "ability: Hadron Engine",
     "ability: Healer",
     "ability: Hydration",
     "ability: Ice Face",
     "ability: Immunity",
+    "ability: Insomnia",
     "ability: Limber",
     "ability: Lingering Aroma",
     "ability: Mummy",
     "ability: Oblivious",
     "ability: Orichalcum Pulse",
+    "ability: Own Tempo",
     "ability: Pastel Veil",
     "ability: Power Construct",
     "ability: Protosynthesis",
@@ -108,9 +118,11 @@ const ACTIVATED_ABILITIES: [&str; 35] = [
     "ability: Supreme Overlord",
     "ability: Symbiosis",
     "ability: Synchronize",
+    "ability: Tangling Hair",
     "ability: Tera Shell",
     "ability: Tera Shift",
     "ability: Toxic Debris",
+    "ability: Vital Spirit",
     "ability: Water Veil",
     "ability: Wimp Out",
     "ability: Zero to Hero",
@@ -183,6 +195,10 @@ fn immune_kind(detail: &str) -> Option<&'static str> {
     if detail == "[ohko]" {
         return Some("immune ohko");
     }
+    // Own Tempo's `onHit` for a move's confusion.
+    if detail == "confusion|[from] ability: Own Tempo" {
+        return Some("immune confusion");
+    }
     let first = detail.split('|').next()?;
     let name = first
         .strip_prefix("[from] ability: ")
@@ -192,36 +208,58 @@ fn immune_kind(detail: &str) -> Option<&'static str> {
         .find(|key| key.strip_prefix("immune: ") == Some(name))
 }
 
-/// A `-block` line's key (Sweet Veil's and Flower Veil's wait for Yawn's refusals).
+/// A `-block` line's key.
 fn block_kind(detail: &str) -> Option<&'static str> {
     Some(match detail.split('|').next()? {
         "item: Ability Shield" => "block: Ability Shield",
         "Dynamax" => "block: Dynamax",
         "ability: Pastel Veil" => "block: Pastel Veil",
+        "ability: Sweet Veil" => "block: Sweet Veil",
+        "ability: Flower Veil" => "block: Flower Veil",
+        "ability: Aroma Veil" => "block: Aroma Veil",
+        _ => return None,
+    })
+}
+
+/// A veil's refusal, for its holder or an ally alike (`-block|p|ability: X|[of] holder`).
+fn veil_kind(ability: AbilityId) -> Option<&'static str> {
+    Some(match ability {
+        AbilityId::PASTEL_VEIL => "block: Pastel Veil",
+        AbilityId::SWEET_VEIL => "block: Sweet Veil",
+        AbilityId::FLOWER_VEIL => "block: Flower Veil",
+        AbilityId::AROMA_VEIL => "block: Aroma Veil",
         _ => return None,
     })
 }
 
 /// The abilities whose `-immune|p|[from] ability: X` is compared (E5h): a move's target's
-/// (`MoveBlocked`), a status's (`StatusBlocked`, the target's own). Not yet: Soundproof's, Good as
-/// Gold's and Sap Sipper's (Heal Bell's benched allies), Insomnia's and the others refusing Yawn
-/// too. An absorbing one says it only where it took nothing (`AbsorbReactionHandler`).
-const IMMUNE_ABILITIES: [&str; 21] = [
+/// (`MoveBlocked`: Heal Bell's and Aromatherapy's allies too), a status's (`StatusBlocked`, the
+/// target's own), a volatile's (`VolatileBlocked`: Insomnia's and its kin's Yawn). An absorbing
+/// one says it only where it took nothing (`AbsorbReactionHandler`).
+const IMMUNE_ABILITIES: [&str; 29] = [
     "immune: Bulletproof",
     "immune: Comatose",
     "immune: Dry Skin",
     "immune: Earth Eater",
     "immune: Flash Fire",
+    "immune: Good as Gold",
     "immune: Immunity",
+    "immune: Insomnia",
+    "immune: Leaf Guard",
     "immune: Levitate",
     "immune: Lightning Rod",
     "immune: Limber",
     "immune: Motor Drive",
     "immune: Oblivious",
     "immune: Overcoat",
+    "immune: Purifying Salt",
+    "immune: Sap Sipper",
+    "immune: Shields Down",
+    "immune: Soundproof",
     "immune: Storm Drain",
     "immune: Sturdy",
     "immune: Thermal Exchange",
+    "immune: Vital Spirit",
     "immune: Volt Absorb",
     "immune: Water Absorb",
     "immune: Water Bubble",
@@ -473,12 +511,16 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
                 Some(who_from_text(&event["args"][0])?),
             ))
         }
-        // Sturdy holding a hit (`-ability|p|Sturdy`, no `[from]`).
-        "ability"
-            if event["args"][1].as_str() == Some("Sturdy")
-                && event["args"].as_array().is_some_and(|args| args.len() == 2) =>
-        {
-            Some(("ability: Sturdy", Some(who_from_text(&event["args"][0])?)))
+        // Sturdy holding a hit, Gooey and Tangling Hair answering a contact (`-ability|p|X`, no
+        // `[from]`).
+        "ability" if event["args"].as_array().is_some_and(|args| args.len() == 2) => {
+            let kind = match event["args"][1].as_str()? {
+                "Sturdy" => "ability: Sturdy",
+                "Gooey" => "ability: Gooey",
+                "Tangling Hair" => "ability: Tangling Hair",
+                _ => return None,
+            };
+            Some((kind, Some(who_from_text(&event["args"][0])?)))
         }
         // E5h: the Pokémon that cannot move, by its reason.
         "cant" => Some((
@@ -509,20 +551,14 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
             Some(("fail uproar", who()))
         }
         "block" => Some((block_kind(event["detail"].as_str()?)?, who())),
-        // R-M11-294: a bare `-fail`; a Substitute that cannot be made (`move: Substitute`,
-        // `[weak]`); a weight move at a Dynamax target (`-fail|user|Dynamax`).
+        // R-M11-294: a bare `-fail`; a move's own (`-fail|p|move: X`: a Substitute that cannot be
+        // made, `[weak]`; Corrosive Gas, Ally Switch, Teatime, R-M11-297); a weight move at a
+        // Dynamax target (`-fail|user|Dynamax`).
         "fail"
             if event["detail"].is_null()
                 || event["detail"].as_str() == Some("Dynamax")
                 || event["detail"].as_str().is_some_and(|detail| {
-                    // Not yet: Corrosive Gas on a target with no item, Ally Switch, Teatime
-                    // (no trace says so, E5h's third batch).
-                    (detail.starts_with("move: ")
-                        && !matches!(
-                            detail,
-                            "move: Corrosive Gas" | "move: Ally Switch" | "move: Teatime"
-                        ))
-                        || detail.starts_with("[from] ability: ")
+                    detail.starts_with("move: ") || detail.starts_with("[from] ability: ")
                 }) =>
         {
             Some(("fail", who()))
@@ -843,8 +879,43 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             cause: None,
             ..
         } => add("immune", Some(pokemon.pokemon), 0),
+        // Flower Veil's for its side's Grass types (`-block|p|ability: Flower Veil|[of] holder`).
+        BattleEvent::StatChangeBlocked {
+            pokemon,
+            cause:
+                Some(Cause::Ability {
+                    ability: AbilityId::FLOWER_VEIL,
+                    ..
+                }),
+            ..
+        } => add("block: Flower Veil", Some(pokemon.pokemon), 0),
+        // A volatile refused (R-M11-297): Own Tempo's confusion (`-immune|p|confusion|[from]
+        // ability: Own Tempo`), a veil's, the target's own ability's.
+        BattleEvent::VolatileBlocked {
+            pokemon,
+            kind,
+            cause:
+                Some(Cause::Ability {
+                    pokemon: holder,
+                    ability,
+                }),
+        } => {
+            let key = if ability == AbilityId::OWN_TEMPO && kind == VolatileConditionKind::Confusion
+            {
+                Some("immune confusion")
+            } else if let Some(veil) = veil_kind(ability) {
+                Some(veil)
+            } else if holder.pokemon == pokemon.pokemon {
+                era.immune_ability(ability)
+            } else {
+                None
+            };
+            if let Some(key) = key {
+                add(key, Some(pokemon.pokemon), 0);
+            }
+        }
         // An ability or item keeping a drop off (`-fail|p|unboost|[from] …`), once for a
-        // `boost()`; Mirror Armor's is its `-ability` line, Flower Veil's a `-block`.
+        // `boost()`; Mirror Armor's is its `-ability` line.
         BattleEvent::StatChangeBlocked {
             pokemon,
             cause: Some(Cause::Ability { ability, .. }),
@@ -889,8 +960,8 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                 add("fail", Some(holder.pokemon), 0);
                 return;
             }
-            let kind = if ability == AbilityId::PASTEL_VEIL {
-                Some("block: Pastel Veil")
+            let kind = if let Some(veil) = veil_kind(ability) {
+                Some(veil)
             } else if holder.pokemon == pokemon.pokemon {
                 era.immune_ability(ability)
             } else {
@@ -942,6 +1013,11 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                         | AbilityId::QUEENLY_MAJESTY
                         | AbilityId::ARMOR_TAIL,
                 } => ("cant ability", Some(holder.pokemon)),
+                // The user's own refusing Rest (`-fail|user|[from] ability: Insomnia|[of] user`).
+                FailReason::Ability {
+                    ability: AbilityId::INSOMNIA | AbilityId::VITAL_SPIRIT,
+                    ..
+                } => ("fail", Some(user.pokemon)),
                 FailReason::Weather(_) => ("fail weather", Some(user.pokemon)),
                 // Gen 1-4's `-notarget` (Gen 1's naming no one); Gen 5+ write `-fail`.
                 FailReason::NoTarget if generation == Generation::Gen1 => ("notarget", None),

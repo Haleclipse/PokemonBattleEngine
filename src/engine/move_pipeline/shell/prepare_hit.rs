@@ -50,10 +50,11 @@ impl MovePipeline<'_> {
             .and_then(|primary| primary.tries)
             .filter(|_| !passes_snatched)
         {
-            let result = {
+            let (result, failure_said) = {
                 let mut ctx =
                     BattleContext::new(self.state, self.rules, self.trace).with_dex(self.dex);
-                tries(&mut ctx, actor)
+                let result = tries(&mut ctx, actor);
+                (result, ctx.failure_said())
             };
             if let Err(error) = result {
                 // Rest at full HP says so itself (`-fail|user|heal`, Gen 3+); any other `onTry`
@@ -95,11 +96,13 @@ impl MovePipeline<'_> {
                                 || move_id == MoveId::SLEEP_TALK),
                     )
                 };
+                // A failure the `onTry`'s own line said (`BattleContext::fail_quietly`: Rest
+                // under Insomnia).
                 self.trace.push(TraceEvent::MoveFailed {
                     actor,
                     move_id,
                     reason,
-                    shown,
+                    shown: shown && !failure_said,
                     named: actor,
                 });
                 return Ok(ControlFlow::Break(MoveExecution {

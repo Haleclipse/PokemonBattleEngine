@@ -94,6 +94,28 @@ impl<'a> BattleContext<'a> {
         });
     }
 
+    /// The user's own ability refusing its move before it starts, which says so and answers
+    /// `null` (Rest under Insomnia: `-fail|user|[from] ability: Insomnia|[of] user`): the move
+    /// fails quietly after (R-M11-297).
+    pub fn move_refused_by_ability(
+        &mut self,
+        user: PokemonId,
+        move_id: MoveId,
+        ability: crate::ids::AbilityId,
+    ) {
+        self.trace.push(TraceEvent::MoveFailed {
+            actor: user,
+            move_id,
+            reason: crate::engine::MoveFailReason::Ability {
+                holder: user,
+                ability,
+            },
+            shown: true,
+            named: user,
+        });
+        self.fail_quietly();
+    }
+
     /// A move passing over `target`, which it cannot affect, and saying so (`-immune`):
     /// Rototiller over an airborne Pokémon, Telekinesis on one that cannot be lifted.
     pub fn move_passes_over(

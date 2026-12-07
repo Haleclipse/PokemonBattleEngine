@@ -31,15 +31,21 @@ pub fn soundproof(ctx: &mut TryHitContext<'_>) -> TryHitResult {
 }
 
 /// Soundproof (`onAllyTryHitSide`, Gen 6+): a sound move aimed at the holder's side is announced
-/// as refused (`-immune`) and goes ahead — the holder's own too (Heal Bell, R-M10-53).
+/// as refused (`-immune`, a `HitBlocked` said) and goes ahead — the holder's own too (Heal Bell,
+/// R-M10-53, R-M11-297).
 pub fn soundproof_side(
     ctx: &mut BattleContext<'_>,
     holder: PokemonId,
-    _user: PokemonId,
+    user: PokemonId,
     move_def: &crate::dex::ResolvedMove,
 ) {
     if move_def.flags.sound {
-        ctx.ability_activated(holder, AbilityId::SOUNDPROOF);
+        ctx.move_passes_over(
+            user,
+            holder,
+            move_def.id,
+            crate::engine::HitBlockReason::Ability(AbilityId::SOUNDPROOF),
+        );
     }
 }
 

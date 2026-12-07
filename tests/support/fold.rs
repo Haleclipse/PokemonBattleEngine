@@ -1104,6 +1104,7 @@ fn causes(event: &BattleEvent) -> Vec<Cause> {
         | BattleEvent::StatStageChanged { cause, .. }
         | BattleEvent::StatChangeBlocked { cause, .. }
         | BattleEvent::StatusBlocked { cause, .. }
+        | BattleEvent::VolatileBlocked { cause, .. }
         | BattleEvent::TypesChanged { cause, .. }
         | BattleEvent::TypeAdded { cause, .. }
         | BattleEvent::Endured { cause, .. }

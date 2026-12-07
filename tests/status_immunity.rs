@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
-use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
+use pokemon_battle_engine::engine::{
+    ActionChoice, EffectSource, EngineStep, SideChoice, SlotChoice, TraceEvent,
+};
 use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
@@ -95,9 +97,13 @@ fn own_tempo_announced(trace: &[TraceEvent]) -> bool {
     trace.iter().any(|event| {
         matches!(
             event,
-            TraceEvent::AbilityActivated {
-                source: B,
-                ability: AbilityId::OWN_TEMPO,
+            TraceEvent::VolatileBlocked {
+                target: B,
+                kind: VolatileConditionKind::Confusion,
+                by: EffectSource::Ability {
+                    pokemon: B,
+                    ability: AbilityId::OWN_TEMPO,
+                },
             }
         )
     })

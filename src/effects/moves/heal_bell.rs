@@ -5,7 +5,7 @@
 //! 6-7 Heal Bell; a benched Pokémon's only in Gen 3-4), a Substitute does for Gen 6+
 //! Aromatherapy unless the user infiltrates, and from Gen 6 it fails when it cured nobody.
 
-use crate::engine::{BattleContext, ConditionApplyError, CureReason};
+use crate::engine::{BattleContext, ConditionApplyError, CureReason, HitBlockReason};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
 use crate::state::VolatileConditionKind;
@@ -45,11 +45,12 @@ pub fn execute(
                     .find(|ability| ctx.has_ability(member, *ability))
             })
             .flatten();
-        // An active one says so (`-immune|ally|[from] ability: Soundproof`, R-M10-46).
+        // An active one says so (`-immune|ally|[from] ability: Soundproof`, R-M10-46): the move
+        // passes it over (R-M11-297). A benched one's ability blocks only in Gen 3-4, silently.
         if let Some(ability) = immune
             && ctx.is_active(member)
         {
-            ctx.ability_activated(member, ability);
+            ctx.move_passes_over(user, member, move_id, HitBlockReason::Ability(ability));
         }
         let immune = immune.is_some();
         let behind_substitute = member != user

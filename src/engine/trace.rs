@@ -694,6 +694,14 @@ pub enum TraceEvent {
         reason: StatusBlockReason,
         shown_by: Option<EffectSource>,
     },
+    /// A volatile condition refused by what `by` names, which says so: Own Tempo's
+    /// `-immune|p|confusion`, Insomnia's `-immune|p|[from] ability: Insomnia` against Yawn, Aroma
+    /// Veil's `-block|p|ability: Aroma Veil|[of] holder` (R-M11-297).
+    VolatileBlocked {
+        target: PokemonId,
+        kind: VolatileConditionKind,
+        by: EffectSource,
+    },
     SecondaryEffectRolled {
         actor: PokemonId,
         affected: PokemonId,
@@ -1105,6 +1113,7 @@ impl TraceEvent {
             | Self::ItemRestored { .. }
             | Self::StatusApplied { .. }
             | Self::StatusBlocked { .. }
+            | Self::VolatileBlocked { .. }
             | Self::SecondaryEffectApplied { .. }
             | Self::StatusCured { .. }
             | Self::ConfusionSelfHit { .. }
@@ -1256,6 +1265,7 @@ impl TraceEvent {
                     shown_by: Some(_),
                     ..
                 }
+                | Self::VolatileBlocked { .. }
                 | Self::DancerActivated { .. }
                 | Self::MegaEvolved { item: Some(_), .. }
                 | Self::ZPower {
@@ -1559,7 +1569,8 @@ impl TraceEvent {
             }
             | Self::StatusBlocked {
                 shown_by: Some(by), ..
-            } => one(shown_by(*by, true)),
+            }
+            | Self::VolatileBlocked { by, .. } => one(shown_by(*by, true)),
             // A Leppa Berry names the move it restores.
             Self::PpRestored {
                 pokemon,

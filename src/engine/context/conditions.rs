@@ -273,10 +273,29 @@ impl<'a> BattleContext<'a> {
         kind: VolatileConditionKind,
     ) -> bool {
         if let Some((holder, ability, true, _)) = self.volatile_refuser(target, kind) {
-            self.ability_activated(holder, ability);
+            self.volatile_blocked_by(target, kind, holder, ability);
             return true;
         }
         false
+    }
+
+    /// `holder`'s `ability` refusing `target` the volatile `kind`, saying so (`-immune|target|[from]
+    /// ability: X`, or a veil's `-block|target|ability: X|[of] holder`; R-M11-297).
+    fn volatile_blocked_by(
+        &mut self,
+        target: PokemonId,
+        kind: VolatileConditionKind,
+        holder: PokemonId,
+        ability: AbilityId,
+    ) {
+        self.trace.push(TraceEvent::VolatileBlocked {
+            target,
+            kind,
+            by: EffectSource::Ability {
+                pokemon: holder,
+                ability,
+            },
+        });
     }
 
     /// A move's secondary volatile an ability refused (Psychic Noise's Heal Block): an
@@ -289,7 +308,7 @@ impl<'a> BattleContext<'a> {
         kind: VolatileConditionKind,
     ) {
         if let Some((holder, ability, true, true)) = self.volatile_refuser(target, kind) {
-            self.ability_activated(holder, ability);
+            self.volatile_blocked_by(target, kind, holder, ability);
         }
     }
 
@@ -338,7 +357,7 @@ impl<'a> BattleContext<'a> {
         if let Some(ability) = self.running_ability(target)
             && crate::engine::ability_behavior(self.rules, ability).announces_blocked_confusion
         {
-            self.ability_activated(target, ability);
+            self.volatile_blocked_by(target, VolatileConditionKind::Confusion, target, ability);
         }
     }
 
