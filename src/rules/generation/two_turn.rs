@@ -1,7 +1,11 @@
 //! A generation's two-turn moves and semi-invulnerability (`TwoTurnRules`).
 
-use super::*;
 use serde::{Deserialize, Serialize};
+
+use crate::ids::MoveId;
+use crate::spec::Generation;
+
+use super::fraction::Fraction;
 
 /// Where a charging move's user is while it is out of reach (Showdown `onInvulnerability`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

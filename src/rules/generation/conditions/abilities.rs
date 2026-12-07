@@ -1,6 +1,7 @@
 //! The abilities' generation tables: what breaks, copies, suppresses or replaces them.
 
-use super::*;
+use crate::ids::AbilityId;
+use crate::spec::Generation;
 
 /// Showdown's `breakable` flag by the generations it holds in (Dark Aura and Fairy Aura lose it
 /// in Gen 8), as exported into `tests/fixtures/oracle/ability-flags.json`.

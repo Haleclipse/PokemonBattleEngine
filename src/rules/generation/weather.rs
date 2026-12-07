@@ -1,6 +1,9 @@
 //! A generation's weather (`WeatherRules`).
 
-use super::*;
+use crate::dex::PokemonType;
+use crate::spec::Generation;
+
+use super::fraction::Fraction;
 
 /// Weather (DESIGN.md §23.1): duration, who sets it for how long, what it damages and what it
 /// shields. `WeatherKind::Snow` is hail before Gen 9 and snow from Gen 9.

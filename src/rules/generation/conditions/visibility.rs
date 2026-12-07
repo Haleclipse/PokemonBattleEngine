@@ -1,6 +1,6 @@
 //! Which volatile conditions a generation shows its observers, and when.
 
-use super::*;
+use crate::spec::Generation;
 
 /// Which volatiles the observers see start and go (DESIGN.md §47.0 item 13, R-M10-26): Showdown's
 /// lines (`-start`, `-singleturn`, `-singlemove`, `-mustrecharge` … and their ends), as

@@ -1,6 +1,6 @@
 //! Transform and the type-changing effects (`TransformRules`, `TypeRules`, `PlateRules`).
 
-use super::*;
+use crate::dex::PokemonType;
 
 /// Transform (Showdown `pokemon.transformInto`, DESIGN.md §41.7): when it fails and what it
 /// copies.

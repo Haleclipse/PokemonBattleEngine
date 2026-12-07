@@ -1,6 +1,8 @@
 //! A generation's major status conditions (`StatusRules`).
 
-use super::*;
+use crate::spec::Generation;
+
+use super::fraction::Fraction;
 
 /// A frozen user of a `defrost` move (Showdown `frz` `onBeforeMove` / `onModifyMove`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

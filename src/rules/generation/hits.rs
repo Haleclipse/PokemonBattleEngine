@@ -1,6 +1,8 @@
 //! A generation's hit checks: accuracy, critical hits, multi-hits, recoil (`HitRules`).
 
-use super::*;
+use crate::spec::Generation;
+
+use super::fraction::Fraction;
 
 /// The scale of accuracy and secondary chances: Gen 3+ percent (`randomChance(n, 100)`, a
 /// declared 100 % never rolls); Gen 1-2 a byte, `⌊n × 255 / 100⌋` out of 256 — a 255

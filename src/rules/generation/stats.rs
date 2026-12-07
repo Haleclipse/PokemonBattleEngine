@@ -1,6 +1,8 @@
 //! A generation's stat stages and stat items (`StatRules`).
 
-use super::*;
+use crate::spec::Generation;
+
+use super::fraction::Fraction;
 
 /// Stat stage multipliers: Gen 3+ `(2 + n) / 2` up and `2 / (2 + n)` down; Gen 1-2 Showdown's
 /// tables, ×1, 1.5, 2 … 4 up and 100, 66, 50, 40, 33, 28, 25 % down (each floored).

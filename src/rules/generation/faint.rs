@@ -1,6 +1,6 @@
 //! What a generation's faint does to the turn (`FaintRules`).
 
-use super::*;
+use crate::spec::Generation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FaintRules {

@@ -1,6 +1,6 @@
 //! A generation's end-of-turn order (`ResidualRules`).
 
-use super::*;
+use crate::spec::Generation;
 
 /// Which residual (end-of-turn) effects the engine schedules, in Showdown's `onResidualOrder`
 /// / `onResidualSubOrder` terms (ROADMAP §7.3).

@@ -1,6 +1,8 @@
 //! A generation's damage formula and its modifiers (`DamageRules`).
 
-use super::*;
+use crate::spec::Generation;
+
+use super::fraction::Fraction;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DamageModifierKind {

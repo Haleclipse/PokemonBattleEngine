@@ -1,7 +1,10 @@
 //! How a generation orders the turn's actions (`ActionOrderRules`).
 
-use super::*;
 use serde::{Deserialize, Serialize};
+
+use crate::spec::Generation;
+
+use super::fraction::Fraction;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionOrderStrategy {
