@@ -2671,15 +2671,24 @@ fn every_internal_item_is_within_rustfmts_reach() {
 /// pre-battle session, above both, builds the battle (§45.5).
 #[test]
 fn the_format_layer_never_reads_a_battle() {
-    let mut offenders = Vec::new();
-    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/format");
-    for entry in std::fs::read_dir(dir).expect("src/format") {
-        let path = entry.expect("entry").path();
-        let source = std::fs::read_to_string(&path).expect("read");
-        if source.contains("crate::state") || source.contains("crate::engine") {
-            offenders.push(path.display().to_string());
+    fn scan(dir: &std::path::Path, offenders: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).expect("src/format") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                scan(&path, offenders);
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("read");
+            if source.contains("crate::state") || source.contains("crate::engine") {
+                offenders.push(path.display().to_string());
+            }
         }
     }
+    let mut offenders = Vec::new();
+    scan(
+        &std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/format"),
+        &mut offenders,
+    );
     assert!(
         offenders.is_empty(),
         "the format layer reading a battle: {offenders:?}"
