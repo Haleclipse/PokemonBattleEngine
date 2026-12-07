@@ -5,7 +5,7 @@ use crate::engine;
 
 use super::context::{EffectSource, TryHitContext};
 use super::damage::{HitBlockReason, TryHitResult};
-use super::{special_damage, user_hp_below};
+use super::special_damage;
 
 /// Whether a move's `onTry` lets it go ahead (Fake Out: only the user's first move action since
 /// it came in, Showdown `activeMoveActions`; Dark Void: only Darkrai; Poltergeist: only against
@@ -263,5 +263,16 @@ pub(crate) fn ability_try_hit(
     ) {
         TryHitResult::Blocked(reason) => Some(reason),
         _ => None,
+    }
+}
+
+pub(super) fn user_hp_below(
+    state: &crate::state::BattleState,
+    user: crate::ids::PokemonId,
+    target: Option<crate::ids::PokemonId>,
+) -> bool {
+    match (state.pokemon(user), target.and_then(|t| state.pokemon(t))) {
+        (Some(user), Some(foe)) => user.hp < foe.hp,
+        _ => true,
     }
 }

@@ -5,11 +5,12 @@
 //! Gen 4 Embargo's Griseous Orb, Frisk. A reading of one handler (`item_handler`,
 //! `held_item_with`) asks the item for it first, whether its effects apply only then.
 
-use super::Handler;
 use crate::effects::items::ItemBehavior;
 use crate::ids::{ItemId, PokemonId};
 use crate::rules::ResolvedRules;
 use crate::state::{BattleState, FieldConditionKind, PokemonState, VolatileConditionKind};
+
+use super::ability::Handler;
 
 /// `pokemon`'s held item and its behavior, when its effects apply (not `ignoring_item`).
 pub fn held_item(
@@ -282,3 +283,12 @@ pub const PARADOX_SPECIES: [crate::ids::SpeciesId; 16] = {
         S::IRON_LEAVES,
     ]
 };
+
+/// The item's behavior in this battle's generation (DESIGN.md §25.1, §31.2), from the
+/// generation's pre-resolved registry. Every engine lookup of an item goes through here.
+pub fn item_behavior(
+    rules: &crate::rules::ResolvedRules,
+    item: crate::ids::ItemId,
+) -> &'static crate::effects::items::ItemBehavior {
+    crate::effects::BehaviorRegistry::for_generation(rules.generation).item(item)
+}

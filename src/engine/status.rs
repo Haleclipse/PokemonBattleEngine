@@ -1,12 +1,13 @@
 use crate::dex::PokemonType;
-use crate::effects;
 use crate::ids::{AbilityId, ItemId, PokemonId};
 use crate::rules::{EffectRules, ResolvedRules};
 use crate::state::{
     BattleState, NonVolatileStatus, RandomRequestKind, SideConditionKind, StatusState, TerrainKind,
 };
+use crate::{effects, engine};
 
-use super::{BattleContext, BattleTrace, EffectSource, TraceEvent};
+use super::context::{BattleContext, EffectSource};
+use super::trace::{BattleTrace, TraceEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusBlockReason {
@@ -742,4 +743,99 @@ fn clause_refuses(
         _ => false,
     };
     refused.then_some(StatusBlockReason::Clause)
+}
+
+/// Showdown `status === 'slp' || hasAbility('comatose')`: asleep, or counted as asleep
+/// (Comatose) by the moves that ask.
+pub fn counts_as_asleep(
+    state: &crate::state::BattleState,
+    rules: &crate::rules::ResolvedRules,
+    pokemon: &crate::state::PokemonState,
+) -> bool {
+    pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
+        || engine::ability_handler(state, rules, pokemon, |b| b.counts_as_asleep)
+}
+
+/// Gen 1's Hyper Beam sleep bug (`ConditionRules::recharge_sleep_bug`): a sleep move aimed at a
+/// Pokémon that still owes its recharge turn.
+pub(crate) fn recharge_sleep_bug(
+    state: &crate::state::BattleState,
+    rules: &crate::rules::ResolvedRules,
+    target: crate::ids::PokemonId,
+    move_def: &crate::dex::ResolvedMove,
+) -> bool {
+    rules.conditions.recharge_sleep_bug
+        && matches!(
+            move_def.primary_effect,
+            crate::dex::PrimaryEffect::Status(crate::dex::StatusMoveEffect::SetStatus(
+                crate::state::NonVolatileStatus::Sleep
+            ))
+        )
+        && state.pokemon(target).is_some_and(|p| {
+            p.volatiles
+                .contains(crate::state::VolatileConditionKind::MustRecharge)
+        })
+}
+
+/// Whether a frozen user of `move_def` rolls to thaw at BeforeMove: Gen 3+ do (Gen 2 in the
+/// residual instead), except with a `defrost` move from Gen 5 (`defrost_move_for`). Shared
+/// with the replay driver.
+pub fn freeze_thaw_rolls(
+    state: &crate::state::BattleState,
+    rules: &crate::rules::ResolvedRules,
+    user: crate::ids::PokemonId,
+    move_def: &crate::dex::ResolvedMove,
+) -> bool {
+    let lifecycle = rules.status.lifecycle;
+    lifecycle.thaw_timing == crate::rules::ThawTiming::BeforeMove
+        && !(defrost_move_for(state, rules, user, move_def)
+            && lifecycle.defrost_user == crate::rules::DefrostUser::SkipsRoll)
+}
+
+/// Whether `move_def` is a `defrost` move for its frozen `user` (Showdown `frz.onBeforeMove`):
+/// one that burns up its user's type (Burn Up) is not for a user without that type, which rolls
+/// to thaw as for any other move (`!(move.id === 'burnup' && !pokemon.hasType('Fire'))`).
+pub fn defrost_move_for(
+    state: &crate::state::BattleState,
+    rules: &crate::rules::ResolvedRules,
+    user: crate::ids::PokemonId,
+    move_def: &crate::dex::ResolvedMove,
+) -> bool {
+    move_def.flags.defrost
+        && move_def.behavior.burns_up.is_none_or(|type_| {
+            state
+                .pokemon(user)
+                .is_some_and(|pokemon| engine::types_of(state, rules, pokemon).contains(type_))
+        })
+}
+
+/// Whether `move_def` thaws a frozen target it hits on the HP (DESIGN.md §22.6): Gen 3+ a
+/// damaging Fire move or a `thawsTarget` one, Gen 1-2 one whose secondary is a burn.
+pub fn thaws_target_on_hit(
+    rules: &crate::rules::ResolvedRules,
+    move_def: &crate::dex::ResolvedMove,
+    picked: Option<crate::state::NonVolatileStatus>,
+) -> bool {
+    use crate::dex::{MoveCategory, SecondaryEffect};
+    match rules.status.lifecycle.thaw_on_hit {
+        crate::rules::ThawOnHit::FireDamage => {
+            move_def.thaws_target
+                || (move_def.move_type == crate::dex::PokemonType::Fire
+                    && move_def.category != MoveCategory::Status)
+        }
+        crate::rules::ThawOnHit::FireDamageButHiddenPower => {
+            move_def.move_type == crate::dex::PokemonType::Fire
+                && move_def.category != MoveCategory::Status
+                && move_def.id != crate::ids::MoveId::HIDDEN_POWER
+        }
+        // Gen 2 `frz.onAfterMoveSecondary`: a burn secondary, or Tri Attack's `statusRoll`
+        // drawn as a burn (`picked`), whether or not the secondary landed.
+        crate::rules::ThawOnHit::BurnSecondary => {
+            matches!(
+                move_def.secondaries.as_slice(),
+                [secondary] if secondary.effect
+                    == SecondaryEffect::Status(crate::state::NonVolatileStatus::Burn)
+            ) || picked == Some(crate::state::NonVolatileStatus::Burn)
+        }
+    }
 }

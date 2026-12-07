@@ -347,3 +347,48 @@ pub fn trace_candidates(
         })
         .collect()
 }
+
+/// The ability's behavior in this battle's generation (DESIGN.md §25.1): a lookup in the
+/// generation's pre-resolved registry. Every engine lookup of an ability goes through here.
+pub fn ability_behavior(
+    rules: &crate::rules::ResolvedRules,
+    ability: crate::ids::AbilityId,
+) -> &'static crate::effects::abilities::AbilityBehavior {
+    crate::effects::BehaviorRegistry::for_generation(rules.generation).ability(ability)
+}
+
+/// The abilities on `pokemon`'s side of the field that stand by it — its own and its active
+/// allies' (Showdown's `onAlly…` handlers run for `alliesAndSelf`).
+pub(crate) fn allied_abilities(
+    state: &crate::state::BattleState,
+    rules: &crate::rules::ResolvedRules,
+    pokemon: crate::ids::PokemonId,
+) -> Vec<&'static crate::effects::abilities::AbilityBehavior> {
+    allied_ability_holders(state, rules, pokemon)
+        .into_iter()
+        .map(|(_, behavior)| behavior)
+        .collect()
+}
+
+/// `allied_abilities`, each with its holder.
+pub(crate) fn allied_ability_holders(
+    state: &crate::state::BattleState,
+    rules: &crate::rules::ResolvedRules,
+    pokemon: crate::ids::PokemonId,
+) -> Vec<(
+    crate::ids::PokemonId,
+    &'static crate::effects::abilities::AbilityBehavior,
+)> {
+    let Some(side) = state.pokemon(pokemon).map(|p| p.side) else {
+        return Vec::new();
+    };
+    state
+        .side(side)
+        .active
+        .iter()
+        .flatten()
+        .filter_map(|id| state.pokemon(*id).map(|ally| (*id, ally)))
+        .filter(|(_, ally)| !ally.is_fainted())
+        .map(|(id, ally)| (id, ability_handlers(state, rules, ally)))
+        .collect()
+}

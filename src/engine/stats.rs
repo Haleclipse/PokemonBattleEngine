@@ -1,19 +1,20 @@
 use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
+use crate::engine;
 use crate::ids::PokemonId;
-use crate::rules::AccuracyOrder;
 use crate::rules::{
-    ChanceScale, Fraction, IdentifiedEvasion, ParalysisSpeedStage, ResolvedRules, StageTable,
+    AccuracyOrder, ChanceScale, Fraction, IdentifiedEvasion, ParalysisSpeedStage, ResolvedRules,
+    StageTable,
 };
 use crate::state::{BattleState, NonVolatileStatus, Stat, WeatherKind};
 
-use super::damage::{chain_modifiers, fraction_4096, showdown_modify};
-use super::{DefensiveStat, OffensiveStat};
+use super::damage;
+use super::damage::{DefensiveStat, OffensiveStat};
 
 /// Showdown's neutral 4096-based modifier.
 const BASE_MODIFIER: u32 = 4096;
 
 fn fraction_4096_of(fraction: Fraction) -> u32 {
-    fraction_4096(
+    damage::fraction_4096(
         u32::from(fraction.numerator),
         u32::from(fraction.denominator),
     )
@@ -165,7 +166,7 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
     if pokemon.volatiles.paradox_boost().map(|(_, stat)| stat) == Some(Stat::Speed)
         && !super::ignoring_ability(state, rules, pokemon)
     {
-        chain = chain_modifiers(chain, 6144);
+        chain = damage::chain_modifiers(chain, 6144);
     }
     // Unburden's volatile (`onModifySpe`): ×2 while the holder holds nothing and its ability
     // has effect (`!pokemon.ignoringAbility()`: Neutralizing Gas, Gastro Acid).
@@ -175,12 +176,12 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
         && pokemon.held_item.is_none()
         && !super::ignoring_ability(state, rules, pokemon)
     {
-        chain = chain_modifiers(chain, 8192);
+        chain = damage::chain_modifiers(chain, 8192);
     }
     if let Some(modifier) = super::ability_handler(state, rules, pokemon, |b| b.speed_boost)
         .and_then(|boost| boost.modifier_for(state, rules, id))
     {
-        chain = chain_modifiers(chain, modifier);
+        chain = damage::chain_modifiers(chain, modifier);
     }
     if let Some((_, behavior)) = super::held_item_with(state, rules, id, |b| {
         b.modify_speed.is_some() || b.speed_boost.is_some()
@@ -189,13 +190,13 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
         if let Some(fraction) = behavior.modify_speed
             && !(behavior.boosts_suspended_by_dynamax && super::dynamaxed(state, id))
         {
-            chain = chain_modifiers(chain, fraction_4096_of(fraction));
+            chain = damage::chain_modifiers(chain, fraction_4096_of(fraction));
         }
         if let Some(modifier) = behavior
             .speed_boost
             .and_then(|boost| boost.modifier_for(rules, pokemon))
         {
-            chain = chain_modifiers(chain, modifier);
+            chain = damage::chain_modifiers(chain, modifier);
         }
     } else if rules.stats.slowing_items_ignore_suppression
         && let Some(fraction) = pokemon
@@ -204,7 +205,7 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
             .filter(|fraction| fraction.numerator < fraction.denominator)
     {
         // Gen 4: a slowing item set aside (Klutz, Embargo) still slows its holder (I52).
-        chain = chain_modifiers(chain, fraction_4096_of(fraction));
+        chain = damage::chain_modifiers(chain, fraction_4096_of(fraction));
     }
     if state
         .side(pokemon.side)
@@ -212,7 +213,7 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
         .tailwind_turns()
         .is_some()
     {
-        chain = chain_modifiers(
+        chain = damage::chain_modifiers(
             chain,
             fraction_4096_of(rules.conditions.tailwind_speed_modifier),
         );
@@ -224,16 +225,16 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
         .conditions
         .contains(crate::state::SideConditionKind::GrassPledge)
     {
-        chain = chain_modifiers(chain, 1024);
+        chain = damage::chain_modifiers(chain, 1024);
     }
     if paralysis == Some(ParalysisSpeedStage::Chained) {
-        chain = chain_modifiers(
+        chain = damage::chain_modifiers(
             chain,
             fraction_4096_of(rules.status.paralysis_speed_modifier),
         );
     }
     if chain != BASE_MODIFIER {
-        speed = showdown_modify(speed, chain);
+        speed = engine::showdown_modify(speed, chain);
     }
     // Gen 5+: paralysis last, on the modified Speed (`finalModify`, then floored).
     if paralysis == Some(ParalysisSpeedStage::AfterChain) {
@@ -681,4 +682,24 @@ pub(crate) fn byte_accuracy(
     }
     let accuracy = ((accuracy.floor() as u32).clamp(1, 255)).saturating_sub(penalty) as u16;
     (accuracy < 255).then_some((accuracy, 256))
+}
+
+/// The speed simultaneous entrants run their switch-ins by, fastest first (`speed_ordered`).
+/// Shared with the replay.
+pub fn entry_speed(
+    state: &crate::state::BattleState,
+    rules: &crate::rules::ResolvedRules,
+    pokemon: crate::ids::PokemonId,
+) -> u32 {
+    action_speed(state, rules, pokemon, None)
+}
+
+/// The speed the residual orders a Pokémon's handlers by (Showdown `updateSpeed` as the residual
+/// starts: `getActionSpeed`, inverted under Trick Room). Shared with the replay.
+pub fn residual_speed(
+    state: &crate::state::BattleState,
+    rules: &crate::rules::ResolvedRules,
+    pokemon: crate::ids::PokemonId,
+) -> u32 {
+    current_handler_speed(state, rules, pokemon)
 }

@@ -7,8 +7,10 @@ use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedRules;
 use crate::state::BattleState;
 
+use super::choice::MechanicChoice;
+use super::error::BattleError;
 use super::move_pipeline::ZMoveExecution;
-use super::{BattleError, BattleTrace, MechanicChoice, TraceEvent};
+use super::trace::{BattleTrace, TraceEvent};
 
 /// A mechanic spent (DESIGN.md §44): the side's use of it is gone and `MechanicActivated` says
 /// so. Mega Evolution, Dynamax and Terastallization spend it as their step runs; a Z-Move as its
@@ -299,4 +301,15 @@ pub fn can_dynamax(state: &BattleState, dex: &crate::dex::ResolvedDex, holder: P
 /// The Max Move a base move becomes (the dex's table).
 pub fn max_move_for(dex: &crate::dex::ResolvedDex, base: &ResolvedMove) -> Option<MoveId> {
     crate::dex::max_move_for(dex, base)
+}
+
+/// Whether the Pokémon is Dynamaxed (the `dynamax` volatile, DESIGN.md §44.5): what its entry
+/// doubles the HP for and what suspends the Choice items', Gorilla Tactics' and Liquid Voice's
+/// bonuses.
+pub fn dynamaxed(state: &crate::state::BattleState, pokemon: crate::ids::PokemonId) -> bool {
+    state.pokemon(pokemon).is_some_and(|pokemon| {
+        pokemon
+            .volatiles
+            .contains(crate::state::VolatileConditionKind::Dynamax)
+    })
 }
