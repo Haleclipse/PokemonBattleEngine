@@ -1,11 +1,12 @@
 //! `BattleContext`'s major status (DESIGN.md §22): a status tried, carried (Psycho Shift, Synchronize)
 //! or inflicted by an ability, and cured.
 
-use crate::engine::{CureReason, TraceEvent};
+use crate::engine::trace::{CureReason, TraceEvent};
 use crate::ids::{AbilityId, PokemonId};
 use crate::state::{NonVolatileStatus, VolatileConditionKind};
 
-use super::*;
+use super::battle_context::BattleContext;
+use super::effect_source::EffectSource;
 
 impl<'a> BattleContext<'a> {
     /// Removes the Pokémon's major status (Shed Skin, Natural Cure, Heal Bell …); false when

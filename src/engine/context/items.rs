@@ -1,10 +1,11 @@
 //! Items changing hands (DESIGN.md §39.3, R211): Showdown's `takeItem`, the `TakeItem` event,
 //! `setItem`, and the moves built on them — Knock Off, Thief, Covet.
 
+use crate::engine::trace::TraceEvent;
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use crate::state::VolatileConditionKind;
 
-use super::{BattleContext, TraceEvent};
+use super::battle_context::BattleContext;
 
 /// What Showdown's `takeItem` returns (`BattleContext::try_take_item`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

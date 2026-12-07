@@ -2,14 +2,17 @@
 //! change tried and resolved — the refusals, Mirror Armor, Contrary, Simple, Defiant and its kin
 //! — Intimidate's shields.
 
-use crate::engine::{
-    StatChangeBlockReason, StatChangeCause, StatChangeRequest, StatChangeResult, TraceEvent,
+use crate::engine::mutation::{
+    StatChangeBlockReason, StatChangeCause, StatChangeRequest, StatChangeResult,
     TryStatChangeResult,
 };
+use crate::engine::trace::TraceEvent;
 use crate::ids::{MoveId, PokemonId};
 use crate::state::{Stat, VolatileConditionKind};
 
-use super::*;
+use super::battle_context::BattleContext;
+use super::effect_source::EffectSource;
+use super::handlers::StatChangeContext;
 
 impl<'a> BattleContext<'a> {
     /// Showdown `clearBoosts()`: every stat stage of `target` back to 0, directly (no TryBoost);
@@ -467,3 +470,14 @@ impl<'a> BattleContext<'a> {
         })
     }
 }
+
+/// Every stat with a stage, in Showdown's `boosts` order.
+pub const STAGED_STATS: [Stat; 7] = [
+    Stat::Attack,
+    Stat::Defense,
+    Stat::SpecialAttack,
+    Stat::SpecialDefense,
+    Stat::Speed,
+    Stat::Accuracy,
+    Stat::Evasion,
+];

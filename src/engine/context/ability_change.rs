@@ -3,10 +3,13 @@
 //! Neutralizing Gas clears, or once it has a new one, as the generation has it
 //! (`AbilityChangeRules::start_new`).
 
-use super::{AbilityEndCause, BattleContext, TraceEvent};
+use crate::engine::trace::TraceEvent;
 use crate::ids::{AbilityId, PokemonId};
 use crate::rules::StartNewAbility;
 use crate::state::VolatileConditionKind;
+
+use super::ability_end::AbilityEndCause;
+use super::battle_context::BattleContext;
 
 impl BattleContext<'_> {
     /// The start of `pokemon`'s ability as it comes in (Showdown `runSwitch`'s `SwitchIn` event):

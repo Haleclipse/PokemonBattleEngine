@@ -2,14 +2,17 @@
 //! a Substitute, a Disguise or an Ice Face, Focus Sash and its kin — a damage resolved, a heal
 //! applied or refused, Ripen's double.
 
-use crate::engine::{
-    DamageAmount, DamageApplication, DamageDecision, DamageKind, DamageRequest, HealBlockReason,
-    HealRequest, HealResult, TraceEvent,
+use crate::engine::damage::{DamageAmount, DamageApplication};
+use crate::engine::mutation::{
+    DamageDecision, DamageKind, DamageRequest, HealBlockReason, HealRequest, HealResult,
 };
+use crate::engine::trace::TraceEvent;
 use crate::ids::{ItemId, MoveId, PokemonId};
 use crate::state::VolatileConditionKind;
 
-use super::*;
+use super::battle_context::BattleContext;
+use super::effect_source::EffectSource;
+use super::handlers::DamageResolutionHandler;
 
 impl<'a> BattleContext<'a> {
     /// Showdown `sethp`: `target`'s HP becomes `hp` (at least 1, at most its max); nothing for a

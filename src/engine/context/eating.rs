@@ -1,13 +1,15 @@
 //! Eating a berry (Showdown `eatItem`, DESIGN.md §40.4) and what can refuse it (`TryEatItem`): a
 //! foe's Unnerve, the holder's Berserk / Anger Shell, Heal Block for a healing berry.
 
-use crate::effects::items::{BerryHeal, EatEffect, ItemUpdate};
-use crate::engine::{StatChangeCause, StatChangeRequest};
+use crate::effects::items::{EatEffect, ItemUpdate};
+use crate::engine::mutation::{HealRequest, StatChangeCause, StatChangeRequest};
+use crate::engine::trace::{CureReason, TraceEvent};
 use crate::ids::{AbilityId, ItemId, PokemonId};
-use crate::rules::{HpShare, StatusBerryTiming};
+use crate::rules::{BerryHeal, HpShare, StatusBerryTiming};
 use crate::state::{MoveSlotState, RandomRequestKind, Stat, VolatileConditionKind};
 
-use super::{BattleContext, CureReason, EffectSource, HealRequest, TraceEvent};
+use super::battle_context::BattleContext;
+use super::effect_source::EffectSource;
 
 impl<'a> BattleContext<'a> {
     /// Showdown `eatItem()`: the holder, standing and on the field, eats its held berry unless a

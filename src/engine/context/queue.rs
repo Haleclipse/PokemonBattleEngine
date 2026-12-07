@@ -2,10 +2,12 @@
 //! action first, Quash puts it last. The move asks (`BattleState::queue_requests`); the engine
 //! changes the queue once the action is over.
 
+use crate::engine::trace::TraceEvent;
 use crate::ids::{MoveId, PokemonId};
 use crate::state::{CallSource, CallTarget, MoveCall, QueueRequest};
 
-use super::{BattleContext, ConditionApplyError, TraceEvent};
+use super::battle_context::BattleContext;
+use super::error::ConditionApplyError;
 
 impl BattleContext<'_> {
     /// A move this effect makes `user` use next (Showdown `useMove(move, user, {target,

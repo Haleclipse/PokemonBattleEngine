@@ -2,12 +2,14 @@
 //! types, ability, item, status and position, its allies and foes, the field — nothing changed.
 
 use crate::dex::PokemonType;
-use crate::engine::TraceEvent;
+use crate::engine::trace::TraceEvent;
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId};
 use crate::rules::{EffectRules, ResolvedRules, ResolvedTarget};
 use crate::state::{BattleState, NonVolatileStatus, Stat, VolatileConditionKind};
 
-use super::*;
+use super::battle_context::BattleContext;
+use super::effect_source::EffectSource;
+use super::handlers::DamagingHit;
 
 impl<'a> BattleContext<'a> {
     /// The dex, for a custom primary that has to look at moves other than its own (the callers

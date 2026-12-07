@@ -2,8 +2,12 @@
 //! permanent change, the max HP and the forme's ability. The values of each forme come from the
 //! Pokémon's forme book (`PokemonState::formes`), resolved as its team was built.
 
-use super::{AbilityEndCause, BattleContext, EffectSource, TraceEvent};
+use crate::engine::trace::TraceEvent;
 use crate::ids::{PokemonId, SpeciesId};
+
+use super::ability_end::AbilityEndCause;
+use super::battle_context::BattleContext;
+use super::effect_source::EffectSource;
 
 /// How long a forme change lasts (Showdown `formeChange`'s `isPermanent`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

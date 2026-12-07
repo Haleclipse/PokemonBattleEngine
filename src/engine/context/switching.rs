@@ -1,11 +1,12 @@
 //! `BattleContext`'s switches asked mid-turn (DESIGN.md §30): a drag out and what blocks it, a
 //! switch out, a self-switch, Emergency Exit and Wimp Out, a switch cancelled.
 
-use crate::engine::TraceEvent;
+use crate::engine::trace::TraceEvent;
 use crate::ids::{PokemonId, SideId};
 use crate::state::VolatileConditionKind;
 
-use super::*;
+use super::battle_context::BattleContext;
+use super::effect_source::EffectSource;
 
 impl<'a> BattleContext<'a> {
     /// Whether `side` has a healthy Pokémon on the bench (Showdown `canSwitch`).
@@ -188,4 +189,12 @@ impl<'a> BattleContext<'a> {
             self.state.side_mut(side).switch_out = None;
         }
     }
+}
+
+/// Whether `hp_before` was above half of `max_hp` and `hp` is not, with `hp` still standing:
+/// the crossing Emergency Exit and Wimp Out react to (Showdown's `onEmergencyExit` callers
+/// compare these numbers themselves, so which pair they hand in — doubled or undynamaxed —
+/// is theirs, DESIGN.md §44.5).
+fn crossed_half(hp: u16, max_hp: u16, hp_before: u16) -> bool {
+    hp > 0 && u32::from(hp) * 2 <= u32::from(max_hp) && u32::from(hp_before) * 2 > u32::from(max_hp)
 }

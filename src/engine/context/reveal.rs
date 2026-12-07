@@ -2,10 +2,11 @@
 //! §47.0 item 12): an item consumed, seen or not, announced, revealed, at work; an ability at
 //! work or activated, Forewarn's warning.
 
-use crate::engine::TraceEvent;
+use crate::engine::trace::TraceEvent;
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
 
-use super::*;
+use super::battle_context::BattleContext;
+use super::effect_source::EffectSource;
 
 impl<'a> BattleContext<'a> {
     /// Showdown `useItem` (Focus Sash, a gem, Red Card, Eject Button): the held item is used
