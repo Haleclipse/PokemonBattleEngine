@@ -31,7 +31,13 @@ use serde_json::Value;
 
 use crate::support::{capture, compare_json};
 
-use super::*;
+use super::model::{
+    ActionOracle, BerryDraw, CONFUSION_BERRIES, CalledMove, Compiled, STATUS_CURING_BERRIES,
+    TRY_MOVE_STOPPERS, UNNAMED_SOUND_MOVE, Who, acts_on_its_own, berry_eaten,
+    confusion_berry_eaten, flung, own_action_follows, sleeps_through,
+};
+use super::plan::{announced_chance, restore_with_tape, who_to_id};
+use super::tape_template::{damages_in, frame_pokemon, status_id, substitute_hp};
 
 /// Whether the action's move hands an ability over, which starts there (Skill Swap, Role Play,
 /// Entrainment, Doodle, Transform; Wandering Spirit's trade): the switch-in abilities' draws

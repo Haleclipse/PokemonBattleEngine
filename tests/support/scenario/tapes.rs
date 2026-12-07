@@ -32,7 +32,15 @@ use serde_json::Value;
 
 use crate::support::{capture, compare_json};
 
-use super::*;
+use super::log::{FutureStrikeOracle, LogReading, extract_decisions, who_from_text};
+use super::model::{
+    ActionOracle, BerryConfusionAt, BerryDraw, Compiled, Who, flush_trace, label_to_id,
+    outside_berry_confusions, switch_index, take_switch_target,
+};
+use super::plan::{TargetFate, frame_member_at_slot, restore_with_tape, who_to_id};
+use super::tape_template::{
+    berry_decision, confusion_hint_after, is_open_optional_roll, stat_changed, substitute_hp,
+};
 
 /// The scheduler's sort key: order, faster first, sub-order, position.
 pub(super) type ResidualScheduleKey = (u8, std::cmp::Reverse<u32>, u8, usize, usize);

@@ -32,7 +32,12 @@ use serde_json::Value;
 
 use crate::support::{capture, compare_json};
 
-use super::*;
+use super::model::{Compiled, Scenario};
+use super::plan::restore_with_tape;
+use super::tape_template::{
+    RollScore, RollSearch, ShownHolds, damages_in, is_open_optional_roll, open_psywave_level,
+    substitute_hp,
+};
 
 /// Recovers the damage rolls of one action. Each open slot (`None`) in the template is a hit's
 /// roll; a hit's roll only affects the HP commits from that hit on, so the slots are settled

@@ -30,7 +30,7 @@ use serde_json::Value;
 
 use crate::support::{capture, compare_json};
 
-use super::*;
+use super::plan::ReplayReport;
 
 // ---------------------------------------------------------------------------------------------
 // Failure bundle (TESTING.md §9)

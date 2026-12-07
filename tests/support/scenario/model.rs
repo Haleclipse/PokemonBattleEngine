@@ -32,7 +32,8 @@ use serde_json::Value;
 
 use crate::support::{capture, compare_json};
 
-use super::*;
+use super::log::who_from_text;
+use super::tapes::labelled_stat;
 
 // ---------------------------------------------------------------------------------------------
 // Scenario format

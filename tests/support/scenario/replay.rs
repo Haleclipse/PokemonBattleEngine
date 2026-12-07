@@ -32,7 +32,40 @@ use serde_json::Value;
 
 use crate::support::{capture, compare_json};
 
-use super::*;
+use super::log::{
+    ForeseenDamage, LogReading, attribute_frame_flinches, broke_a_doll, extract_decisions,
+    extract_decisions_with, extract_entries, extract_future_strikes, extract_residual_cures,
+    extract_residual_faints, future_damage_hint, last_damage_read_later, neutralizing_gas_tape,
+    other_last_damages, who_from_text,
+};
+use super::model::{
+    ActionOracle, Compiled, Scenario, Who, called_draw_choices, called_outcomes, compile, cut_log,
+    flush_trace, follow_drags, follow_position_swaps, label_to_id, parse_choice,
+    residual_drag_tape, settle_party_swaps,
+};
+use super::plan::{
+    DurationKind, Reflection, ReplayReport, TargetFate, announced_chance, drawn_target,
+    frame_member, frame_member_at_slot, instructed_chance_tape, restore_with_tape, who_to_id,
+};
+use super::search::{
+    RebuiltSteps, ReplayedStep, fixed_gender_mismatches, replay_steps, search_rolls,
+    with_oracle_genders,
+};
+use super::tape_template::{
+    MissedTick, ShownHolds, TurnRetry, attribute_frame_rage, berry_draws_after_drag,
+    bide_duration_hint, bides_left_unticked, bind_duration_hint, binding_lock_hint, compare_frame,
+    confusion_duration_hint, confusion_hint_after, frame_diffs, frame_substitute_hp,
+    gen1_disable_hint, rampage_length_hint, residual_substitute_strike, sleep_duration_hint,
+    sleep_steps, substitute_hint, substitute_hp, tape_template, timed_duration_hint,
+    timed_volatiles_left_unticked, uproar_turns_hint,
+};
+use super::tapes::{
+    answer_revive, called_z_variants, entrant_ability_tape, entrants, entry_berry_durations,
+    entry_tie_tape, forewarns, frisk_order, lead_ability_tape, lead_tie_tape, moody_tape,
+    outside_berry_confusion_hints, parse_replacement, present_bands, replacement_tie_tape,
+    residual_end_berry_tape, residual_tape, residual_tie_tapes, revive_answer, reviving_slot,
+    traces,
+};
 
 /// Replays `scenario` against Showdown's recording, boundary by boundary. A replay that
 /// diverges after open choices (`OpenChoices`) runs again with each other alternative of one

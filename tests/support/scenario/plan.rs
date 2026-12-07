@@ -32,7 +32,7 @@ use serde_json::Value;
 
 use crate::support::{capture, compare_json};
 
-use super::*;
+use super::model::{ActionOracle, Compiled, Who};
 
 // ---------------------------------------------------------------------------------------------
 // Replay

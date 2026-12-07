@@ -31,7 +31,19 @@ use serde_json::Value;
 
 use crate::support::{capture, compare_json};
 
-use super::*;
+use super::log::who_from_text;
+use super::model::{
+    ActionOracle, BerryDraw, TRY_MOVE_STOPPERS, Who, berry_eaten, called_draws, called_outcomes,
+};
+use super::plan::{
+    DurationKind, Reflection, ReplayReport, Stage, StagedTape, TargetFate, accuracy_draws,
+    accuracy_in_move, called_at_random, drawn_target, frame_member, frame_member_at_slot,
+    move_under_way, rolls_stall, same_pokemon, who_to_id,
+};
+use super::tapes::{
+    acupressure_tape, behind_substitute, conversion_tape, drawn_value, forewarn_pick,
+    handed_over_frisk_draws, psywave_roll,
+};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tape_template(
