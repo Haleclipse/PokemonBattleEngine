@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "id": "gen7-sunsteel-strike-called-by-assist-meets-snow-cloak",
+  "notes": [
+    "Assist calls Sunsteel Strike: a called move ignores abilities as its caller does (useMoveInner), so the foe's Snow Cloak lowers its accuracy and the accuracy is drawn; the replay's plan now sees the called move so (R-M11-321)",
+    "promoted from m8-gen7-singles-s117700-006-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 7,
+    "mode": "singles",
+    "format": "gen7customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Nidorino",
+        "species": "Nidorino",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Reflect Type"
+        ],
+        "ability": "Snow Cloak"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Kabutops",
+        "species": "Kabutops",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Assist"
+        ],
+        "ability": "Snow Warning",
+        "gender": "F"
+      },
+      {
+        "label": "Serperior",
+        "species": "Serperior",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Sunsteel Strike"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      33829,
+      16923,
+      40511,
+      63927
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Reflect Type",
+      "p2": "move Assist"
+    }
+  ]
+}

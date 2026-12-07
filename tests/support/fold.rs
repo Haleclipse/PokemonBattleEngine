@@ -518,7 +518,14 @@ impl Fold {
                 ..
             } => {
                 self.leave(pokemon.at, |_| {});
-                let seen = self.bench.remove(&pokemon.pokemon);
+                // Seen again, standing: not fainted — one seen fainting was an Illusion's holder in
+                // its guise, and an unmasking later leaves the one it showed so (`Knowledge`,
+                // R-M10-47, R-M11-322). The faint stays counted: the side's left are those not seen
+                // to fall.
+                let seen = self.bench.remove(&pokemon.pokemon).map(|mut seen| {
+                    seen.fainted = false;
+                    seen
+                });
                 // Off the field as last seen; or, while a disguise stands as it, as it was seen
                 // before the disguise came in (its record stashed then); else its sheet.
                 let beliefs = match (&seen, self.shadowed.get(&pokemon.pokemon)) {

@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "id": "gen7-parental-bond-bide-starts-quietly",
+  "notes": [
+    "A Parental Bond Poliwag (Skill Swap) starts Bide: the cartridge stores energy; Showdown runs the start as two hits and adds -fail and -hitcount|1, which the comparison leaves out (issues.md I244, R-M11-321)",
+    "promoted from m8-gen7-singles-s117701-000-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 7,
+    "mode": "singles",
+    "format": "gen7customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Jirachi",
+        "species": "Jirachi",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Skill Swap",
+          "Gravity"
+        ],
+        "ability": "Parental Bond"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Poliwag",
+        "species": "Poliwag",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Worry Seed",
+          "Bide"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      6983,
+      43891,
+      24638,
+      53343
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Skill Swap",
+      "p2": "move Worry Seed"
+    },
+    {
+      "p1": "move Gravity",
+      "p2": "move Bide"
+    }
+  ]
+}

@@ -1452,7 +1452,30 @@ pub(super) fn drive_to_boundary(
         } else {
             None
         };
-        let move_def = max_move.or(z_move).or(dex_move.cloned()).map(|def| {
+        // A move its user's own move called ignores abilities as the caller does (Showdown
+        // `useMoveInner`: `move.ignoreAbility = sourceEffect.ignoreAbility`; the engine's
+        // `execute_called_with`), its user's `ModifyMove` adding Mold Breaker's again: Sunsteel
+        // Strike called by Assist meets a Snow Cloak (R-M11-321).
+        let caller_ignores = decision
+            .called
+            .last()
+            .filter(|called| called.user == decision.user)
+            .and(chosen_move)
+            .map(|caller| {
+                pokemon_battle_engine::engine::modified_move(
+                    &before.state,
+                    &compiled.rules,
+                    actor,
+                    caller,
+                    false,
+                )
+                .0
+                .ignores_ability
+            });
+        let move_def = max_move.or(z_move).or(dex_move.cloned()).map(|mut def| {
+            if let Some(ignores) = caller_ignores {
+                def.ignores_ability = ignores;
+            }
             pokemon_battle_engine::engine::modified_move(
                 &before.state,
                 &compiled.rules,

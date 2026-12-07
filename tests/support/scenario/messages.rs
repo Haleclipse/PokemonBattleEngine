@@ -326,9 +326,15 @@ pub(super) fn compare_messages(
     let generation = compiled.rules.generation();
     let mut previous: Option<&Value> = None;
     let mut last_move: Option<&Value> = None;
+    // Whether the action under way started its user's Bide (`-start|p|move: Bide`).
+    let mut bide_started = false;
     for event in events {
         if event["kind"] == "move" {
             last_move = Some(event);
+            bide_started = false;
+        }
+        if event["kind"] == "start" && event["args"][1] == "move: Bide" {
+            bide_started = true;
         }
         if debug {
             eprintln!("{checkpoint} showdown: {event}");
@@ -348,6 +354,17 @@ pub(super) fn compare_messages(
         if generation == Generation::Gen2
             && kind == "fail"
             && last_move.is_some_and(|line| line["move"] == "Splash")
+        {
+            continue;
+        }
+        // Bide's first turn under Parental Bond (Gen 6-7): the cartridge stores energy and says
+        // so (`-start`), the two strikes being the release's; Showdown runs the start as two
+        // hits, the second adding the volatile again, and says the move did nothing (`-fail`)
+        // after one hit (`-hitcount|p|1`, issues.md I244).
+        if matches!(kind, "fail" | "hitcount")
+            && bide_started
+            && last_move
+                .is_some_and(|line| line["move"] == "Bide" && line["user"] == event["pokemon"])
         {
             continue;
         }
