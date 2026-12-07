@@ -1873,6 +1873,9 @@ pub struct BattleTrace {
     /// The public events (DESIGN.md §48.4.5), where the battle records them: noted here whatever
     /// the mode keeps, rendered as control goes back.
     log: Option<Box<crate::events::EventLog>>,
+    /// The next public event's sequence number while the battle records none (the log has it
+    /// while it does): a log started again, or a snapshot, numbers on from it (E6).
+    event_seq: u32,
 }
 
 impl BattleTrace {
@@ -1883,16 +1886,35 @@ impl BattleTrace {
             mode,
             disclosed: Vec::new(),
             log: None,
+            event_seq: 0,
         }
     }
 
-    /// An empty trace in this one's modes, the event log's count and turn going on, with these
-    /// Pokémon standing where they stand: a rewound battle's.
-    pub(crate) fn fresh(&self, positions: Vec<(PokemonId, PositionId)>) -> Self {
+    /// This trace, its public events numbered from `seq` (a restored battle's).
+    pub(crate) fn numbering_from(self, seq: u32) -> Self {
         Self {
-            log: self.log.as_ref().map(|log| Box::new(log.fresh(positions))),
-            ..Self::with_mode(self.mode)
+            event_seq: seq,
+            ..self
         }
+    }
+
+    /// An empty trace in this one's modes, the event log's turn going on and its numbers from
+    /// `seq`, with these Pokémon standing where they stand: a rewound battle's.
+    pub(crate) fn fresh(&self, positions: Vec<(PokemonId, PositionId)>, seq: u32) -> Self {
+        Self {
+            log: self
+                .log
+                .as_ref()
+                .map(|log| Box::new(log.fresh(positions, seq))),
+            ..Self::with_mode(self.mode).numbering_from(seq)
+        }
+    }
+
+    /// The sequence number the next public event takes.
+    pub(crate) fn next_event_seq(&self) -> u32 {
+        self.log
+            .as_ref()
+            .map_or(self.event_seq, |log| log.next_seq())
     }
 
     pub fn push(&mut self, event: TraceEvent) {
@@ -1943,10 +1965,17 @@ impl BattleTrace {
     ) {
         match mode {
             crate::events::EventMode::On if self.log.is_none() => {
-                self.log = Some(Box::new(crate::events::EventLog::new(turn, positions)));
+                self.log = Some(Box::new(crate::events::EventLog::new(
+                    turn,
+                    positions,
+                    self.event_seq,
+                )));
             }
             crate::events::EventMode::On => {}
-            crate::events::EventMode::Off => self.log = None,
+            crate::events::EventMode::Off => {
+                self.event_seq = self.next_event_seq();
+                self.log = None;
+            }
         }
     }
 

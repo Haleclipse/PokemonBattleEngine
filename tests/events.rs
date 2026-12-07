@@ -81,6 +81,62 @@ fn recording_the_events_changes_nothing_in_the_battle() {
     }
 }
 
+/// The engine's next request's choices from `policy`, submitted.
+fn submit(engine: &mut BattleEngine, policy: &mut Policy) {
+    let choices = [
+        policy.turn_choice(engine, SideId::P1),
+        policy.turn_choice(engine, SideId::P2),
+    ];
+    engine
+        .submit_turn_choices(choices)
+        .expect("valid turn choices");
+}
+
+#[test]
+fn the_events_number_on_across_a_pause_a_snapshot_and_a_rewind() {
+    let (rules, dex, start) = start_battle("gen9ou");
+    let mut engine =
+        BattleEngine::restore(rules.clone(), dex.clone(), start).expect("the battle's start");
+    engine.set_event_mode(EventMode::On);
+    let mut policy = Policy(5);
+    let mut last = None;
+    for _ in 0..3 {
+        advance(&mut engine, &mut policy).expect("a turn's request");
+        last = engine.take_events().last().map(EventRecord::seq).or(last);
+        submit(&mut engine, &mut policy);
+    }
+    advance(&mut engine, &mut policy).expect("a turn's request");
+    let taken = engine.take_events();
+    let next = taken.last().map(EventRecord::seq).or(last).expect("records") + 1;
+    // Stopped and started again, the numbers go on.
+    engine.set_event_mode(EventMode::Off);
+    engine.set_event_mode(EventMode::On);
+    let snapshot = engine.snapshot();
+    let mut forked = engine.clone();
+    submit(&mut forked, &mut policy);
+    advance(&mut forked, &mut policy);
+    let first = |records: Vec<EventRecord>| records.first().map(EventRecord::seq);
+    assert_eq!(first(forked.take_events()), Some(next));
+    // A snapshot carries them, through JSON too: the restored battle numbers on.
+    let json = snapshot.to_json();
+    let mut restored = BattleEngine::restore(
+        rules,
+        dex,
+        pokemon_battle_engine::engine::BattleSnapshot::from_json(&json).expect("the snapshot"),
+    )
+    .expect("the restored battle");
+    restored.set_event_mode(EventMode::On);
+    submit(&mut restored, &mut policy);
+    advance(&mut restored, &mut policy);
+    assert_eq!(first(restored.take_events()), Some(next));
+    // Rewound to it, the battle numbers its events from the snapshot's again.
+    let mut rewound = forked;
+    rewound.rewind(&snapshot).expect("the rewind");
+    submit(&mut rewound, &mut policy);
+    advance(&mut rewound, &mut policy);
+    assert_eq!(first(rewound.take_events()), Some(next));
+}
+
 #[test]
 fn records_follow_one_another_and_no_observer_sees_more_than_its_eye_may() {
     for format_id in FORMATS {

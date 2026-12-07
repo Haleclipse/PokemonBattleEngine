@@ -46,12 +46,12 @@ const EYES: [Eye; 4] = [
 
 impl EventLog {
     /// An empty log of a battle whose turn `turn` has started (0: none yet), with these
-    /// Pokémon standing where they stand.
-    pub(crate) fn new(turn: u32, positions: Vec<(PokemonId, PositionId)>) -> Self {
+    /// Pokémon standing where they stand, its records numbered from `next_seq`.
+    pub(crate) fn new(turn: u32, positions: Vec<(PokemonId, PositionId)>, next_seq: u32) -> Self {
         Self {
             pending: Vec::new(),
             records: Vec::new(),
-            next_seq: 0,
+            next_seq,
             turn,
             cant: None,
             dragged: None,
@@ -291,12 +291,14 @@ impl EventLog {
         std::mem::take(&mut self.records)
     }
 
-    /// A log that goes on from this one's records' count and turn, empty, with these Pokémon
-    /// standing where they stand: the battle's after a rewind.
-    pub(crate) fn fresh(&self, positions: Vec<(PokemonId, PositionId)>) -> Self {
-        Self {
-            next_seq: self.next_seq,
-            ..Self::new(self.turn, positions)
-        }
+    /// A log that goes on from this one's turn, empty, its records numbered from `next_seq`,
+    /// with these Pokémon standing where they stand: the battle's after a rewind.
+    pub(crate) fn fresh(&self, positions: Vec<(PokemonId, PositionId)>, next_seq: u32) -> Self {
+        Self::new(self.turn, positions, next_seq)
+    }
+
+    /// The sequence number the next record takes.
+    pub(crate) fn next_seq(&self) -> u32 {
+        self.next_seq
     }
 }

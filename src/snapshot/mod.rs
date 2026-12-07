@@ -2,7 +2,7 @@
 //! engine that wrote it and the kind of snapshot, around the snapshot's body.
 //!
 //! ```json
-//! {"format":"pokemon-battle-engine-snapshot","version":2,"engine":"0.1.0","kind":"battle","body":{…}}
+//! {"format":"pokemon-battle-engine-snapshot","version":3,"engine":"0.1.0","kind":"battle","body":{…}}
 //! ```
 //!
 //! Only a snapshot of the same layout version reads back (§48.2.3 question 1): the engine
@@ -33,7 +33,7 @@ const FORMAT: &str = "pokemon-battle-engine-snapshot";
 /// The layout's version: one more at every change of what a snapshot serializes to. The
 /// fixtures under `tests/fixtures/snapshots/` read back byte for byte only under their version,
 /// so a change of layout fails them until this moves.
-pub(crate) const VERSION: u32 = 2;
+pub(crate) const VERSION: u32 = 3;
 
 const BATTLE: &str = "battle";
 const SESSION: &str = "session";
@@ -152,6 +152,7 @@ struct BattleBodyRef<'a> {
     dex_fingerprint: &'a str,
     state: &'a BattleState,
     pending: &'a PendingExecution,
+    event_seq: u32,
 }
 
 #[derive(Deserialize)]
@@ -160,6 +161,7 @@ struct BattleBody {
     dex_fingerprint: String,
     state: BattleState,
     pending: PendingExecution,
+    event_seq: u32,
 }
 
 impl<'a> From<&'a BattleSnapshot> for BattleBodyRef<'a> {
@@ -169,6 +171,7 @@ impl<'a> From<&'a BattleSnapshot> for BattleBodyRef<'a> {
             dex_fingerprint: &snapshot.dex_fingerprint,
             state: &snapshot.state,
             pending: &snapshot.pending,
+            event_seq: snapshot.event_seq,
         }
     }
 }
@@ -180,6 +183,7 @@ impl From<BattleBody> for BattleSnapshot {
             pending: body.pending,
             rules_fingerprint: body.rules_fingerprint,
             dex_fingerprint: body.dex_fingerprint,
+            event_seq: body.event_seq,
         }
     }
 }

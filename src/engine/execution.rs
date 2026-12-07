@@ -49,10 +49,11 @@ pub(crate) enum PendingExecution {
     },
 }
 
-/// A moment of a battle: its state, what it was in the middle of, and the fingerprints of the
-/// rules and dex it ran under. Not its trace — the trace is the battle's output, not its state
-/// (DESIGN.md §47.0 item 6): a restored battle starts an empty one. Opaque in the stable API
-/// (§47.5 item 6): its state, hidden information and all, is the internals' to read.
+/// A moment of a battle: its state, what it was in the middle of, the fingerprints of the rules
+/// and dex it ran under, and the number its next public event takes. Not its trace — the trace is
+/// the battle's output, not its state (DESIGN.md §47.0 item 6): a restored battle starts an empty
+/// one, its events numbered on (§48.4.5, E6). Opaque in the stable API (§47.5 item 6): its state,
+/// hidden information and all, is the internals' to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BattleSnapshot {
     #[cfg(feature = "internals")]
@@ -68,6 +69,8 @@ pub struct BattleSnapshot {
     pub dex_fingerprint: String,
     #[cfg(not(feature = "internals"))]
     pub(crate) dex_fingerprint: String,
+    /// The sequence number of the battle's next public event (`EventRecord::seq`).
+    pub(crate) event_seq: u32,
 }
 
 impl BattleSnapshot {

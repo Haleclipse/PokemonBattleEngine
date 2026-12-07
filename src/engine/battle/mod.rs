@@ -299,7 +299,7 @@ impl BattleEngine {
                 rules,
                 dex,
                 state: snapshot.state,
-                trace: BattleTrace::with_mode(mode),
+                trace: BattleTrace::with_mode(mode).numbering_from(snapshot.event_seq),
                 pending: snapshot.pending,
                 residual_speeds: Vec::new(),
                 residual_hp_before: Vec::new(),
@@ -310,15 +310,15 @@ impl BattleEngine {
 
     /// The battle back at `snapshot`, in place (DESIGN.md §47.5 item 8): a snapshot of a
     /// battle under the same rules and dex, checked as `restore` checks one, replaces the
-    /// engine's state and what it was in the middle of; the trace starts empty, in the mode it
-    /// had.
+    /// engine's state and what it was in the middle of; the trace starts empty, in the modes it
+    /// had, its public events numbered from the snapshot's.
     pub fn rewind(&mut self, snapshot: &BattleSnapshot) -> Result<(), BattleInitError> {
         self.forget_request();
         validate_snapshot_integrity(&self.rules, &self.dex, snapshot)?;
         validate_battle_invariants(&self.rules, &self.dex, &snapshot.state)?;
         self.state.clone_from(&snapshot.state);
         self.pending.clone_from(&snapshot.pending);
-        self.trace = self.trace.fresh(self.positions());
+        self.trace = self.trace.fresh(self.positions(), snapshot.event_seq);
         self.residual_speeds.clear();
         self.residual_hp_before.clear();
         Ok(())
@@ -344,6 +344,7 @@ impl BattleEngine {
             pending: self.pending.clone(),
             rules_fingerprint: self.rules.fingerprint.0.clone(),
             dex_fingerprint: self.dex.fingerprint().to_owned(),
+            event_seq: self.trace.next_event_seq(),
         }
     }
 
@@ -412,7 +413,8 @@ impl BattleEngine {
     internal!(
         /// Records the public events from now on, or stops (the ones not taken dropped). The
         /// trace's mode does not change them, nor they the battle. A `rewind` keeps the mode; a
-        /// `restore`d battle starts with them off.
+        /// `restore`d battle starts with them off. Their numbers go on from the last one
+        /// recorded, whatever stopped in between, and a snapshot carries them on.
         pub fn set_event_mode(&mut self, mode: crate::events::EventMode) {
             // The turn the records start in: none before the leads come in, whose events come
             // before the first turn's start (Showdown's `turn|1`).
