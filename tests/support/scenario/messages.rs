@@ -306,6 +306,12 @@ pub(super) fn compare_messages(
         {
             continue;
         }
+        // Gen 2's Sketch in a link battle says "But nothing happened!" before any Substitute
+        // check (pokecrystal `BattleCommand_Sketch`); Showdown's gen2 Substitute stops it by name
+        // (`[block] Sketch`, issues.md I243).
+        if kind == "substitute block" && event["args"][2] == "[block] Sketch" {
+            continue;
+        }
         if kind_debug.as_deref() == Some(kind) {
             theirs_by_kind.push(format!(
                 "{} after {}",

@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "id": "gen2-a-linked-sketch-meets-no-substitute",
+  "notes": [
+    "Gen 2: Unown's Sketch at a Blastoise behind a Substitute; Showdown's gen2 Substitute stops it by name (-activate|p|Substitute|[block] Sketch), the cartridge's link-battle Sketch says \"But nothing happened!\" before any Substitute check (pokecrystal BattleCommand_Sketch; issues.md I243): the comparison leaves Showdown's line out (cloud Nightly 47773028341, minimized; R-M11-295)",
+    "promoted from m8-gen2-singles-s117400-002-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 2,
+    "mode": "singles",
+    "format": "gen2customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Unown",
+        "species": "Unown",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Whirlpool",
+          "Sketch"
+        ]
+      }
+    ],
+    "p2": [
+      {
+        "label": "Blastoise",
+        "species": "Blastoise",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Substitute",
+          "Sketch"
+        ],
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      12490,
+      32958,
+      40329,
+      50316
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Whirlpool",
+      "p2": "move Substitute"
+    },
+    {
+      "p1": "move Sketch",
+      "p2": "move Sketch"
+    }
+  ]
+}
