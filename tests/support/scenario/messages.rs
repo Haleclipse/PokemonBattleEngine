@@ -18,8 +18,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use pokemon_battle_engine::dex::ResolvedDex;
 use pokemon_battle_engine::events::{
-    BattleEvent, BlockReason, Cause, Effectiveness, EventRecord, TurnOrder,
+    BattleEvent, BlockReason, Cause, Effectiveness, EventRecord, FailReason, TurnOrder,
 };
 use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use pokemon_battle_engine::spec::Generation;
@@ -45,6 +46,72 @@ const KINDS: [&str; 6] = [
     "waiting",
 ];
 
+/// The abilities whose `-activate|p|ability: X` is compared as the ability shown (E5e); Guard
+/// Dog's, Suction Cups', Telepathy's and Mimicry's are their own events'. Not compared: Own
+/// Tempo's, Insomnia's and Vital Spirit's (their `-immune` and `-fail` show the ability too),
+/// Gooey's (its plain contact line is `-ability`).
+const ACTIVATED_ABILITIES: [&str; 35] = [
+    "ability: Battle Bond",
+    "ability: Commander",
+    "ability: Cud Chew",
+    "ability: Disguise",
+    "ability: Emergency Exit",
+    "ability: Forewarn",
+    "ability: Hadron Engine",
+    "ability: Healer",
+    "ability: Hydration",
+    "ability: Ice Face",
+    "ability: Immunity",
+    "ability: Limber",
+    "ability: Lingering Aroma",
+    "ability: Mummy",
+    "ability: Oblivious",
+    "ability: Orichalcum Pulse",
+    "ability: Pastel Veil",
+    "ability: Power Construct",
+    "ability: Protosynthesis",
+    "ability: Quark Drive",
+    "ability: Quick Draw",
+    "ability: Ripen",
+    "ability: Rough Skin",
+    "ability: Screen Cleaner",
+    "ability: Shed Skin",
+    "ability: Sticky Hold",
+    "ability: Supreme Overlord",
+    "ability: Symbiosis",
+    "ability: Synchronize",
+    "ability: Tera Shell",
+    "ability: Tera Shift",
+    "ability: Toxic Debris",
+    "ability: Water Veil",
+    "ability: Wimp Out",
+    "ability: Zero to Hero",
+];
+
+/// The battle's generation, and the dex that names its abilities.
+struct Era<'a> {
+    generation: Generation,
+    dex: &'a ResolvedDex,
+}
+
+impl Era<'_> {
+    /// An ability's `-activate` key, as `ACTIVATED_ABILITIES` has it: Synchronize's is written
+    /// from Gen 5 (Gen 3-4's `-status … [from]` names it), Oblivious's from Gen 6 (Gen 3-5 write
+    /// only the `-end … [from]`).
+    fn activated_ability(&self, ability: AbilityId) -> Option<&'static str> {
+        let name = &self.dex.ability_by_id(ability)?.name;
+        let key = ACTIVATED_ABILITIES
+            .into_iter()
+            .find(|key| key.strip_prefix("ability: ") == Some(name.as_str()))?;
+        let from = match ability {
+            AbilityId::SYNCHRONIZE => Generation::Gen5,
+            AbilityId::OBLIVIOUS => Generation::Gen6,
+            _ => Generation::Gen1,
+        };
+        (self.generation >= from).then_some(key)
+    }
+}
+
 /// The `-singleturn` effect compared.
 const INSTRUCT: &str = "move: Instruct";
 
@@ -64,9 +131,13 @@ pub(super) fn compare_messages(
             .map(|(_, record)| record)
             .chain(compiled.engine.events())
             .collect();
+        let era = Era {
+            generation: compiled.rules.generation(),
+            dex: &compiled.dex,
+        };
         let from = compiled.messages_compared.min(records.len());
         for record in &records[from..] {
-            tally(&mut ours, record.omniscient(), compiled.rules.generation());
+            tally(&mut ours, record.omniscient(), &era);
             if debug {
                 eprintln!("{checkpoint} rust: {:?}", record.omniscient());
             }
@@ -78,9 +149,17 @@ pub(super) fn compare_messages(
     let events = oracle_frame["events"]
         .as_array()
         .map_or(&[][..], Vec::as_slice);
+    let mut previous: Option<&Value> = None;
     for event in events {
         if debug {
             eprintln!("{checkpoint} showdown: {event}");
+        }
+        // Collision Course's and Electro Drift's `onBasePower` run `runEffectiveness` once more:
+        // Tera Shell's line comes twice for one hit, said once.
+        let repeated = previous == Some(event);
+        previous = Some(event);
+        if repeated && event["args"][1].as_str() == Some("ability: Tera Shell") {
+            continue;
         }
         let Some((kind, who)) = showdown_kind(event) else {
             continue;
@@ -143,9 +222,18 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
         {
             Some(("substitute", Some(who_from_text(&event["args"][0])?)))
         }
+        // Gen 2's Substitute stopping a status move (`-activate|p|Substitute|[block] move`).
+        "activate"
+            if event["args"][1].as_str() == Some("Substitute")
+                && event["args"][2]
+                    .as_str()
+                    .is_some_and(|block| block.starts_with("[block] ")) =>
+        {
+            Some(("substitute block", Some(who_from_text(&event["args"][0])?)))
+        }
         "activate" => {
             let kind = activate_kind(event["args"][1].as_str()?)?;
-            if kind == "lock-on" {
+            if matches!(kind, "lock-on" | "move: Court Change") {
                 return Some((kind, None));
             }
             Some((kind, Some(who_from_text(&event["args"][0])?)))
@@ -165,6 +253,35 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
         // Mimic's copy as later generations write it (`-start|p|Mimic|move`).
         "start" if event["args"][1].as_str() == Some("Mimic") => {
             Some(("mimic", Some(who_from_text(&event["args"][0])?)))
+        }
+        // Mimicry's change on a terrain (`-start|p|typechange|T|[from] ability: Mimicry`): its
+        // `-activate` without one.
+        "start"
+            if event["args"][1].as_str() == Some("typechange")
+                && event["args"][3].as_str() == Some("[from] ability: Mimicry") =>
+        {
+            Some(("ability: Mimicry", Some(who_from_text(&event["args"][0])?)))
+        }
+        // Hadron Engine setting Electric Terrain names its holder in `[of]`; with the terrain up
+        // it is an `-activate`.
+        "fieldstart" if event["args"][1].as_str() == Some("[from] ability: Hadron Engine") => {
+            let of = event["args"][2].as_str()?.strip_prefix("[of] ")?;
+            Some((
+                "ability: Hadron Engine",
+                Some(who_from_text(&Value::from(of))?),
+            ))
+        }
+        // Orichalcum Pulse under a strong weather (`-ability|p|Orichalcum Pulse|[from] …|[fail]`).
+        "ability"
+            if event["args"][1].as_str() == Some("Orichalcum Pulse")
+                && event["args"]
+                    .as_array()
+                    .is_some_and(|args| args.iter().any(|arg| arg == "[fail]")) =>
+        {
+            Some((
+                "ability: Orichalcum Pulse",
+                Some(who_from_text(&event["args"][0])?),
+            ))
         }
         // Sturdy holding a hit (`-ability|p|Sturdy`, no `[from]`).
         "ability"
@@ -210,12 +327,41 @@ fn activate_kind(effect: &str) -> Option<&'static str> {
         "item: Quick Claw" => "item: Quick Claw",
         "move: Spite" => "spite",
         "move: Lock-On" | "move: Mind Reader" => "lock-on",
-        _ => return None,
+        // E5e: the guards' blocks (Gen 5's Quick Guard without its prefix).
+        "move: Wide Guard" => "move: Wide Guard",
+        "move: Quick Guard" | "Quick Guard" => "move: Quick Guard",
+        "move: Mat Block" => "move: Mat Block",
+        "move: Crafty Shield" => "move: Crafty Shield",
+        "move: Psychic Terrain" => "move: Psychic Terrain",
+        "item: Safety Goggles" => "item: Safety Goggles",
+        // Items and PP.
+        "move: Grudge" => "move: Grudge",
+        "item: Leppa Berry" => "item: Leppa Berry",
+        "item: Mystery Berry" => "item: Mystery Berry",
+        "move: Eerie Spell" => "move: Eerie Spell",
+        "item: Custap Berry" => "item: Custap Berry",
+        "item: Protective Pads" => "item: Protective Pads",
+        "move: Powder" => "move: Powder",
+        // A drag held, a court changed.
+        "move: Ingrain" => "move: Ingrain",
+        "ability: Suction Cups" => "ability: Suction Cups",
+        "ability: Guard Dog" => "ability: Guard Dog",
+        "ability: Telepathy" => "ability: Telepathy",
+        "ability: Mimicry" => "ability: Mimicry",
+        "move: Court Change" => "move: Court Change",
+        // Orichalcum Pulse setting the sun (`-activate|p|Orichalcum Pulse|[source]`).
+        "Orichalcum Pulse" => "ability: Orichalcum Pulse",
+        effect => {
+            return ACTIVATED_ABILITIES
+                .into_iter()
+                .find(|ability| *ability == effect);
+        }
     })
 }
 
 /// Adds what `event` says to `tally`.
-fn tally(tally: &mut Tally, event: &BattleEvent, generation: Generation) {
+fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
+    let generation = era.generation;
     let mut add = |kind: &'static str, pokemon: Option<PokemonId>, count: u8| {
         *tally.entry((kind, pokemon, count)).or_default() += 1;
     };
@@ -265,11 +411,87 @@ fn tally(tally: &mut Tally, event: &BattleEvent, generation: Generation) {
             }
             _ => {}
         },
-        BattleEvent::MoveBlocked {
-            target,
-            reason: BlockReason::Protected,
+        BattleEvent::MoveBlocked { target, reason, .. } => {
+            let kind = match reason {
+                BlockReason::Protected => "protect",
+                BlockReason::Substitute if generation == Generation::Gen2 => "substitute block",
+                BlockReason::WideGuard => "move: Wide Guard",
+                BlockReason::QuickGuard => "move: Quick Guard",
+                BlockReason::MatBlock => "move: Mat Block",
+                BlockReason::CraftyShield => "move: Crafty Shield",
+                BlockReason::PsychicTerrain => "move: Psychic Terrain",
+                BlockReason::Item(ItemId::SAFETY_GOGGLES) => "item: Safety Goggles",
+                BlockReason::Ability(AbilityId::TELEPATHY) => "ability: Telepathy",
+                _ => return,
+            };
+            add(kind, Some(target.pokemon), 0);
+        }
+        BattleEvent::DragBlocked {
+            pokemon,
+            cause: Some(cause),
+        } => {
+            let kind = match cause {
+                Cause::Volatile(VolatileConditionKind::Ingrain) => "move: Ingrain",
+                Cause::Ability {
+                    ability: AbilityId::SUCTION_CUPS,
+                    ..
+                } => "ability: Suction Cups",
+                Cause::Ability {
+                    ability: AbilityId::GUARD_DOG,
+                    ..
+                } => "ability: Guard Dog",
+                _ => return,
+            };
+            add(kind, Some(pokemon.pokemon), 0);
+        }
+        BattleEvent::SideConditionsSwapped => add("move: Court Change", None, 0),
+        BattleEvent::MoveFailed {
+            user,
+            reason: FailReason::Powder,
             ..
-        } => add("protect", Some(target.pokemon), 0),
+        } => add("move: Powder", Some(user.pokemon), 0),
+        BattleEvent::AbilityShown { pokemon, ability } => {
+            if ability == AbilityId::DANCER {
+                add("ability: Dancer", Some(pokemon.pokemon), 0);
+            } else if let Some(kind) = era.activated_ability(ability) {
+                add(kind, Some(pokemon.pokemon), 0);
+            }
+        }
+        // Mummy and Lingering Aroma passing on (`-activate|holder|ability: Mummy|attacker|…`).
+        BattleEvent::AbilityChanged {
+            ability,
+            cause:
+                Some(Cause::Ability {
+                    pokemon,
+                    ability: by,
+                }),
+            ..
+        } if ability == by && matches!(ability, AbilityId::MUMMY | AbilityId::LINGERING_AROMA) => {
+            if let Some(kind) = era.activated_ability(ability) {
+                add(kind, Some(pokemon.pokemon), 0);
+            }
+        }
+        // Gen 7-8's Battle Bond is the forme change (Gen 9's shows the ability).
+        BattleEvent::FormeChanged {
+            pokemon,
+            cause:
+                Some(Cause::Ability {
+                    ability: AbilityId::BATTLE_BOND,
+                    ..
+                }),
+            ..
+        } if matches!(generation, Generation::Gen7 | Generation::Gen8) => {
+            add("ability: Battle Bond", Some(pokemon.pokemon), 0);
+        }
+        BattleEvent::TypesChanged {
+            pokemon,
+            cause:
+                Some(Cause::Ability {
+                    ability: AbilityId::MIMICRY,
+                    ..
+                }),
+            ..
+        } => add("ability: Mimicry", Some(pokemon.pokemon), 0),
         BattleEvent::AbilitiesSwapped { source, .. } => add("skill swap", Some(source.pokemon), 0),
         BattleEvent::MoveCopied {
             pokemon,
@@ -293,19 +515,43 @@ fn tally(tally: &mut Tally, event: &BattleEvent, generation: Generation) {
             Some(pokemon.pokemon),
             0,
         ),
-        BattleEvent::ItemActivated {
-            pokemon,
-            item: ItemId::QUICK_CLAW,
-        } => add("item: Quick Claw", Some(pokemon.pokemon), 0),
+        BattleEvent::ItemActivated { pokemon, item } => {
+            let kind = match item {
+                ItemId::QUICK_CLAW => "item: Quick Claw",
+                ItemId::PROTECTIVE_PADS => "item: Protective Pads",
+                // Gen 4's is a `-message` naming no one.
+                ItemId::CUSTAP_BERRY if generation >= Generation::Gen5 => "item: Custap Berry",
+                _ => return,
+            };
+            add(kind, Some(pokemon.pokemon), 0);
+        }
         BattleEvent::PpChanged {
             pokemon,
-            cause:
-                Some(Cause::Move {
+            cause: Some(cause),
+            ..
+        } => {
+            let kind = match cause {
+                Cause::Move {
                     move_id: MoveId::SPITE,
                     ..
-                }),
-            ..
-        } => add("spite", Some(pokemon.pokemon), 0),
+                } => "spite",
+                Cause::Move {
+                    move_id: MoveId::EERIE_SPELL,
+                    ..
+                } => "move: Eerie Spell",
+                Cause::Volatile(VolatileConditionKind::Grudge) => "move: Grudge",
+                Cause::Item {
+                    item: ItemId::LEPPA_BERRY,
+                    ..
+                } => "item: Leppa Berry",
+                Cause::Item {
+                    item: ItemId::MYSTERY_BERRY,
+                    ..
+                } => "item: Mystery Berry",
+                _ => return,
+            };
+            add(kind, Some(pokemon.pokemon), 0);
+        }
         BattleEvent::Endured {
             pokemon,
             cause: Some(cause),
@@ -334,10 +580,6 @@ fn tally(tally: &mut Tally, event: &BattleEvent, generation: Generation) {
             };
             add(kind, Some(pokemon.pokemon), 0);
         }
-        BattleEvent::AbilityShown {
-            pokemon,
-            ability: AbilityId::DANCER,
-        } => add("ability: Dancer", Some(pokemon.pokemon), 0),
         BattleEvent::MoveRedirected {
             to,
             cause: Some(Cause::Ability { ability, .. }),
