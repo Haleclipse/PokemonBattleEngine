@@ -1525,15 +1525,17 @@ pub(super) fn tape_template(
                         && min < max
                     {
                         // Psywave's damage is the roll: read back from the HP it took — or, a
-                        // hold on 1 HP the log names (a Focus Band, a Focus Sash, Sturdy), the
-                        // smallest roll that would have knocked the target out (R-M10-48).
+                        // hold on 1 HP the log names (a Focus Band, a Focus Sash, Sturdy, Endure:
+                        // R-M11-288), the smallest roll that would have knocked the target out
+                        // (R-M10-48).
                         let named = |who: &Who| who_to_id(state, who) == Some(id);
                         let held = oracle
                             .focus_band_held
                             .iter()
                             .any(|(who, hits)| Some(*hits) == index && named(who))
                             || oracle.focus_sash_held.iter().any(named)
-                            || oracle.sturdy_held.iter().any(named);
+                            || oracle.sturdy_held.iter().any(named)
+                            || oracle.endure_held.iter().any(named);
                         let (dealt, after) = if held {
                             (state.pokemon(id).map_or(0, |p| p.hp), Some(0))
                         } else {
