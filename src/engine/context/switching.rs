@@ -69,6 +69,11 @@ impl<'a> BattleContext<'a> {
                 return Some(EffectSource::Volatile(kind));
             }
         }
+        // A Dynamaxed Pokémon is not dragged out (`dynamax.onDragOut`, DESIGN.md §44.5), at
+        // priority 2: before Suction Cups and Guard Dog (1), which then say nothing (R-M11-303).
+        if pokemon.volatiles.contains(VolatileConditionKind::Dynamax) {
+            return Some(EffectSource::Volatile(VolatileConditionKind::Dynamax));
+        }
         if crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.blocks_drag_out) {
             return Some(EffectSource::Ability {
                 pokemon: target,
@@ -77,10 +82,6 @@ impl<'a> BattleContext<'a> {
         }
         if pokemon.volatiles.contains(VolatileConditionKind::Ingrain) {
             return Some(EffectSource::Volatile(VolatileConditionKind::Ingrain));
-        }
-        // A Dynamaxed Pokémon is not dragged out (`dynamax.onDragOut`, DESIGN.md §44.5).
-        if pokemon.volatiles.contains(VolatileConditionKind::Dynamax) {
-            return Some(EffectSource::Volatile(VolatileConditionKind::Dynamax));
         }
         None
     }
