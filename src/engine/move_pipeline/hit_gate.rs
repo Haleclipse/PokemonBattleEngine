@@ -137,7 +137,7 @@ impl<'a> MovePipeline<'a> {
                 // Gen 3's `tryMoveHit` treats the move's own immunity like the type's.
                 let immunity = immunity.or_else(|| {
                     crate::engine::move_immune(self.state, self.rules, actor, target, move_def)
-                        .then_some(HitBlockReason::MoveRule)
+                        .then_some(HitBlockReason::MoveImmunity)
                 });
                 self.ohko_step(actor, target, move_def)?;
                 let miss = if immunity.is_some() {
@@ -242,7 +242,7 @@ impl<'a> MovePipeline<'a> {
                     ) >= 999
             })
         {
-            return Err(self.block(actor, target, move_id, HitBlockReason::MoveRule));
+            return Err(self.block(actor, target, move_id, HitBlockReason::MissesMaxedAttack));
         }
 
         // Low Kick, Grass Knot, Heavy Slam, Heat Crash (their own `onTryHit`, in `spreadMoveHit`
@@ -427,7 +427,7 @@ impl<'a> MovePipeline<'a> {
         move_def: &ResolvedMove,
     ) -> Result<(), HitOutcome> {
         if crate::engine::move_immune(self.state, self.rules, actor, target, move_def) {
-            return Err(self.block(actor, target, move_def.id, HitBlockReason::MoveRule));
+            return Err(self.block(actor, target, move_def.id, HitBlockReason::MoveImmunity));
         }
         Ok(())
     }
@@ -475,8 +475,9 @@ impl<'a> MovePipeline<'a> {
     }
 
     /// Records a block and returns its outcome. While Dragon Darts still splits (`smart_quiet`),
-    /// a protection or Wonder Guard turns the target away without a word and ends the split
-    /// (Showdown: their `onTryHit` sets `move.smartTarget` false instead of the line, R-M11-121).
+    /// a protection, Wonder Guard or the type chart turns the target away without a word and
+    /// ends the split (Showdown: their `onTryHit` sets `move.smartTarget` false instead of the
+    /// line, R-M11-121; `runImmunity(move, !move.smartTarget)`, R-M11-293).
     fn block(
         &mut self,
         actor: PokemonId,
@@ -484,11 +485,26 @@ impl<'a> MovePipeline<'a> {
         move_id: crate::ids::MoveId,
         reason: HitBlockReason,
     ) -> HitOutcome {
+        self.block_shown(actor, target, move_id, reason, true)
+    }
+
+    /// `block`, said only where `shown` (an absorbing ability that took says only its own line).
+    fn block_shown(
+        &mut self,
+        actor: PokemonId,
+        target: PokemonId,
+        move_id: crate::ids::MoveId,
+        reason: HitBlockReason,
+        shown: bool,
+    ) -> HitOutcome {
         let quiet = self.smart_quiet
             && matches!(
                 reason,
                 HitBlockReason::Protect
                     | HitBlockReason::Ability(crate::ids::AbilityId::WONDER_GUARD)
+                    // `runImmunity(move, !move.smartTarget)`: the type's says nothing either.
+                    | HitBlockReason::TypeImmunity
+                    | HitBlockReason::Airborne
             );
         if quiet {
             self.smart_quiet = false;
@@ -498,7 +514,7 @@ impl<'a> MovePipeline<'a> {
             target,
             move_id,
             reason,
-            shown: !quiet,
+            shown: shown && !quiet,
         });
         HitOutcome::Blocked { target, reason }
     }
@@ -574,15 +590,17 @@ impl<'a> MovePipeline<'a> {
             }
             return Err(outcome);
         }
-        // An absorbing ability's refusal has a side effect (Lightning Rod's +1 SpA).
+        // An absorbing ability's refusal has a side effect (Lightning Rod's +1 SpA); one that
+        // took says only that, one that did not is `-immune` (R-M11-293).
+        let mut shown = true;
         if let HitBlockReason::Ability(ability) = reason
             && let Some(absorb) =
                 crate::engine::ability_behavior(self.rules, ability).absorb_reaction
         {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-            absorb(&mut ctx, target);
+            shown = !absorb(&mut ctx, target);
         }
-        Err(self.block(actor, target, move_def.id, reason))
+        Err(self.block_shown(actor, target, move_def.id, reason, shown))
     }
 
     /// Magic Coat and Magic Bounce (`onTryHit`, priorities 2 and 1): a reflectable move aimed at

@@ -1302,6 +1302,18 @@ pub fn extract_decisions_with(
                         .and_then(|detail| detail.split('|').next()),
                     Some("psn" | "tox" | "brn" | "par" | "slp" | "frz")
                 );
+                // The sleep a reaction to its hit (Effect Spore) drew for the user, which an uproar
+                // keeps off: drawn all the same, as one Sweet Veil stops (R-M11-293).
+                if event["detail"]
+                    .as_str()
+                    .is_some_and(|detail| detail.starts_with("slp|[from] Uproar"))
+                    && let (Some(action), Some(target)) = (out.last_mut(), who(&event["pokemon"]))
+                    && target == action.user
+                    && action.move_name.is_some()
+                    && !action.crits.is_empty()
+                {
+                    action.contact_sleep_blocked.push(action.crits.len());
+                }
                 // `-fail|user|unboost|[from] ability: Clear Body`: a stat drop on the user was
                 // refused (the Intimidate of a Pokémon its Dragon Tail dragged in), not its move.
                 let stat_change_refused = event["detail"].as_str().is_some_and(|detail| {

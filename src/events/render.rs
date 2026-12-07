@@ -252,11 +252,12 @@ impl Renderer<'_> {
                 target: id(target),
                 move_id: *move_id,
             },
-            // Gen 2's draining move against a Substitute is a miss (Showdown `-miss`).
+            // Gen 2's draining move against a Substitute, Gen 2 Swagger against a maxed Attack:
+            // a miss (Showdown `-miss`).
             TraceEvent::HitBlocked {
                 actor,
                 target,
-                reason: HitBlockReason::MissesSubstitute,
+                reason: HitBlockReason::MissesSubstitute | HitBlockReason::MissesMaxedAttack,
                 shown: true,
                 ..
             } => BattleEvent::Missed {
@@ -1407,6 +1408,8 @@ fn block_reason(reason: HitBlockReason) -> BlockReason {
         HitBlockReason::Ohko => BlockReason::Ohko,
         HitBlockReason::HealBlock => BlockReason::HealBlock,
         HitBlockReason::PsychicTerrain => BlockReason::PsychicTerrain,
+        HitBlockReason::MoveImmunity => BlockReason::Immune,
         HitBlockReason::MoveRule => BlockReason::Other,
+        HitBlockReason::MissesMaxedAttack => BlockReason::Other,
     }
 }

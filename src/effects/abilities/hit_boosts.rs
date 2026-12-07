@@ -175,8 +175,8 @@ pub fn motor_drive(ctx: &mut TryHitContext<'_>) -> TryHitResult {
 }
 
 /// Motor Drive's refusal: +1 Speed (`-immune` when it cannot rise).
-pub fn motor_drive_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) {
-    boost(ctx, holder, &[(Stat::Speed, 1)]);
+pub fn motor_drive_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool {
+    boost(ctx, holder, &[(Stat::Speed, 1)])
 }
 
 /// Sap Sipper (`onTryHit`, priority 1): a Grass move from someone else is refused.
@@ -185,8 +185,8 @@ pub fn sap_sipper(ctx: &mut TryHitContext<'_>) -> TryHitResult {
 }
 
 /// Sap Sipper's refusal: +1 Attack (`-immune` when it cannot rise).
-pub fn sap_sipper_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) {
-    boost(ctx, holder, &[(Stat::Attack, 1)]);
+pub fn sap_sipper_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool {
+    boost(ctx, holder, &[(Stat::Attack, 1)])
 }
 
 /// Sap Sipper's `onAllyTryHitSide`: a partner's Grass move aimed at their side (Aromatherapy)
@@ -208,8 +208,8 @@ pub fn well_baked_body(ctx: &mut TryHitContext<'_>) -> TryHitResult {
 }
 
 /// Well-Baked Body's refusal: +2 Defense.
-pub fn well_baked_body_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) {
-    boost(ctx, holder, &[(Stat::Defense, 2)]);
+pub fn well_baked_body_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool {
+    boost(ctx, holder, &[(Stat::Defense, 2)])
 }
 
 /// Earth Eater: a Ground move from someone else is refused (and heals a quarter, like Volt

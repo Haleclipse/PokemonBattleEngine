@@ -27,7 +27,7 @@ pub fn magnet_rise(
 /// Telekinesis: the target off the ground for three turns, sure to be hit.
 pub fn telekinesis(
     ctx: &mut BattleContext<'_>,
-    _user: PokemonId,
+    user: PokemonId,
     targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
     let target = targets
@@ -37,5 +37,5 @@ pub fn telekinesis(
             _ => None,
         })
         .ok_or(ConditionApplyError::InvalidTarget)?;
-    ctx.set_telekinesis(target)
+    ctx.set_telekinesis(user, target)
 }

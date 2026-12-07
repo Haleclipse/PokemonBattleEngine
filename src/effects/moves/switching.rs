@@ -2,10 +2,7 @@
 //! Chilly Reception, Teleport, Baton Pass, Shed Tail. `selfSwitch` is the Shell's
 //! (`after_move`, Baton Pass and Shed Tail handing things on); Parting Shot decides for itself.
 
-use crate::engine::{
-    BattleContext, ConditionApplyError, EffectSource, StatChangeCause, StatChangeRequest,
-    StatChangeResult,
-};
+use crate::engine::{BattleContext, ConditionApplyError, EffectSource, StatChangeCause};
 use crate::ids::{AbilityId, MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
 use crate::state::{Stat, WeatherKind};
@@ -54,22 +51,16 @@ pub fn parting_shot(
             _ => None,
         })
         .ok_or(ConditionApplyError::InvalidTarget)?;
-    let mut lowered = false;
-    for stat in [Stat::Attack, Stat::SpecialAttack] {
-        lowered |= matches!(
-            ctx.try_change_stat_stage(StatChangeRequest {
-                target,
-                stat,
-                stages: -1,
-                source: EffectSource::Move {
-                    pokemon: user,
-                    move_id: MoveId::PARTING_SHOT,
-                },
-                cause: StatChangeCause::Move,
-            }),
-            StatChangeResult::Applied { .. }
-        );
-    }
+    // One `boost({atk: -1, spa: -1})`: a refusal speaks once for both (R-M11-293).
+    let lowered = ctx.try_change_stat_stages(
+        target,
+        EffectSource::Move {
+            pokemon: user,
+            move_id: MoveId::PARTING_SHOT,
+        },
+        StatChangeCause::Move,
+        [(Stat::Attack, -1), (Stat::SpecialAttack, -1)],
+    );
     let mirror_armor = ctx.ability_of(target) == Some(AbilityId::MIRROR_ARMOR);
     if lowered || mirror_armor || !ctx.rules().conditions().switching.parting_shot_needs_a_drop {
         ctx.request_self_switch(user);

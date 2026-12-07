@@ -306,6 +306,9 @@ pub struct BattleContext<'a> {
     boost_batch: Option<(PokemonId, EffectSource, crate::state::StatStages)>,
     /// Mist has said it refused a drop of the batch under way (one `-activate` for a `boost()`).
     mist_shown: bool,
+    /// The refusal that has spoken for the batch under way (Clear Body's `-fail|p|unboost`, once
+    /// for a `boost()`).
+    refusal_shown: Option<(PokemonId, crate::engine::StatChangeBlockReason)>,
 }
 
 impl<'a> BattleContext<'a> {
@@ -333,6 +336,7 @@ impl<'a> BattleContext<'a> {
             dex: None,
             boost_batch: None,
             mist_shown: false,
+            refusal_shown: None,
         }
     }
 

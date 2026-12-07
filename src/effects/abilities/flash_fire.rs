@@ -26,6 +26,14 @@ pub fn flash_fire(ctx: &mut TryHitContext<'_>) -> TryHitResult {
 }
 
 /// Flash Fire's take: its boost starts (nothing more when it is already on).
-pub fn flash_fire_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) {
-    let _ = ctx.set_marker_volatile(holder, VolatileConditionKind::FlashFire);
+pub fn flash_fire_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool {
+    // Its line names the ability (`-start|p|ability: Flash Fire`), which the refusal said
+    // before it went quiet (R-M11-293).
+    let started = ctx
+        .set_marker_volatile(holder, VolatileConditionKind::FlashFire)
+        .is_ok();
+    if started {
+        ctx.ability_activated(holder, crate::ids::AbilityId::FLASH_FIRE);
+    }
+    started
 }

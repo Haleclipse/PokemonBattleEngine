@@ -93,6 +93,12 @@ pub fn rototiller(
         }
         if !ctx.is_grounded(pokemon) {
             airborne = true;
+            ctx.move_passes_over(
+                user,
+                pokemon,
+                MoveId::ROTOTILLER,
+                crate::engine::HitBlockReason::Airborne,
+            );
         } else if ctx.has_type(pokemon, PokemonType::Grass) {
             grass.push(pokemon);
         }

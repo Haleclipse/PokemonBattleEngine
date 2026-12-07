@@ -54,8 +54,8 @@ pub fn wind_rider(ctx: &mut TryHitContext<'_>) -> TryHitResult {
 }
 
 /// Wind Rider's refusal: +1 Attack (`-immune` when it cannot rise).
-pub fn wind_rider_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) {
-    boost(ctx, holder, &[(Stat::Attack, 1)]);
+pub fn wind_rider_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool {
+    boost(ctx, holder, &[(Stat::Attack, 1)])
 }
 
 /// Wind Rider: a Tailwind starting on its side, +1 Attack.

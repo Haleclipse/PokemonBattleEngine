@@ -84,6 +84,7 @@ impl<'a> BattleContext<'a> {
         let start = self.state.pokemon(target).map(|pokemon| pokemon.stages);
         let outer = self.boost_batch.take();
         let outer_mist = std::mem::take(&mut self.mist_shown);
+        let outer_refusal = self.refusal_shown.take();
         self.boost_batch = start.map(|start| (target, source, start));
         let mut changed = false;
         for (stat, stages) in changes {
@@ -98,6 +99,7 @@ impl<'a> BattleContext<'a> {
         }
         self.boost_batch = outer;
         self.mist_shown = outer_mist;
+        self.refusal_shown = outer_refusal;
         changed
     }
 
@@ -260,6 +262,14 @@ impl<'a> BattleContext<'a> {
             })
         };
         if let Some((reason, shown, holder)) = refusal {
+            // One line for the `boost()` that lost its drops to it (R-M11-293).
+            let in_batch = self.boost_batch.is_some_and(|(target, source, _)| {
+                target == request.target && source == request.source
+            });
+            let shown = shown && !(in_batch && self.refusal_shown == Some((holder, reason)));
+            if shown && in_batch {
+                self.refusal_shown = Some((holder, reason));
+            }
             let shown_by = shown
                 .then_some(match reason {
                     StatChangeBlockReason::Ability(ability) => Some(EffectSource::Ability {

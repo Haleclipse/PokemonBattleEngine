@@ -1046,7 +1046,7 @@ fn a_moves_own_immunity_comes_before_tryhit_only_in_gen_1_2() {
     // An awake Protect user facing Dream Eater is immune in Gen 2 and protected from Gen 5 —
     // both leave nothing the replay can see.
     for (generation, reason) in [
-        (Generation::Gen2, HitBlockReason::MoveRule),
+        (Generation::Gen2, HitBlockReason::MoveImmunity),
         (Generation::Gen6, HitBlockReason::Protect),
         (Generation::Gen9, HitBlockReason::Protect),
     ] {
@@ -1069,7 +1069,7 @@ fn gen_3_4_endeavor_fails_before_the_hit_gate_later_ones_report_immunity() {
     for (generation, outcome) in [
         (Generation::Gen3, Err(MoveFailReason::NoEffect)),
         (Generation::Gen4, Err(MoveFailReason::NoEffect)),
-        (Generation::Gen5, Ok(HitBlockReason::MoveRule)),
+        (Generation::Gen5, Ok(HitBlockReason::MoveImmunity)),
     ] {
         let mut arena = setup(
             generation,

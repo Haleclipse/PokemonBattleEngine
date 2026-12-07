@@ -33,12 +33,12 @@ fn absorbs(ctx: &TryHitContext<'_>, move_type: PokemonType, ability: AbilityId) 
     }
 }
 
-pub fn heal_quarter(ctx: &mut BattleContext<'_>, holder: PokemonId) {
+pub fn heal_quarter(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool {
     let Some(max_hp) = ctx.base_max_hp(holder) else {
-        return;
+        return false;
     };
     let ability = ctx.ability_of(holder).unwrap_or(AbilityId::NONE);
-    ctx.apply_heal(HealRequest {
+    let healed = ctx.apply_heal(HealRequest {
         target: holder,
         amount: (max_hp / 4).max(1),
         source: EffectSource::Ability {
@@ -47,4 +47,5 @@ pub fn heal_quarter(ctx: &mut BattleContext<'_>, holder: PokemonId) {
         },
         direct: false,
     });
+    matches!(healed, crate::engine::HealResult::Applied { .. })
 }

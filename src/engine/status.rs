@@ -245,12 +245,16 @@ pub(crate) fn set_status(
         return blocked(trace, target, status, source, StatusBlockReason::Fainted);
     }
     if target_state.status.is_some() && !replace {
-        return blocked(
+        // The status its effect carries, held already: `-fail|target|st` (Showdown `setStatus`);
+        // another status says nothing here (R-M11-293).
+        let same = carried && target_state.status.map(|held| held.kind) == Some(status);
+        return blocked_shown(
             trace,
             target,
             status,
             source,
             StatusBlockReason::AlreadyStatus,
+            same.then_some(EffectSource::Status(status)),
         );
     }
 
@@ -259,13 +263,15 @@ pub(crate) fn set_status(
             carried,
             ..TrySetStatusContext::new(state, rules, target, status, source)
         };
+        // The type's, for the status its effect carries: `-immune|target` (no cause).
         if status_type_immunity(&ctx) {
-            return blocked(
+            return blocked_shown(
                 trace,
                 target,
                 status,
                 source,
                 StatusBlockReason::TypeImmunity,
+                carried.then_some(EffectSource::Rule),
             );
         }
         // The target's ability's `onImmunity` (`runStatusImmunity`, after the type's): Magma
@@ -301,7 +307,15 @@ pub(crate) fn set_status(
         let mut held: Vec<(u32, u8, StatusBlockReason, Option<EffectSource>)> = Vec::new();
         if status == NonVolatileStatus::Sleep {
             for uproarer in super::context::keeping_awake(state, rules, target) {
-                held.push((speed(uproarer), 2, StatusBlockReason::Uproar, None));
+                // `-fail|target|slp|[from] Uproar`, whatever put it to sleep.
+                held.push((
+                    speed(uproarer),
+                    2,
+                    StatusBlockReason::Uproar,
+                    Some(EffectSource::Volatile(
+                        crate::state::VolatileConditionKind::Uproar,
+                    )),
+                ));
             }
         }
         // The ability's `onSetStatus`: the statuses it keeps off (`blocks_statuses`; each says

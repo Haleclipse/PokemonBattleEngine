@@ -24,7 +24,14 @@ pub fn switch_in(ctx: &mut BattleContext<'_>, source: PokemonId) {
         return;
     }
     ctx.ability_activated(source, AbilityId::INTIMIDATE);
-
+    let by = EffectSource::Ability {
+        pokemon: source,
+        ability: AbilityId::INTIMIDATE,
+    };
+    // A foe out of reach behind its Substitute: `-immune|foe`.
+    for foe in foes.iter().copied().filter(|foe| !reachable.contains(foe)) {
+        ctx.drop_shielded(foe, Stat::Attack, by);
+    }
     for target in reachable {
         ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
             target,

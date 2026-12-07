@@ -132,6 +132,9 @@ pub enum StatChangeBlockReason {
     Item(ItemId),
     /// Mist on the target's side (Gen 1-2: on the target).
     Mist,
+    /// A Substitute shielding the Pokémon from an ability's drop (Intimidate, Supersweet Syrup:
+    /// `-immune`).
+    Substitute,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

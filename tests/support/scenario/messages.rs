@@ -28,8 +28,12 @@
 //!   holder; Shell Trap's an unsprung failure; Heal Block's on Pollen Puff, Showdown's FIXME, the
 //!   target's refusal of its heal), `-prepare`, Gen 1-4's `-notarget`, `-immune|p|[ohko]` and
 //!   `[from] ability: X` for `IMMUNE_ABILITIES`, `-block` for Ability Shield, Dynamax and Pastel
-//!   Veil, a strong weather's `-fail`. The bare `-fail` and `-immune` wait for their typed
-//!   reasons.
+//!   Veil, a strong weather's `-fail`.
+//! - E5h, second batch: the bare `-immune` (a type's, a move's own `onTryImmunity`, a status its
+//!   effect carries, a drop a Substitute keeps out, Rototiller's airborne, Telekinesis's
+//!   unliftable, Gen 7 Pollen Puff's ally), the absorbing abilities' where they took nothing,
+//!   `-fail|target|st` and Uproar's, `-fail|target|unboost` once for a `boost()`. The bare
+//!   `-fail` waits for `MoveFailed` to say whether and whom it names.
 //!
 //! `MESSAGES_DEBUG=1` prints each checkpoint's events, both engines'.
 
@@ -195,19 +199,29 @@ fn block_kind(detail: &str) -> Option<&'static str> {
 
 /// The abilities whose `-immune|p|[from] ability: X` is compared (E5h): a move's target's
 /// (`MoveBlocked`), a status's (`StatusBlocked`, the target's own). Not yet: Soundproof's, Good as
-/// Gold's and Sap Sipper's (Heal Bell's benched allies), the absorbing ones (no line where they
-/// absorb), Insomnia's and the others refusing Yawn too.
-const IMMUNE_ABILITIES: [&str; 11] = [
+/// Gold's and Sap Sipper's (Heal Bell's benched allies), Insomnia's and the others refusing Yawn
+/// too. An absorbing one says it only where it took nothing (`AbsorbReactionHandler`).
+const IMMUNE_ABILITIES: [&str; 21] = [
     "immune: Bulletproof",
     "immune: Comatose",
+    "immune: Dry Skin",
+    "immune: Earth Eater",
+    "immune: Flash Fire",
     "immune: Immunity",
     "immune: Levitate",
+    "immune: Lightning Rod",
     "immune: Limber",
+    "immune: Motor Drive",
     "immune: Oblivious",
     "immune: Overcoat",
+    "immune: Storm Drain",
     "immune: Sturdy",
     "immune: Thermal Exchange",
+    "immune: Volt Absorb",
+    "immune: Water Absorb",
     "immune: Water Bubble",
+    "immune: Well-Baked Body",
+    "immune: Wind Rider",
     "immune: Wonder Guard",
 ];
 
@@ -408,8 +422,33 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
         "prepare" if event["move"].as_str() != Some("Chilly Reception") => Some(("prepare", who())),
         // Gen 1-4 (Gen 5+ write `-fail`); Gen 1's names no one.
         "notarget" => Some(("notarget", who())),
+        // A bare `-immune`: a type's, a move's own (`onTryImmunity`), a status its effect carries.
+        "immune" if event["detail"].is_null() => Some(("immune", who())),
         "immune" => Some((immune_kind(event["detail"].as_str()?)?, who())),
+        // The status the effect carries, held already (`-fail|target|st`); an uproar keeping a
+        // sleep off (`-fail|target|slp|[from] Uproar`).
+        "fail"
+            if event["detail"].as_str().is_some_and(|detail| {
+                matches!(detail, "psn" | "tox" | "par" | "slp" | "brn" | "frz")
+            }) =>
+        {
+            Some(("fail status", who()))
+        }
+        "fail"
+            if event["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.starts_with("slp|[from] Uproar")) =>
+        {
+            Some(("fail uproar", who()))
+        }
         "block" => Some((block_kind(event["detail"].as_str()?)?, who())),
+        "fail"
+            if event["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.starts_with("unboost")) =>
+        {
+            Some(("unboost", who()))
+        }
         // A strong weather stopping a move (`-fail|user|move|[from] Desolate Land`).
         "fail"
             if event["detail"].as_str().is_some_and(|detail| {
@@ -593,6 +632,7 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                     None => return,
                 },
                 BlockReason::Ohko => "immune ohko",
+                BlockReason::Immune | BlockReason::Powder => "immune",
                 _ => return,
             };
             add(kind, Some(target.pokemon), 0);
@@ -688,6 +728,41 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             cause: Some(Cause::SideCondition(SideConditionKind::Safeguard)),
             ..
         } => add("move: Safeguard", Some(pokemon.pokemon), 0),
+        BattleEvent::StatusBlocked {
+            pokemon,
+            cause: None,
+            ..
+        } => add("immune", Some(pokemon.pokemon), 0),
+        // An ability or item keeping a drop off (`-fail|p|unboost|[from] …`), once for a
+        // `boost()`; Mirror Armor's is its `-ability` line, Flower Veil's a `-block`.
+        BattleEvent::StatChangeBlocked {
+            pokemon,
+            cause: Some(Cause::Ability { ability, .. }),
+            ..
+        } if !matches!(ability, AbilityId::MIRROR_ARMOR | AbilityId::FLOWER_VEIL) => {
+            add("unboost", Some(pokemon.pokemon), 0);
+        }
+        BattleEvent::StatChangeBlocked {
+            pokemon,
+            cause: Some(Cause::Item { .. }),
+            ..
+        } => add("unboost", Some(pokemon.pokemon), 0),
+        // An ability's drop a Substitute keeps out (Intimidate, Supersweet Syrup).
+        BattleEvent::StatChangeBlocked {
+            pokemon,
+            cause: Some(Cause::Volatile(VolatileConditionKind::Substitute)),
+            ..
+        } => add("immune", Some(pokemon.pokemon), 0),
+        BattleEvent::StatusBlocked {
+            pokemon,
+            cause: Some(Cause::Status(_)),
+            ..
+        } => add("fail status", Some(pokemon.pokemon), 0),
+        BattleEvent::StatusBlocked {
+            pokemon,
+            cause: Some(Cause::Volatile(VolatileConditionKind::Uproar)),
+            ..
+        } => add("fail uproar", Some(pokemon.pokemon), 0),
         // The target's own ability (`-immune|p|[from] ability: X`); Pastel Veil's, its holder's
         // too, is the ally's handler's (`-block|p|ability: Pastel Veil|[of] holder`).
         BattleEvent::StatusBlocked {

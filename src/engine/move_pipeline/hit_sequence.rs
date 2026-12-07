@@ -1579,11 +1579,23 @@ impl<'a> MovePipeline<'a> {
             crate::engine::HealInstead::Ally(_) => self.rules.hits.ally_heal_fails_at_full_hp,
         };
         if fails {
-            self.trace.push(TraceEvent::MoveFailed {
-                actor,
-                move_id: move_def.id,
-                reason: crate::engine::MoveFailReason::NoEffect,
-            });
+            // Gen 7 Pollen Puff's own `onHit`: an ally it cannot heal is `-immune` (`null`, no
+            // `-fail`); Present's full-HP target fails the move (R-M11-293).
+            if matches!(heal, crate::engine::HealInstead::Ally(_)) {
+                self.trace.push(TraceEvent::HitBlocked {
+                    actor,
+                    target,
+                    move_id: move_def.id,
+                    reason: crate::engine::HitBlockReason::MoveImmunity,
+                    shown: true,
+                });
+            } else {
+                self.trace.push(TraceEvent::MoveFailed {
+                    actor,
+                    move_id: move_def.id,
+                    reason: crate::engine::MoveFailReason::NoEffect,
+                });
+            }
             HitOutcome::NoEffect { target }
         } else {
             HitOutcome::Effect { target }

@@ -53,7 +53,11 @@ impl BattleContext<'_> {
     /// Telekinesis (`addVolatile('telekinesis')` and its `onStart`): Diglett, Dugtrio, Sandygast,
     /// Palossand and Mega Gengar cannot be lifted (`-immune`), nor a target Smack Down or Ingrain
     /// holds down; otherwise off the ground for three turns, refused while it lasts.
-    pub fn set_telekinesis(&mut self, target: PokemonId) -> Result<(), ConditionApplyError> {
+    pub fn set_telekinesis(
+        &mut self,
+        user: PokemonId,
+        target: PokemonId,
+    ) -> Result<(), ConditionApplyError> {
         let Some(pokemon) = self.state.pokemon(target) else {
             return Err(ConditionApplyError::InvalidTarget);
         };
@@ -63,8 +67,17 @@ impl BattleContext<'_> {
                     .iter()
                     .any(|immune| immune.same_species(species))
         });
-        if unliftable
-            || pokemon.volatiles.contains(VolatileConditionKind::SmackDown)
+        // The species' `-immune` (the condition's `onStart`, `null`); held down, its `false`.
+        if unliftable {
+            self.move_passes_over(
+                user,
+                target,
+                crate::ids::MoveId::TELEKINESIS,
+                crate::engine::HitBlockReason::MoveImmunity,
+            );
+            return Err(ConditionApplyError::Immune);
+        }
+        if pokemon.volatiles.contains(VolatileConditionKind::SmackDown)
             || pokemon.volatiles.contains(VolatileConditionKind::Ingrain)
         {
             return Err(ConditionApplyError::Immune);

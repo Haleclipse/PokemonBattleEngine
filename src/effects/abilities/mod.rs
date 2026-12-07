@@ -1318,9 +1318,10 @@ pub enum TypeChangeScope {
     AllMoves,
 }
 
-/// An absorbing ability's side effect after refusing a move (`absorb_reaction`).
-/// Showdown: part of `onTryHit`.
-pub type AbsorbReactionHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId);
+/// An absorbing ability's side effect after refusing a move (`absorb_reaction`), and whether it
+/// took: a heal, a boost, Flash Fire starting. One that did not says so (`-immune|p|[from]
+/// ability: X`); one that did, only its own line. Showdown: part of `onTryHit`.
+pub type AbsorbReactionHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId) -> bool;
 
 /// A reaction to a damaging hit with no `onDamagingHitOrder` (after the ordered ones).
 fn unordered_reaction(handler: crate::engine::DamagingHitReactionHandler) -> AbilityBehavior {

@@ -570,7 +570,7 @@ fn gen2_swagger_misses_a_maxed_attack_after_its_accuracy_roll() {
             arena.events(start).iter().any(|e| matches!(
                 e,
                 TraceEvent::HitBlocked {
-                    reason: HitBlockReason::MoveRule,
+                    reason: HitBlockReason::MissesMaxedAttack,
                     ..
                 }
             )),

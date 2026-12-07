@@ -56,6 +56,15 @@ pub fn supersweet_syrup(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     ctx.ability_activated(holder, AbilityId::SUPERSWEET_SYRUP);
     for foe in ctx.adjacent_foes(holder) {
         if ctx.has_volatile(foe, VolatileConditionKind::Substitute) {
+            // `-immune|foe`.
+            ctx.drop_shielded(
+                foe,
+                Stat::Evasion,
+                EffectSource::Ability {
+                    pokemon: holder,
+                    ability: AbilityId::SUPERSWEET_SYRUP,
+                },
+            );
             continue;
         }
         ctx.try_change_stat_stage(StatChangeRequest {

@@ -231,7 +231,7 @@ fn attract_needs_the_other_gender() {
             matches!(
                 e,
                 TraceEvent::HitBlocked {
-                    reason: HitBlockReason::MoveRule,
+                    reason: HitBlockReason::MoveImmunity,
                     ..
                 }
             )

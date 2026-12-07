@@ -26,7 +26,8 @@ impl MechanicPermissions {
 }
 
 /// The battle-time rules a format adds (DESIGN.md §45.7): switches the status pipeline and the
-/// battle's start read, never a move's or an ability's code.
+/// battle's start read, and what an event names (Beat Up Nicknames Mod, R-M11-286) — never what a
+/// move or an ability does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BattleClauses {
     /// Sleep Clause Mod: a foe's sleep is refused while one of the side's Pokémon still standing

@@ -32,9 +32,9 @@ fn absorb_try_hit(
 }
 
 /// The refusal's side effect: +1 Special Attack, announced as the ability when it lands.
-pub fn absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) {
+pub fn absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool {
     let Some(ability) = ctx.ability_of(holder) else {
-        return;
+        return false;
     };
     let result = ctx.try_change_stat_stage(StatChangeRequest {
         target: holder,
@@ -46,7 +46,9 @@ pub fn absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) {
         },
         cause: StatChangeCause::Ability,
     });
-    if matches!(result, StatChangeResult::Applied { .. }) {
+    let raised = matches!(result, StatChangeResult::Applied { .. });
+    if raised {
         ctx.ability_activated(holder, ability);
     }
+    raised
 }

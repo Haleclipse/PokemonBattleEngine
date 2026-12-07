@@ -356,7 +356,7 @@ fn leech_seed_drains_towards_the_seeders_position_and_grass_is_immune() {
         e,
         TraceEvent::HitBlocked {
             actor: A,
-            reason: pokemon_battle_engine::engine::HitBlockReason::MoveRule,
+            reason: pokemon_battle_engine::engine::HitBlockReason::MoveImmunity,
             ..
         }
     )));

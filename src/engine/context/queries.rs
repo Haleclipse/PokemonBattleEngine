@@ -52,18 +52,19 @@ impl<'a> BattleContext<'a> {
         };
         // An absorbing ability's refusal has its side effect here too (Water Absorb's heal), as
         // in the hit gate.
+        let mut shown = true;
         if let crate::engine::HitBlockReason::Ability(ability) = reason
             && let Some(absorb) =
                 crate::engine::ability_behavior(self.rules, ability).absorb_reaction
         {
-            absorb(self, target);
+            shown = !absorb(self, target);
         }
         self.trace.push(TraceEvent::HitBlocked {
             actor: user,
             target,
             move_id,
             reason,
-            shown: true,
+            shown,
         });
         true
     }
@@ -71,6 +72,42 @@ impl<'a> BattleContext<'a> {
     /// A field or side move's own `runEvent('TryHit')` on a Max Guard holder (Flower Shield, Gear
     /// Up, Magnetic Flux: `!pokemon.volatiles['maxguard'] || runEvent('TryHit', …)`): Max Guard
     /// refuses it (`-activate|target|move: Max Guard`), traced as a blocked hit.
+    /// A move passing over `target`, which it cannot affect, and saying so (`-immune`):
+    /// Rototiller over an airborne Pokémon, Telekinesis on one that cannot be lifted.
+    pub fn move_passes_over(
+        &mut self,
+        user: PokemonId,
+        target: PokemonId,
+        move_id: MoveId,
+        reason: crate::engine::HitBlockReason,
+    ) {
+        self.trace.push(TraceEvent::HitBlocked {
+            actor: user,
+            target,
+            move_id,
+            reason,
+            shown: true,
+        });
+    }
+
+    /// An ability's drop on a foe behind a Substitute, which it keeps out (`-immune|foe`):
+    /// Intimidate, Supersweet Syrup.
+    pub fn drop_shielded(
+        &mut self,
+        target: PokemonId,
+        stat: crate::state::Stat,
+        source: EffectSource,
+    ) {
+        self.trace.push(TraceEvent::StatChangeBlocked {
+            target,
+            stat,
+            stages: -1,
+            source,
+            reason: crate::engine::StatChangeBlockReason::Substitute,
+            shown_by: Some(EffectSource::Volatile(VolatileConditionKind::Substitute)),
+        });
+    }
+
     pub fn max_guard_refuses(
         &mut self,
         user: PokemonId,

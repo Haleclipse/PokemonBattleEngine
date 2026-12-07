@@ -38,8 +38,14 @@ pub enum HitBlockReason {
     Protect,
     Ability(AbilityId),
     Item(ItemId),
-    /// The move's own immunity check (`onTryImmunity`: Endeavor, Dream Eater, Synchronoise).
+    /// The move's own immunity check (`onTryImmunity`: Endeavor, Dream Eater, Synchronoise,
+    /// Attract on the same gender; `-immune`).
+    MoveImmunity,
+    /// The move's own `onTryHit` refusing the target (Yawn, Gastro Acid, Sky Drop's lift, Low
+    /// Kick on a Dynamaxed target; `-fail`).
     MoveRule,
+    /// Gen 2 Swagger against a maxed Attack (`onTryHit`, after the accuracy roll): `-miss|user`.
+    MissesMaxedAttack,
     /// A status move against a Substitute (unless it bypasses it).
     Substitute,
     /// Gen 2: a draining move misses a Pokémon behind a Substitute (`-miss`).
