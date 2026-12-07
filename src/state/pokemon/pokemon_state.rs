@@ -1,426 +1,28 @@
-use crate::ids::{AbilityId, ItemId, MoveId, MoveSlot, PokemonId, SideId, SpeciesId};
+//! `PokemonState`: one Pokémon as the battle holds it, and what the battle reads and writes of it.
+
 use serde::{Deserialize, Serialize};
 
 use crate::dex::PokemonType;
+use crate::ids::{AbilityId, ItemId, MoveId, MoveSlot, PokemonId, SideId, SpeciesId};
+use crate::inline_vec::InlineVec;
+use crate::state::conditions::VolatileState;
+use crate::state::history::PokemonHistory;
+use crate::state::types::PokemonTypes;
 
-use super::{PokemonHistory, PokemonTypes, VolatileState};
-use crate::inline_vec::{InlineItem, InlineVec};
-
-/// A Pokémon's move slots at most: four, as `MoveSlot` indexes them (a set naming more is
-/// refused, `SetError::TooManyMoves`).
-pub const MAX_MOVES: usize = 4;
-
-/// A Pokémon's move slots, inline (DESIGN.md §48.5).
-pub type MoveSlots = InlineVec<MoveSlotState, MAX_MOVES>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BattleStats {
-    pub attack: u16,
-    pub defense: u16,
-    pub special_attack: u16,
-    pub special_defense: u16,
-    pub speed: u16,
-}
-
-impl BattleStats {
-    /// One of the five in-battle stats (`None` for accuracy / evasion).
-    pub const fn get(&self, stat: Stat) -> Option<u16> {
-        match stat {
-            Stat::Attack => Some(self.attack),
-            Stat::Defense => Some(self.defense),
-            Stat::SpecialAttack => Some(self.special_attack),
-            Stat::SpecialDefense => Some(self.special_defense),
-            Stat::Speed => Some(self.speed),
-            Stat::Accuracy | Stat::Evasion => None,
-        }
-    }
-
-    pub fn set(&mut self, stat: Stat, value: u16) {
-        match stat {
-            Stat::Attack => self.attack = value,
-            Stat::Defense => self.defense = value,
-            Stat::SpecialAttack => self.special_attack = value,
-            Stat::SpecialDefense => self.special_defense = value,
-            Stat::Speed => self.speed = value,
-            Stat::Accuracy | Stat::Evasion => {}
-        }
-    }
-}
-
-impl Default for BattleStats {
-    fn default() -> Self {
-        Self {
-            attack: 100,
-            defense: 100,
-            special_attack: 100,
-            special_defense: 100,
-            speed: 100,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Stat {
-    Attack,
-    Defense,
-    SpecialAttack,
-    SpecialDefense,
-    Speed,
-    Accuracy,
-    Evasion,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StatStages {
-    pub attack: i8,
-    pub defense: i8,
-    pub special_attack: i8,
-    pub special_defense: i8,
-    pub speed: i8,
-    pub accuracy: i8,
-    pub evasion: i8,
-}
-
-impl StatStages {
-    pub fn get(&self, stat: Stat) -> i8 {
-        match stat {
-            Stat::Attack => self.attack,
-            Stat::Defense => self.defense,
-            Stat::SpecialAttack => self.special_attack,
-            Stat::SpecialDefense => self.special_defense,
-            Stat::Speed => self.speed,
-            Stat::Accuracy => self.accuracy,
-            Stat::Evasion => self.evasion,
-        }
-    }
-
-    pub fn set(&mut self, stat: Stat, value: i8) {
-        let slot = match stat {
-            Stat::Attack => &mut self.attack,
-            Stat::Defense => &mut self.defense,
-            Stat::SpecialAttack => &mut self.special_attack,
-            Stat::SpecialDefense => &mut self.special_defense,
-            Stat::Speed => &mut self.speed,
-            Stat::Accuracy => &mut self.accuracy,
-            Stat::Evasion => &mut self.evasion,
-        };
-        *slot = value;
-    }
-}
-
-/// A Pokémon's gender (Showdown `gender`: `M`, `F`, or `''` for a genderless one).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Gender {
-    Male,
-    Female,
-    Genderless,
-}
-
-impl Gender {
-    /// One male and one female (Attract, Captivate, Cute Charm's infatuation).
-    pub fn opposite(self, other: Self) -> bool {
-        matches!(
-            (self, other),
-            (Self::Male, Self::Female) | (Self::Female, Self::Male)
-        )
-    }
-
-    /// Both have a gender (Rivalry compares them only then).
-    pub fn both_gendered(self, other: Self) -> bool {
-        self != Self::Genderless && other != Self::Genderless
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NonVolatileStatus {
-    Burn,
-    Paralysis,
-    Poison,
-    Toxic,
-    Sleep,
-    Freeze,
-}
-
-/// Showdown's staleness (DESIGN.md §45.7): the Pokémon may be keeping the battle from ending.
-/// Endless Battle Clause reads it at each turn's end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Staleness {
-    /// Its own doing: it ate a restorative berry that an item change had given it.
-    Internal,
-    /// A foe's doing: a foe healed it, it ate a Leppa Berry that came from another Pokémon, or a
-    /// foe gave it an ability.
-    External,
-}
-
-/// Runtime metadata for a major status condition.
-///
-/// Keeping lifecycle state beside the status prevents Toxic/Sleep counters from becoming unrelated
-/// fields on `PokemonState`. More generation-specific counters can be added here without changing
-/// the public meaning of `PokemonState::status`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StatusState {
-    #[serde(with = "crate::snapshot::wire")]
-    pub kind: NonVolatileStatus,
-    pub turns_active: u8,
-    pub toxic_counter: u8,
-    pub sleep_turns_remaining: Option<u8>,
-    /// The sleep time rolled when the status was applied (Showdown `startTime`).
-    pub sleep_turns_rolled: Option<u8>,
-    /// Gen 3: the turns asleep spent on Snore / Sleep Talk since sleep last stopped the
-    /// Pokémon (Showdown `skippedTime`), given back as it switches in.
-    pub sleep_turns_skipped: u8,
-    /// The side of the Pokémon whose doing the status is (Showdown `statusState.source`):
-    /// Sleep Clause Mod counts a sleep a foe caused, not a Rest (DESIGN.md §45.7).
-    #[serde(with = "crate::snapshot::wire")]
-    pub inflicted_by: Option<crate::ids::SideId>,
-}
-
-impl StatusState {
-    pub const fn new(kind: NonVolatileStatus) -> Self {
-        Self {
-            kind,
-            turns_active: 0,
-            toxic_counter: 0,
-            sleep_turns_remaining: None,
-            sleep_turns_rolled: None,
-            sleep_turns_skipped: 0,
-            inflicted_by: None,
-        }
-    }
-
-    /// End-of-turn bookkeeping. The sleep counter is *not* touched here: Showdown decrements it
-    /// at BeforeMove (`before_move.rs`), and so does the engine; the toxic counter (Showdown
-    /// `stage`) advances when the poison damage itself runs, so a status set late in the
-    /// residual schedule (Toxic Orb) starts at 1/16 the next turn.
-    pub fn advance_turn(&mut self) {
-        self.turns_active = self.turns_active.saturating_add(1);
-    }
-}
-
-impl From<NonVolatileStatus> for StatusState {
-    fn from(value: NonVolatileStatus) -> Self {
-        Self::new(value)
-    }
-}
-
-/// A hard lock (`PokemonState::hard_lock`): the move, the condition holding the Pokémon to it,
-/// and the position the move aims at (a two-turn move's charge, a Rollout chain's first target).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MoveLock {
-    pub move_id: MoveId,
-    pub by: super::VolatileConditionKind,
-    pub target: Option<crate::ids::PositionId>,
-}
-
-/// Mimic's rewrite of the move slots (Showdown `moveSlots` after `mimic`, DESIGN.md §42.3): the
-/// slots the Pokémon battles with. Only the slots in `rewritten` are new in Showdown
-/// (`moveSlots[i] = {…}`); the others are the own slots themselves — `clearVolatile`'s
-/// `baseMoveSlots.slice()` shares them — so what is spent from them this stint stays when the
-/// overlay goes (`PokemonState::drop_move_overlay`, DESIGN.md R-M8-54).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MoveOverlay {
-    pub slots: MoveSlots,
-    pub rewritten: InlineVec<usize, MAX_MOVES>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MoveSlotState {
-    #[serde(with = "crate::snapshot::wire")]
-    pub move_id: MoveId,
-    pub pp: u8,
-    pub max_pp: u8,
-    /// Showdown `moveSlot.used`: the Pokémon spent PP on this move since it came in (Last
-    /// Resort).
-    pub used: bool,
-    /// Showdown `moveSlot.target` where it is not the move's own: a Mimic's or Sketch's copy
-    /// of a use whose `onModifyMove` aimed it elsewhere (a non-Ghost's Curse: its user). The
-    /// request reads it — whether a target is chosen —, the move itself does not.
-    #[serde(with = "crate::snapshot::wire")]
-    pub target: Option<crate::rules::TargetPattern>,
-}
-
-impl InlineItem for MoveSlotState {
-    const FILLER: Self = MoveSlotState::new(MoveId(0), 0);
-}
-
-impl MoveSlotState {
-    pub const fn new(move_id: MoveId, pp: u8) -> Self {
-        Self {
-            move_id,
-            pp,
-            used: false,
-            max_pp: pp,
-            target: None,
-        }
-    }
-}
-
-/// Showdown `abilityState`: what the Pokémon's ability keeps between events. Entering the field
-/// starts it over (`switchIn`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AbilityState {
-    /// Gorilla Tactics: the move it locked the Pokémon into (`choiceLock`).
-    #[serde(with = "crate::snapshot::wire")]
-    pub choice_lock: Option<MoveId>,
-    /// Trace: still looking for an ability to copy (`seek`); every `Update` looks again.
-    pub trace_seek: bool,
-    /// Gen 9 Protean / Libero changed the holder's type this stint (`abilityState.protean`).
-    pub protean_used: bool,
-    /// Supreme Overlord: the side's fainted Pokémon when it came in, at most 5 (`fallen`).
-    pub fallen: u8,
-    /// Slow Start: the turn ends left before it wears off (`counter`); 0 once over.
-    pub slow_start: u8,
-    /// Unnerve, As One: started since the Pokémon came in (`unnerved`); while it is, foes eat
-    /// no berries.
-    pub unnerved: bool,
-    /// Berserk, Anger Shell: a move that strikes once has hurt the Pokémon and its
-    /// `AfterMoveSecondary` has not come yet (`!checkedBerserk`, `!checkedAngerShell`); until
-    /// it does, the Pokémon eats no healing berry.
-    pub hp_berries_wait: bool,
-    /// Neutralizing Gas: its `End` has run (`ending`) — it suppresses nothing more until the
-    /// holder comes in again.
-    pub ending: bool,
-    /// Gluttony: a Neutralizing Gas ending started it again and took its flag down
-    /// (`abilityState.gluttony = false`): its pinch berries wait for a quarter of the HP until the
-    /// holder takes damage (`onDamage` sets the flag) or the ability starts anew (R-M11-41).
-    pub gluttony_waits: bool,
-    /// Cud Chew: the berry the Pokémon ate and the turn ends left before it eats it again
-    /// (`berry`, `counter`).
-    #[serde(with = "crate::snapshot::wire")]
-    pub cud_chew: Option<(ItemId, u8)>,
-    /// Ripen: the berry the Pokémon last ate was a resist berry (`berryWeaken`); the next hit
-    /// it takes is halved again, which uses the note up.
-    pub berry_weaken: bool,
-    /// Disguise / Ice Face (Showdown `effectState.busted`): a move has broken the forme that
-    /// takes hits whole, and the `Update` has not put it back (DESIGN.md §43.4).
-    pub busted: bool,
-    /// Embody Aspect (Showdown `abilityState.embodied`, DESIGN.md §44.6): the Ogerpon `-Tera`
-    /// forme has raised its stat this stint on the field — the entry resets the ability state
-    /// (`switchIn`'s `initEffectState`), so coming back raises it again.
-    pub embodied: bool,
-    /// Opportunist: the raises its foes got since it last copied them (`boosts`).
-    pub opportunist: KeptRaises,
-    /// Showdown `abilityState.effectOrder`: when this state was started, in the battle's order
-    /// (`BattleState::restart_ability_state`). Handlers of equal speed in a fast-exit event
-    /// (`compareRedirectOrder`: Lightning Rod, Follow Me) run the earlier-started first.
-    pub effect_order: u32,
-}
-
-/// Raises kept to be copied later (Opportunist's `effectState.boosts`): by stat, in the order
-/// the stats first came, each the sum of what was kept of it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeptRaises {
-    #[serde(with = "crate::snapshot::wire")]
-    raises: [Option<(Stat, i8)>; 7],
-}
-
-impl KeptRaises {
-    /// Keep `stages` more of `stat`.
-    pub fn add(&mut self, stat: Stat, stages: i8) {
-        for slot in &mut self.raises {
-            match slot {
-                Some((kept, sum)) if *kept == stat => {
-                    *sum = sum.saturating_add(stages);
-                    return;
-                }
-                None => {
-                    *slot = Some((stat, stages));
-                    return;
-                }
-                Some(_) => {}
-            }
-        }
-    }
-
-    /// The raises kept, in order, leaving none.
-    pub fn take(&mut self) -> Vec<(Stat, i8)> {
-        std::mem::take(&mut self.raises)
-            .into_iter()
-            .flatten()
-            .collect()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.raises[0].is_none()
-    }
-}
-
-/// Showdown `itemState`: what the Pokémon's held item keeps between events. Entering the field
-/// starts it over (`switchIn`), and so does losing the item (`useItem`, `eatItem`:
-/// `clearEffectState`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ItemState {
-    /// Mirror Herb: the raises the holder's foes got, by stat in the order they first came
-    /// (`boosts`); the herb is ready once it kept one (`ready`).
-    #[serde(with = "crate::snapshot::wire")]
-    pub kept_raises: Vec<(Stat, i8)>,
-    /// Eject Pack: a stage of the holder's went down (`eject`).
-    pub eject: bool,
-    /// Booster Energy: its `onStart` ran since the holder came in (`started`); until then its
-    /// `onUpdate` does nothing.
-    pub started: bool,
-}
-
-/// What Transform copied from its target (Showdown `transformInto`, DESIGN.md §41.7): read in
-/// place of the Pokémon's own values while it stays on the field, and written to by whatever
-/// changes them meanwhile (Soak, Skill Swap, Power Split, PP spent); leaving drops it
-/// (`clearVolatile`). Boosts, critical-hit volatiles and Gen 1's modified stats are copied into
-/// the Pokémon's own fields, which leaving clears anyway.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TransformState {
-    /// The Pokémon it transformed into.
-    #[serde(with = "crate::snapshot::wire")]
-    pub into: PokemonId,
-    #[serde(with = "crate::snapshot::wire")]
-    pub species: Option<SpeciesId>,
-    /// The target's types before Roost took Flying out (`roost.typeWas`).
-    pub types: PokemonTypes,
-    /// The five stored stats; HP stays the Pokémon's own.
-    pub stats: BattleStats,
-    /// Gen 3+ the target's ability; Gen 1-2 the Pokémon's own (no abilities).
-    #[serde(with = "crate::snapshot::wire")]
-    pub ability: AbilityId,
-    /// The target's moves with Transform's PP (`TransformRules::max_pp`).
-    pub moves: MoveSlots,
-    /// Gen 2-4 the target's Hidden Power; Gen 5+ the Pokémon's own.
-    #[serde(with = "crate::snapshot::wire")]
-    pub hidden_power: (PokemonType, u8),
-}
-
-/// One forme the Pokémon's species can take (DESIGN.md §43.1), with the values its set gives
-/// it — Showdown's `setSpecies` computes them as the forme changes (`spreadModify(
-/// species.baseStats, set)`); the team builder computes them once (`dex::build_pokemon`), so a
-/// forme change needs no dex.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Forme {
-    #[serde(with = "crate::snapshot::wire")]
-    pub species: SpeciesId,
-    pub types: PokemonTypes,
-    /// The five stored stats the set gives this forme.
-    pub stats: BattleStats,
-    /// The max HP the set gives this forme (a permanent forme change's `updateMaxHp`).
-    pub max_hp: u16,
-    /// The forme's first ability (Showdown `species.abilities['0']`): a permanent forme change
-    /// gives it.
-    #[serde(with = "crate::snapshot::wire")]
-    pub first_ability: AbilityId,
-    /// The forme a battle-only forme goes back to (Showdown `battleOnly` / `changesFrom`).
-    #[serde(with = "crate::snapshot::wire")]
-    pub changes_from: Option<SpeciesId>,
-    /// It is a mega forme (Showdown `isMega`, DESIGN.md §44.3): what a Mega Stone's or Mega
-    /// Rayquaza's `canMegaEvo` looks for.
-    pub mega: bool,
-    /// The move this forme needs (Showdown `requiredMove`; Mega Rayquaza only).
-    #[serde(with = "crate::snapshot::wire")]
-    pub required_move: Option<crate::ids::MoveId>,
-}
+use super::ability::AbilityState;
+use super::forme::{Forme, TransformState};
+use super::gender::Gender;
+use super::item::ItemState;
+use super::move_slots::{MAX_MOVES, MoveLock, MoveOverlay, MoveSlotState, MoveSlots};
+use super::stats::{BattleStats, Stat, StatStages};
+use super::status::{NonVolatileStatus, Staleness, StatusState};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PokemonState {
     /// Read-only: `BattleState` keeps an id → index table, so the id must not change after
     /// construction. Every other field is public on purpose (see DESIGN.md §7.2).
     #[serde(with = "crate::snapshot::wire")]
-    id: PokemonId,
+    pub(super) id: PokemonId,
     #[serde(with = "crate::snapshot::wire")]
     pub side: SideId,
     pub level: u8,
@@ -1055,14 +657,14 @@ impl PokemonState {
         if let Some(move_id) = self.volatiles.two_turn_move() {
             return Some(MoveLock {
                 move_id,
-                by: super::VolatileConditionKind::TwoTurnMove,
+                by: crate::state::VolatileConditionKind::TwoTurnMove,
                 target: self.volatiles.two_turn_target(),
             });
         }
         if let Some((move_id, _, target)) = self.volatiles.rolling() {
             return Some(MoveLock {
                 move_id,
-                by: super::VolatileConditionKind::Rolling,
+                by: crate::state::VolatileConditionKind::Rolling,
                 target,
             });
         }
@@ -1070,7 +672,7 @@ impl PokemonState {
         if let Some(rampage) = self.volatiles.rampage() {
             return Some(MoveLock {
                 move_id: rampage.move_id,
-                by: super::VolatileConditionKind::Rampage,
+                by: crate::state::VolatileConditionKind::Rampage,
                 target: None,
             });
         }
@@ -1078,7 +680,7 @@ impl PokemonState {
         if self.volatiles.rage_lock().is_some() {
             return Some(MoveLock {
                 move_id: MoveId::RAGE,
-                by: super::VolatileConditionKind::Rage,
+                by: crate::state::VolatileConditionKind::Rage,
                 target: None,
             });
         }
@@ -1086,7 +688,7 @@ impl PokemonState {
         if self.volatiles.uproar().is_some() {
             return Some(MoveLock {
                 move_id: MoveId::UPROAR,
-                by: super::VolatileConditionKind::Uproar,
+                by: crate::state::VolatileConditionKind::Uproar,
                 target: None,
             });
         }
@@ -1095,7 +697,7 @@ impl PokemonState {
             .filter(|bide| bide.traps)
             .map(|_| MoveLock {
                 move_id: MoveId::BIDE,
-                by: super::VolatileConditionKind::Bide,
+                by: crate::state::VolatileConditionKind::Bide,
                 target: None,
             })
     }

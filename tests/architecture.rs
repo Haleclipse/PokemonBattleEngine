@@ -2598,7 +2598,7 @@ fn the_engine_never_reads_its_trace() {
 /// alone, as the trace is the caller's: no rule reads `knowledge`. The engine writes it as control
 /// goes back (`handed_back`) and reads it back only for the views and a snapshot
 /// (`engine/battle/engine.rs`, `engine/battle/knowledge.rs`); the state holds it
-/// (`state/battle.rs`, `state/knowledge.rs`).
+/// (`state/battle.rs`, `state/knowledge/`).
 #[test]
 fn the_engine_never_reads_its_knowledge() {
     fn scan(dir: &std::path::Path, offenders: &mut Vec<String>) {
@@ -2610,7 +2610,9 @@ fn the_engine_never_reads_its_knowledge() {
                 && !path.ends_with("engine/battle/engine.rs")
                 && !path.ends_with("engine/battle/knowledge.rs")
                 && !path.ends_with("state/battle.rs")
-                && !path.ends_with("state/knowledge.rs")
+                && !path
+                    .parent()
+                    .is_some_and(|dir| dir.ends_with("state/knowledge"))
             {
                 let source = std::fs::read_to_string(&path).expect("read");
                 if source.contains(".knowledge") {
