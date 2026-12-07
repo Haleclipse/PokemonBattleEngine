@@ -2,7 +2,9 @@
 //! (`modified_move_cow`), PrepareHit's power (`prepared_move`: Fling, Natural Gift, Parental
 //! Bond), Shell Side Arm's category by estimate, Beat Up's members, Terrain Pulse's type.
 
-use super::*;
+use crate::engine;
+
+use super::{environment, stats};
 
 /// The move as its `onPrepareHit` handlers leave it, once the targets are known. The move's
 /// own first: Fling's power from the item it throws (`fling_item`) and the item's status or
@@ -23,7 +25,7 @@ pub fn prepared_move(
 ) -> crate::dex::ResolvedMove {
     if let Some(pokemon) = state.pokemon(user) {
         if move_def.behavior.fling
-            && let Some((_, item, power)) = fling_item(state, rules, pokemon)
+            && let Some((_, item, power)) = engine::fling_item(state, rules, pokemon)
         {
             move_def.base_power = power;
             let embargoed = rules.conditions.items.embargo_stops_flung_effects
@@ -65,14 +67,14 @@ pub fn prepared_move(
             }
         }
         if move_def.behavior.natural_gift
-            && let Some((_, gift)) = natural_gift_berry(state, rules, pokemon)
+            && let Some((_, gift)) = engine::natural_gift_berry(state, rules, pokemon)
         {
             move_def.base_power = gift.power;
         }
     }
     let bond = state
         .pokemon(user)
-        .is_some_and(|pokemon| ability_handler(state, rules, pokemon, |b| b.parental_bond))
+        .is_some_and(|pokemon| engine::ability_handler(state, rules, pokemon, |b| b.parental_bond))
         // `!(move.isZ || move.isMax)`: a Z-powered move strikes once (DESIGN.md §44.4), and so
         // does a Z-Move or a Max Move a custom game put in a slot (R-M8-80).
         && !state.active_move.is_some_and(|active| active.z_powered)
@@ -99,7 +101,7 @@ pub(crate) fn weather_ball_type(
     user: crate::ids::PokemonId,
 ) -> Option<crate::dex::PokemonType> {
     use crate::dex::PokemonType;
-    Some(match weather_for(state, rules, user)? {
+    Some(match engine::weather_for(state, rules, user)? {
         crate::state::WeatherKind::Sun => PokemonType::Fire,
         crate::state::WeatherKind::Rain => PokemonType::Water,
         crate::state::WeatherKind::Sandstorm => PokemonType::Rock,
@@ -148,7 +150,7 @@ pub(crate) fn modified_move_cow<'a>(
         Some(OwnType::UserSpecies(types)) => {
             if let Some((_, move_type)) = types
                 .iter()
-                .find(|(species, _)| species_of(pokemon) == Some(*species))
+                .find(|(species, _)| engine::species_of(pokemon) == Some(*species))
             {
                 modified.to_mut().move_type = *move_type;
             }
@@ -187,7 +189,7 @@ pub(crate) fn modified_move_cow<'a>(
             }
         }
         Some(OwnType::NaturalGift) => {
-            if let Some((_, gift)) = natural_gift_berry(state, rules, pokemon) {
+            if let Some((_, gift)) = engine::natural_gift_berry(state, rules, pokemon) {
                 modified.to_mut().move_type = gift.move_type;
             }
         }
@@ -236,7 +238,8 @@ pub(crate) fn modified_move_cow<'a>(
         .contains(crate::state::SideConditionKind::WaterPledge)
     {
         let serene =
-            ability_handler(state, rules, pokemon, |b| b.secondary_chance_multiplier).is_some();
+            engine::ability_handler(state, rules, pokemon, |b| b.secondary_chance_multiplier)
+                .is_some();
         for secondary in &mut modified.to_mut().secondaries {
             if serene
                 && secondary.effect
@@ -311,7 +314,7 @@ pub(crate) fn modified_move_cow<'a>(
     // `onModifyType` / `onModifyMove`: the Stellar type and the all-adjacent-foes target belong
     // to Terapagos-Stellar itself; only the category needs it Terastallized.
     let stellar_species = move_def.behavior.tera_starstorm
-        && species_of(pokemon) == Some(crate::ids::SpeciesId::TERAPAGOS_STELLAR);
+        && engine::species_of(pokemon) == Some(crate::ids::SpeciesId::TERAPAGOS_STELLAR);
     let stellar_user = stellar_species && pokemon.terastallized.is_some();
     if move_def.behavior.tera_blast {
         if let Some(tera) = pokemon.terastallized {
@@ -371,7 +374,7 @@ pub(crate) fn modified_move_cow<'a>(
         modified = std::borrow::Cow::Owned(made_physical(modified.into_owned()));
     }
     let mut changer = None;
-    if let Some(change) = ability_handler(state, rules, pokemon, |b| b.modify_type) {
+    if let Some(change) = engine::ability_handler(state, rules, pokemon, |b| b.modify_type) {
         // A Dynamaxed user's move is a Max Move's base: every type changer's `onModifyType` lets
         // it through whatever its own type (`|| this.activeMove?.isMax`), and its Max Move follows
         // the new type — a Refrigerate holder's Weather Ball is Max Hailstorm (R-M11-95).
@@ -415,8 +418,8 @@ pub(crate) fn modified_move_cow<'a>(
         };
         if applies {
             modified.to_mut().move_type = change.to;
-            if ability_handler(state, rules, pokemon, |b| b.type_change_boost) {
-                changer = Some(raw_ability(pokemon));
+            if engine::ability_handler(state, rules, pokemon, |b| b.type_change_boost) {
+                changer = Some(engine::raw_ability(pokemon));
             }
         }
     }
@@ -456,7 +459,7 @@ pub(crate) fn modified_move_cow<'a>(
         };
     }
     // The user's ability editing the move (`onModifyMove` as data), on its final type.
-    if let Some(edit) = ability_handler(state, rules, pokemon, |b| b.move_edit) {
+    if let Some(edit) = engine::ability_handler(state, rules, pokemon, |b| b.move_edit) {
         if edit.ignore_evasion {
             modified.to_mut().stat_sources.ignore_evasion = true;
         }
@@ -530,7 +533,7 @@ pub(crate) fn modified_move_cow<'a>(
     }
     // The user's item editing the move (`onModifyMove` as data), after the ability: Loaded
     // Dice works on the hits Skill Link left (Showdown counts them in `hitStepMoveHitLoop`).
-    if let Some(edit) = item_handler(state, rules, user, |b| b.move_edit) {
+    if let Some(edit) = engine::item_handler(state, rules, user, |b| b.move_edit) {
         if edit.punch_no_contact && modified.flags.punch {
             modified.to_mut().flags.contact = false;
         }
@@ -574,7 +577,7 @@ pub(crate) fn modified_move_cow<'a>(
     }
     // Infiltrator (`move.infiltrates`): from Gen 6 a Substitute lets the move through like a
     // `bypasssub` one (Showdown `substitute`'s `onTryPrimaryHit`).
-    if ability_handler(state, rules, pokemon, |b| b.infiltrates)
+    if engine::ability_handler(state, rules, pokemon, |b| b.infiltrates)
         && rules.conditions.substitute_honors_infiltrates
     {
         modified.to_mut().flags.bypass_substitute = true;
@@ -620,7 +623,7 @@ pub(crate) fn active_holder(
             state
                 .pokemon(id)
                 .filter(|pokemon| !pokemon.is_fainted())
-                .and_then(|pokemon| ability_running_with(state, rules, pokemon, &pick))
+                .and_then(|pokemon| engine::ability_running_with(state, rules, pokemon, &pick))
                 .map(|ability| (id, ability))
         })
         .next()

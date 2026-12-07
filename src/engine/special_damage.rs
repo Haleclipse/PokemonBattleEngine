@@ -2,7 +2,7 @@
 //! …), Gen 1's Counter, the record a retaliation answers, Psywave, a binding move's, the moves
 //! that heal instead.
 
-use super::*;
+use super::damage::DamageAmount;
 
 /// Damage that bypasses the formula (DESIGN.md §22.6): fixed damage, or a one-hit KO's.
 /// `None` for an ordinary damaging move.

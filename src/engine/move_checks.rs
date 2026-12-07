@@ -1,7 +1,11 @@
 //! Whether a move may be used and may touch its target (DESIGN.md §15.5): the move's own
 //! conditions (`try_use_holds`), immunities, powder, Prankster, the holders' TryHit.
 
-use super::*;
+use crate::engine;
+
+use super::context::{EffectSource, TryHitContext};
+use super::damage::{HitBlockReason, TryHitResult};
+use super::{special_damage, user_hp_below};
 
 /// Whether a move's `onTry` lets it go ahead (Fake Out: only the user's first move action since
 /// it came in, Showdown `activeMoveActions`; Dark Void: only Darkrai; Poltergeist: only against
@@ -21,16 +25,18 @@ pub fn try_use_holds(
         crate::effects::moves::TryUse::UserHpBelowTarget => user_hp_below(state, user, target),
         crate::effects::moves::TryUse::UserSpecies(species) => state
             .pokemon(user)
-            .is_some_and(|pokemon| species_of(pokemon) == Some(species)),
+            .is_some_and(|pokemon| engine::species_of(pokemon) == Some(species)),
         crate::effects::moves::TryUse::UserSpeciesFamily(species) => {
             state.pokemon(user).is_some_and(|pokemon| {
-                species_of(pokemon).is_some_and(|battling| battling.same_species(species))
+                engine::species_of(pokemon).is_some_and(|battling| battling.same_species(species))
             })
         }
         crate::effects::moves::TryUse::TargetHoldsItem => target
             .and_then(|target| state.pokemon(target))
             .is_some_and(|target| target.held_item.is_some()),
-        crate::effects::moves::TryUse::InWeather(kind) => field_weather(state, rules) == Some(kind),
+        crate::effects::moves::TryUse::InWeather(kind) => {
+            engine::field_weather(state, rules) == Some(kind)
+        }
         crate::effects::moves::TryUse::TargetProtected => target
             .and_then(|target| state.pokemon(target))
             .is_some_and(|target| {
@@ -58,7 +64,7 @@ pub fn try_use_holds(
                 queued.priority > 0 && queued.category != crate::dex::MoveCategory::Status
             }),
         crate::effects::moves::TryUse::StrikesBack(kind) => {
-            retaliation_record(state, rules, user, kind).is_some()
+            special_damage::retaliation_record(state, rules, user, kind).is_some()
         }
         crate::effects::moves::TryUse::OtherMovesUsed => {
             state.pokemon(user).is_some_and(|pokemon| {
@@ -79,13 +85,13 @@ pub fn try_use_holds(
         crate::effects::moves::TryUse::UserHoldsBerry => state
             .pokemon(user)
             .and_then(|pokemon| pokemon.held_item)
-            .is_some_and(|item| item_behavior(rules, item).is_berry),
+            .is_some_and(|item| engine::item_behavior(rules, item).is_berry),
         crate::effects::moves::TryUse::UserAteBerry => state
             .pokemon(user)
             .is_some_and(|pokemon| pokemon.history.ate_berry),
         crate::effects::moves::TryUse::UserAsleep => state.pokemon(user).is_some_and(|pokemon| {
             pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
-                || has_ability(state, rules, pokemon, crate::ids::AbilityId::COMATOSE)
+                || engine::has_ability(state, rules, pokemon, crate::ids::AbilityId::COMATOSE)
         }),
     }
 }
@@ -111,7 +117,7 @@ pub fn move_immune(
             user_hp_below(state, user, Some(target))
         }
         crate::effects::moves::TryImmunity::TargetAsleep => {
-            let asleep = counts_as_asleep(state, rules, foe);
+            let asleep = engine::counts_as_asleep(state, rules, foe);
             let behind_substitute = rules.hits.dream_eater_substitute_immune
                 && foe
                     .volatiles
@@ -185,13 +191,14 @@ pub fn powder_holds(
     }
     // Overcoat (`onTryHitPriority` 1) before Safety Goggles (default priority): a holder of both
     // shows its ability (R-M11-210).
-    if ability_handler(state, rules, p, |b| b.weather_and_powder_immune) {
+    if engine::ability_handler(state, rules, p, |b| b.weather_and_powder_immune) {
         return Some(EffectSource::Ability {
             pokemon,
             ability: crate::engine::raw_ability(p),
         });
     }
-    if let Some((item, _)) = held_item_with(state, rules, pokemon, |b| b.weather_and_powder_immune)
+    if let Some((item, _)) =
+        engine::held_item_with(state, rules, pokemon, |b| b.weather_and_powder_immune)
     {
         return Some(EffectSource::Item { pokemon, item });
     }
@@ -212,7 +219,7 @@ pub fn prankster_immune(
     };
     rules.action_order.prankster_dark_immunity
         && boosted
-        && has_ability(state, rules, user, crate::ids::AbilityId::PRANKSTER)
+        && engine::has_ability(state, rules, user, crate::ids::AbilityId::PRANKSTER)
         && user.side != foe.side
         && crate::engine::types_of(state, rules, foe).contains(crate::dex::PokemonType::Dark)
 }
@@ -231,7 +238,7 @@ pub fn holders_try_hit(
     if let Some(reason) = ability_try_hit(state, rules, user, target, move_def) {
         return Some(reason);
     }
-    let (_, item) = held_item_with(state, rules, target, |b| b.try_hit.is_some())?;
+    let (_, item) = engine::held_item_with(state, rules, target, |b| b.try_hit.is_some())?;
     let mut ctx = TryHitContext::new(state, rules, user, target, move_def);
     match crate::effects::items::try_hit(item, &mut ctx) {
         TryHitResult::Blocked(reason) => Some(reason),
@@ -250,7 +257,10 @@ pub(crate) fn ability_try_hit(
 ) -> Option<HitBlockReason> {
     let pokemon = state.pokemon(target)?;
     let mut ctx = TryHitContext::new(state, rules, user, target, move_def);
-    match crate::effects::abilities::try_hit(ability_handlers(state, rules, pokemon), &mut ctx) {
+    match crate::effects::abilities::try_hit(
+        engine::ability_handlers(state, rules, pokemon),
+        &mut ctx,
+    ) {
         TryHitResult::Blocked(reason) => Some(reason),
         _ => None,
     }

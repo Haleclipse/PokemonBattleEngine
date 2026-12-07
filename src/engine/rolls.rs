@@ -1,7 +1,7 @@
 //! A hit's critical roll and the move's secondaries' rolls (DESIGN.md §22): the stage and
 //! chance, what withholds a secondary (Sheer Force, Shield Dust, a Substitute), its chance.
 
-use super::*;
+use crate::engine;
 
 /// How a hit's critical-hit check goes (DESIGN.md §22.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,12 +36,12 @@ pub fn critical_roll(
     let Some(pokemon) = state.pokemon(attacker) else {
         return CriticalRoll::Never;
     };
-    let item_boost = item_handler(state, rules, attacker, |b| b.crit_ratio_boost);
-    let ability_boost = ability_handler(state, rules, pokemon, |b| b.crit_ratio_boost);
+    let item_boost = engine::item_handler(state, rules, attacker, |b| b.crit_ratio_boost);
+    let ability_boost = engine::ability_handler(state, rules, pokemon, |b| b.crit_ratio_boost);
     // A species' own item (Leek, Stick, Lucky Punch): +2, or in Gen 2 the whole ratio (the
     // gen2 mod's `return 3` at priority −1; pokecrystal jumps straight to the tally).
-    let species_stages = item_handler(state, rules, attacker, |b| b.species_crit_boost)
-        .and_then(|boost| boost.stages_for(item_species(rules, pokemon)));
+    let species_stages = engine::item_handler(state, rules, attacker, |b| b.species_crit_boost)
+        .and_then(|boost| boost.stages_for(engine::item_species(rules, pokemon)));
     // The critical-hit volatiles' `onModifyCritRatio`: Focus Energy and Dragon Cheer add
     // stages, Laser Focus makes it 5 (certain).
     let focus_energy = pokemon
@@ -74,7 +74,9 @@ pub fn critical_roll(
         foe.has_status(crate::state::NonVolatileStatus::Poison)
             || foe.has_status(crate::state::NonVolatileStatus::Toxic)
     });
-    let ratio = if poisoned && ability_handler(state, rules, pokemon, |b| b.crit_against_poisoned) {
+    let ratio = if poisoned
+        && engine::ability_handler(state, rules, pokemon, |b| b.crit_against_poisoned)
+    {
         ratio.max(5)
     } else {
         ratio
@@ -151,7 +153,7 @@ pub fn secondary_roll(
             .is_none_or(|target| !target.history.stats_raised_this_turn),
         Some(crate::dex::SecondaryRequirement::UserSpecies(species)) => state
             .pokemon(actor)
-            .is_none_or(|user| species_of(user) != Some(species)),
+            .is_none_or(|user| engine::species_of(user) != Some(species)),
     };
     if unmet {
         return SecondaryRoll::Skipped;
@@ -160,7 +162,7 @@ pub fn secondary_roll(
     // its roll; a user-directed one stays, and so does a binding move's own trap.
     if secondary.in_secondaries
         && secondary.target == crate::dex::SecondaryTarget::Target
-        && shields_secondaries(state, rules, affected)
+        && engine::shields_secondaries(state, rules, affected)
     {
         return SecondaryRoll::Skipped;
     }
@@ -231,7 +233,7 @@ pub fn effective_secondary_chance(
 ) -> u16 {
     let multiplier = state
         .pokemon(actor)
-        .and_then(|p| ability_handler(state, rules, p, |b| b.secondary_chance_multiplier))
+        .and_then(|p| engine::ability_handler(state, rules, p, |b| b.secondary_chance_multiplier))
         .unwrap_or(1);
     base_basis_points.saturating_mul(multiplier).min(10_000)
 }

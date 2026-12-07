@@ -4,9 +4,11 @@
 //! (`volatile_locks.rs`) nor a trap (`volatile_traps.rs`); their kinds are in
 //! `volatile_kinds.rs`.
 
-use super::*;
-use crate::ids::{ItemId, MoveId, PokemonId, PositionId};
 use serde::{Deserialize, Serialize};
+
+use crate::ids::{ItemId, MoveId, PokemonId, PositionId};
+
+use super::volatile_kinds::{BideState, ProtectKind, VolatileCondition, VolatileConditionKind};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VolatileState {

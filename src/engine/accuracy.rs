@@ -2,7 +2,9 @@
 //! modifiers on the way (stages, Unaware, Micle Berry, Gravity, No Guard), Lock-On's and
 //! Minimize's sure hits, one-hit KO moves' block.
 
-use super::*;
+use crate::engine;
+
+use super::{context, damage, power, special_damage, stats};
 
 /// The chance, in basis points, that `attacker`'s move with `base_accuracy` hits `target` right
 /// now (accuracy and evasion stages applied; `None` = never misses). 10 000 or more means no
@@ -30,11 +32,11 @@ pub fn accuracy_roll(
     target: crate::ids::PokemonId,
     move_def: &crate::dex::ResolvedMove,
 ) -> Option<(u16, u16)> {
-    if recharge_sleep_bug(state, rules, target, move_def)
+    if engine::recharge_sleep_bug(state, rules, target, move_def)
         || no_guard(state, rules, attacker, target)
         // Lock-On / Mind Reader (§15.14).
         || context::locked_on(state, rules, attacker, target)
-        || gen1_bound_by(state, rules, target, attacker)
+        || special_damage::gen1_bound_by(state, rules, target, attacker)
         // Gen 3+ Pursuit's `onModifyMove`: a Pokémon switching out is not missed (§15.11).
         || (move_def.behavior.sure_hit_on_switching && state.called_back == Some(target))
         || minimized_sure_hit(state, rules, target, move_def)
@@ -108,7 +110,7 @@ pub fn accuracy_roll(
     if let Some(foe) = state.pokemon(target)
         && move_def.category == crate::dex::MoveCategory::Status
         && base.is_some()
-        && let Some(accuracy) = ability_handler(state, rules, foe, |b| b.status_accuracy)
+        && let Some(accuracy) = engine::ability_handler(state, rules, foe, |b| b.status_accuracy)
     {
         base = Some(accuracy);
     }
@@ -142,7 +144,7 @@ pub(crate) fn unaware_ignores(
         && state
             .pokemon(holder)
             .filter(|p| !(rules.stats.unaware_needs_hp && p.is_fainted()))
-            .is_some_and(|p| ability_handler(state, rules, p, |b| b.unaware))
+            .is_some_and(|p| engine::ability_handler(state, rules, p, |b| b.unaware))
 }
 
 /// The accuracy modifiers of `attacker`'s move on `target` (Showdown `ModifyAccuracy`, the
@@ -181,31 +183,31 @@ fn accuracy_modifiers(
         };
     add(
         &mut modifiers,
-        ability_handler(state, rules, user, |b| b.accuracy_boost)
+        engine::ability_handler(state, rules, user, |b| b.accuracy_boost)
             .and_then(|boost| boost.modifier_for(state, rules, attacker, target, move_def)),
     );
     add(
         &mut modifiers,
-        ability_handler(state, rules, foe, |b| b.evasion_boost)
+        engine::ability_handler(state, rules, foe, |b| b.evasion_boost)
             .and_then(|boost| boost.modifier_for(state, rules, target, attacker, move_def)),
     );
     for ally in state.side(user.side).active.iter().flatten() {
         if let Some(modifier) = state
             .pokemon(*ally)
             .filter(|p| !p.is_fainted())
-            .and_then(|p| ability_handler(state, rules, p, |b| b.ally_accuracy_boost))
+            .and_then(|p| engine::ability_handler(state, rules, p, |b| b.ally_accuracy_boost))
         {
             modifiers.chain = damage::chain_modifiers(modifiers.chain, modifier);
         }
     }
     add(
         &mut modifiers,
-        item_handler(state, rules, target, |b| b.evasion_boost)
+        engine::item_handler(state, rules, target, |b| b.evasion_boost)
             .and_then(|boost| boost.modifier_for(state, rules, target, attacker, move_def)),
     );
     add(
         &mut modifiers,
-        item_handler(state, rules, attacker, |b| b.accuracy_boost)
+        engine::item_handler(state, rules, attacker, |b| b.accuracy_boost)
             .and_then(|boost| boost.modifier_for(state, rules, attacker, target, move_def)),
     );
     steps.sort_by_key(|modifier| modifier.step);
@@ -271,7 +273,7 @@ pub fn no_guard(
     [attacker, target].into_iter().any(|id| {
         state.active_position(id, &rules.topology).is_some()
             && state.pokemon(id).is_some_and(|p| {
-                !p.is_fainted() && ability_handler(state, rules, p, |b| b.no_guard)
+                !p.is_fainted() && engine::ability_handler(state, rules, p, |b| b.no_guard)
             })
     })
 }
