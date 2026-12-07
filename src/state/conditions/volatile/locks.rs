@@ -4,11 +4,11 @@
 
 use crate::ids::{MoveId, PokemonId, PositionId};
 
-use super::volatile::VolatileState;
-use super::volatile_kinds::{
+use super::kinds::{
     BideState, ROLLOUT_STORED_UP_TO, RampageState, UproarState, VolatileCondition,
     VolatileConditionKind,
 };
+use super::volatile_state::VolatileState;
 
 impl VolatileState {
     /// Starts a two-turn move's charge, out of reach where `hides` says while it lasts; a

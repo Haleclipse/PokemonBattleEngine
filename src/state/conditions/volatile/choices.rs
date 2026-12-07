@@ -3,8 +3,8 @@
 
 use crate::ids::MoveId;
 
-use super::volatile::VolatileState;
-use super::volatile_kinds::{VolatileCondition, VolatileConditionKind};
+use super::kinds::{VolatileCondition, VolatileConditionKind};
+use super::volatile_state::VolatileState;
 
 impl VolatileState {
     pub fn set_taunt(&mut self, turns: u8) -> bool {

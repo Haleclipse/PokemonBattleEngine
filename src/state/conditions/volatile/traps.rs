@@ -3,8 +3,8 @@
 
 use crate::ids::{MoveId, PokemonId};
 
-use super::volatile::VolatileState;
-use super::volatile_kinds::{VolatileCondition, VolatileConditionKind};
+use super::kinds::{VolatileCondition, VolatileConditionKind};
+use super::volatile_state::VolatileState;
 
 impl VolatileState {
     pub fn set_partially_trapped(&mut self, source: PokemonId, move_id: MoveId, turns: u8) -> bool {
