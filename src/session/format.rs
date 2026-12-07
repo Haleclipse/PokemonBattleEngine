@@ -122,6 +122,7 @@ pub fn format_switches(
             freeze_clause_mod: table.has("freezeclausemod"),
             mega_rayquaza_clause: table.has("megarayquazaclause"),
             endless_battle_clause: table.has("endlessbattleclause"),
+            beat_up_nicknames_mod: table.has("beatupnicknamesmod"),
         },
         // Showdown `Battle`: `reportExactHP = !!format.debug` (no target format is), then Exact
         // HP Mod's and HP Percentage Mod's `onBegin`; `getHealth` shares percentages from Gen 7

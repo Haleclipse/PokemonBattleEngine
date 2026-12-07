@@ -345,22 +345,23 @@ pub(crate) fn set_status(
         {
             return blocked_shown(trace, target, status, source, reason, shown_by);
         }
+        // A move with no secondary effect that does not carry the status (`effect.status`):
+        // Psycho Shift's, Rest's.
+        let plain_move = matches!(
+            source,
+            EffectSource::Move {
+                move_id: crate::ids::MoveId::PSYCHO_SHIFT | crate::ids::MoveId::REST,
+                ..
+            }
+        );
         // Safeguard (`onSetStatus`): what someone else inflicts. Its line (`-activate|p|move:
-        // Safeguard`) for Synchronize's or a move with no secondary effect: the status it carries,
-        // Psycho Shift's.
+        // Safeguard`) for Synchronize's or a move with no secondary effect.
         if super::protections::safeguard_refuses(
             state,
             target,
             super::protections::Culprit::of(state, rules, source, target),
         ) {
-            let psycho_shift = matches!(
-                source,
-                EffectSource::Move {
-                    move_id: crate::ids::MoveId::PSYCHO_SHIFT,
-                    ..
-                }
-            );
-            let shown_by = (ctx.carried() || psycho_shift)
+            let shown_by = (ctx.carried() || plain_move)
                 .then_some(EffectSource::SideCondition(SideConditionKind::Safeguard));
             return blocked_shown(
                 trace,
@@ -371,13 +372,22 @@ pub(crate) fn set_status(
                 shown_by,
             );
         }
+        // Its line (`-activate|p|move: X Terrain`, R-M11-286): Misty Terrain's for the status the
+        // effect carries or Yawn's sleep; Electric Terrain's for Yawn's sleep or a move with no
+        // secondary effect.
         if let Some(terrain) = terrain_prevention(&ctx) {
-            return blocked(
+            let yawn = matches!(
+                source,
+                EffectSource::Volatile(crate::state::VolatileConditionKind::Yawn)
+            );
+            let shown = yawn || ctx.carried() || (terrain == TerrainKind::Electric && plain_move);
+            return blocked_shown(
                 trace,
                 target,
                 status,
                 source,
                 StatusBlockReason::Terrain(terrain),
+                shown.then_some(EffectSource::Terrain(terrain)),
             );
         }
         if let Some(reason) = clause_refuses(state, rules, target, status, inflicted_by) {

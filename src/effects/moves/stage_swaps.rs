@@ -33,6 +33,8 @@ pub fn haze(
 ) -> Result<(), ConditionApplyError> {
     let rules = ctx.rules().conditions().haze;
     let source = by(user, MoveId::HAZE);
+    // Gen 1's `-activate|user|move: Haze` (later ones' `-clearallboost`).
+    ctx.move_activated(user, MoveId::HAZE, None);
     for pokemon in ctx.active_pokemon() {
         ctx.clear_stages(pokemon, source);
         if rules.cures_statuses {

@@ -646,8 +646,10 @@ impl<'a> BattleContext<'a> {
             }
             return false;
         }
-        // Each side's `-item` line shows what it got; one given nothing, its `-enditem|holder|
-        // item|[silent]|[from] move: Trick` that it holds nothing.
+        // `-activate|user|move: Trick|[of] target` (Switcheroo's too), then each side's `-item`
+        // line shows what it got; one given nothing, its `-enditem|holder|item|[silent]|[from]
+        // move: Trick` that it holds nothing.
+        self.move_activated(user, move_id, Some(target));
         for (receiver, gets, from, had) in [
             (target, my_item, user, your_item),
             (user, your_item, target, my_item),

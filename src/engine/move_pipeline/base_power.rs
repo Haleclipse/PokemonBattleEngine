@@ -468,6 +468,12 @@ impl<'a> MovePipeline<'a> {
                 chance.denominator,
             )
         {
+            // `-activate|user|move: Fickle Beam`.
+            self.trace.push(TraceEvent::MoveActivated {
+                pokemon: actor,
+                move_id: move_def.id,
+                of: None,
+            });
             participants.push((
                 0,
                 ModifierSource::Move(move_def.id),

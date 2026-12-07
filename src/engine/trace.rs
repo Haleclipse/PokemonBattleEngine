@@ -639,10 +639,12 @@ pub enum TraceEvent {
         seen: bool,
     },
     /// The item named itself as it took effect on its holder (Showdown `-item|holder|item`: an
-    /// Air Balloon as its holder comes in or receives it).
+    /// Air Balloon as its holder comes in or receives it), or `by` named it (Poltergeist's
+    /// `-activate|target|move: Poltergeist|item`).
     ItemAnnounced {
         holder: PokemonId,
         item: crate::ids::ItemId,
+        by: Option<EffectSource>,
     },
     /// A swap left the holder empty-handed, which a line shows (Trick's `-enditem|holder|item|
     /// [silent]|[from] move: Trick` for the side given nothing; its takes say nothing).
@@ -856,6 +858,35 @@ pub enum TraceEvent {
         pokemon: PokemonId,
         kind: FieldConditionKind,
     },
+    /// A move said what it did, beyond its own line (Showdown `-activate|p|move: X|[of] q`):
+    /// Gen 2-4 Beat Up's member for each hit (`of`), Trick and Switcheroo's trade, Heal Bell and
+    /// Aromatherapy's cure, Haze, Power and Guard Split, Speed Swap (`of` the target), Tidy Up
+    /// that cleared something, Fickle Beam's doubled power.
+    MoveActivated {
+        pokemon: PokemonId,
+        move_id: MoveId,
+        of: Option<PokemonId>,
+    },
+    /// `move_id` (Feint, Shadow Force, Hyperspace Hole …) took down `target`'s protection or its
+    /// side's guards (Showdown `hitStepBreakProtect`: `-activate|target|move: Feint`, others'
+    /// `…|[broken]`). A Z-Move going through is `ProtectBroken`'s.
+    ProtectionLifted {
+        target: PokemonId,
+        move_id: MoveId,
+    },
+    /// Magnitude's magnitude, drawn as the move started (`-activate|p|move: Magnitude|N`, after
+    /// its line).
+    MagnitudeDrawn {
+        pokemon: PokemonId,
+        magnitude: u8,
+    },
+    /// A terrain kept something off `pokemon` and said so (Showdown `-activate|p|move: Misty
+    /// Terrain`: a status move's confusion; `move: Electric Terrain`: Yawn). A status it keeps
+    /// off is `StatusBlocked`'s.
+    TerrainActivated {
+        pokemon: PokemonId,
+        terrain: TerrainKind,
+    },
     /// A side condition kept something off `pokemon` and said so (Showdown `-activate|p|move:
     /// Safeguard`: a status move's confusion or Yawn refused). Sticky Web catching an entrant is
     /// `EntryHazardTriggered`'s.
@@ -1000,6 +1031,10 @@ impl TraceEvent {
             | Self::PerishCounted { .. }
             | Self::FieldConditionActivated { .. }
             | Self::SideConditionActivated { .. }
+            | Self::MoveActivated { .. }
+            | Self::MagnitudeDrawn { .. }
+            | Self::ProtectionLifted { .. }
+            | Self::TerrainActivated { .. }
             | Self::AbilityActivated { .. }
             | Self::AbilityAtWork { .. }
             | Self::AbilityChanged { .. }
@@ -1418,7 +1453,7 @@ impl TraceEvent {
                 identified.then_some(Disclosure::ItemShown(*holder, *item)),
                 Some(Disclosure::AbilityShown(*by, crate::ids::AbilityId::FRISK)),
             ],
-            Self::ItemAnnounced { holder, item } => {
+            Self::ItemAnnounced { holder, item, .. } => {
                 one(Some(Disclosure::ItemShown(*holder, *item)))
             }
             // Harvest's `-item|holder|berry|[from] ability: Harvest` names it (R-M10-40).

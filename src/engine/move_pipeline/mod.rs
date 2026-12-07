@@ -113,6 +113,8 @@ pub(crate) struct MovePipeline<'a> {
     hit_count: u8,
     /// What the move drew as it started (Magnitude's power, Present's power or heal).
     drawn: Option<crate::effects::moves::DrawnPower>,
+    /// Magnitude's magnitude, said after the move's line (`MagnitudeDrawn`).
+    magnitude: Option<u8>,
     /// The user's ability that retyped the move and boosts it (`typeChangerBoosted`).
     type_changer: Option<crate::ids::AbilityId>,
     /// The move that moved this action up the queue (Showdown `sourceEffect`: Round).
@@ -308,6 +310,7 @@ impl<'a> MovePipeline<'a> {
             hit: 1,
             hit_count: 1,
             drawn: None,
+            magnitude: None,
             type_changer: None,
             prioritized_by: None,
             original_target: None,

@@ -169,6 +169,8 @@ impl BattleEngine {
                 .end_volatile(outgoing, VolatileConditionKind::DestinyBond);
         }
         self.state.called_back = Some(outgoing);
+        // `-activate|outgoing|move: Pursuit` once, before the first pursuer to act.
+        let mut announced = false;
         for source in pursuers {
             if rules.destiny_bond == PursuitDestinyBond::EndsWhenOutsped
                 && self
@@ -197,6 +199,13 @@ impl BattleEngine {
             }
             if self.state.pokemon(source).is_none_or(|p| p.is_fainted()) {
                 continue;
+            }
+            if !announced {
+                announced = true;
+                self.trace.push(TraceEvent::VolatileActivated {
+                    pokemon: outgoing,
+                    kind: VolatileConditionKind::Pursuit,
+                });
             }
             let (Some(slot), Some(position)) = (
                 self.state.pokemon(source).and_then(|p| {

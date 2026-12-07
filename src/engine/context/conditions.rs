@@ -395,7 +395,7 @@ impl<'a> BattleContext<'a> {
         source: PokemonId,
         culprit: crate::engine::protections::Culprit,
         time: ConfusionTime,
-        safeguard_shown: bool,
+        by_status_move: bool,
     ) -> Result<(), ConditionApplyError> {
         let Some(pokemon) = self.state.pokemon(target).filter(|p| !p.is_fainted()) else {
             return Err(ConditionApplyError::InvalidTarget);
@@ -409,7 +409,7 @@ impl<'a> BattleContext<'a> {
         }
         // Safeguard (`onTryAddVolatile`), before the duration is drawn: someone else's doing.
         if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
-            if safeguard_shown {
+            if by_status_move {
                 self.trace.push(TraceEvent::SideConditionActivated {
                     pokemon: target,
                     kind: crate::state::SideConditionKind::Safeguard,
@@ -423,6 +423,13 @@ impl<'a> BattleContext<'a> {
             && self.state.field.terrain.map(|t| t.kind) == Some(TerrainKind::Misty)
             && self.terrain_covers(target)
         {
+            // A status move's own: `-activate|p|move: Misty Terrain` (R-M11-286).
+            if by_status_move {
+                self.trace.push(TraceEvent::TerrainActivated {
+                    pokemon: target,
+                    terrain: TerrainKind::Misty,
+                });
+            }
             return Err(ConditionApplyError::Immune);
         }
         let time = match time {
@@ -481,6 +488,11 @@ impl<'a> BattleContext<'a> {
         if self.state.field.terrain.map(|t| t.kind) == Some(TerrainKind::Electric)
             && self.terrain_covers(target)
         {
+            // `-activate|p|move: Electric Terrain` (R-M11-286).
+            self.trace.push(TraceEvent::TerrainActivated {
+                pokemon: target,
+                terrain: TerrainKind::Electric,
+            });
             return Err(ConditionApplyError::Immune);
         }
         let source_side = self.state.pokemon(source).map(|pokemon| pokemon.side);

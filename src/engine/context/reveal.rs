@@ -44,8 +44,10 @@ impl<'a> BattleContext<'a> {
     }
 
     /// `item` names itself on `holder` (Showdown `-item|holder|item`: an Air Balloon's `onStart`).
-    pub fn announce_item(&mut self, holder: PokemonId, item: ItemId) {
-        self.trace.push(TraceEvent::ItemAnnounced { holder, item });
+    /// `holder`'s `item` named, by itself or by what `by` says (`ItemAnnounced`).
+    pub fn announce_item(&mut self, holder: PokemonId, item: ItemId, by: Option<EffectSource>) {
+        self.trace
+            .push(TraceEvent::ItemAnnounced { holder, item, by });
     }
 
     /// Frisk names `holder`'s item, whatever sets it aside (Showdown reads `target.item`).
@@ -72,6 +74,15 @@ impl<'a> BattleContext<'a> {
     pub fn ability_activated(&mut self, source: PokemonId, ability: AbilityId) {
         self.trace
             .push(TraceEvent::AbilityActivated { source, ability });
+    }
+
+    /// `pokemon`'s move says what it did (`MoveActivated`).
+    pub fn move_activated(&mut self, pokemon: PokemonId, move_id: MoveId, of: Option<PokemonId>) {
+        self.trace.push(TraceEvent::MoveActivated {
+            pokemon,
+            move_id,
+            of,
+        });
     }
 
     /// The ability is at work, shown to no one but its holder's side (`AbilityAtWork`).

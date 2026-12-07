@@ -1385,7 +1385,7 @@ pub fn primal_reversion(ctx: &mut BattleContext<'_>, holder: PokemonId) {
             item,
         },
     ) {
-        ctx.announce_item(holder, item);
+        ctx.announce_item(holder, item, None);
     }
 }
 

@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "id": "gen4ubers-beat-up-names-no-one-under-the-nicknames-mod",
+  "notes": [
+    "Gen 4 Ubers: Nidoran-F's Beat Up hits four times; the format's Beat Up Nicknames Mod keeps Showdown's gen4 Beat Up from naming the members (no -activate|p|move: Beat Up|[of] member), and the engine's MoveActivated named them (local Nightly 20261207-135051, minimized; R-M11-286)",
+    "promoted from m9-gen4ubers-s1092-017-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 4,
+    "mode": "singles",
+    "format": "gen4ubers"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Shaymin",
+        "species": "Shaymin-Sky",
+        "ability": "Serene Grace",
+        "moves": [
+          "Psych Up",
+          "Endeavor"
+        ],
+        "nature": "Bashful",
+        "gender": "",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 0,
+          "atk": 84,
+          "def": 128,
+          "spa": 144,
+          "spd": 36,
+          "spe": 116
+        },
+        "ivs": {
+          "hp": 2,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Larvitar",
+        "species": "Larvitar",
+        "ability": "Guts",
+        "moves": [
+          "Sleep Talk"
+        ],
+        "nature": "Relaxed",
+        "gender": "M",
+        "shiny": false,
+        "level": 33,
+        "evs": {
+          "hp": 92,
+          "atk": 0,
+          "def": 0,
+          "spa": 128,
+          "spd": 148,
+          "spe": 140
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 19
+        }
+      },
+      {
+        "label": "Deoxys",
+        "species": "Deoxys-Attack",
+        "ability": "Pressure",
+        "moves": [
+          "Fling"
+        ],
+        "nature": "Timid",
+        "gender": "",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 148,
+          "atk": 12,
+          "def": 84,
+          "spa": 0,
+          "spd": 72,
+          "spe": 192
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 20,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      }
+    ],
+    "p2": [
+      {
+        "label": "Walrein",
+        "species": "Walrein",
+        "ability": "Ice Body",
+        "moves": [
+          "Ice Fang",
+          "Signal Beam"
+        ],
+        "nature": "Relaxed",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 112,
+          "atk": 0,
+          "def": 100,
+          "spa": 160,
+          "spd": 12,
+          "spe": 124
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 9,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Nidoran-F",
+        "species": "Nidoran-F",
+        "ability": "Rivalry",
+        "moves": [
+          "Beat Up"
+        ],
+        "nature": "Brave",
+        "gender": "",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 24,
+          "atk": 164,
+          "def": 0,
+          "spa": 228,
+          "spd": 60,
+          "spe": 32
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 3,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 134652",
+    "p2": "team 254316"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      37465,
+      1092,
+      1017,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Psych Up",
+      "p2": "move Ice Fang"
+    },
+    {
+      "p1": "move Endeavor",
+      "p2": "move Signal Beam"
+    },
+    {
+      "p1": "switch Larvitar"
+    },
+    {
+      "p1": "switch Deoxys",
+      "p2": "switch Nidoran-F"
+    },
+    {
+      "p1": "move Fling",
+      "p2": "move Beat Up"
+    }
+  ]
+}

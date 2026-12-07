@@ -126,6 +126,10 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
             | TraceEvent::PerishCounted { .. }
             | TraceEvent::FieldConditionActivated { .. }
             | TraceEvent::SideConditionActivated { .. }
+            | TraceEvent::MoveActivated { .. }
+            | TraceEvent::MagnitudeDrawn { .. }
+            | TraceEvent::ProtectionLifted { .. }
+            | TraceEvent::TerrainActivated { .. }
             | TraceEvent::EntryHazardTriggered {
                 kind: SideConditionKind::StickyWeb,
                 ..
@@ -753,10 +757,10 @@ impl Renderer<'_> {
                     }
                 }
             }
-            TraceEvent::ItemAnnounced { holder, item } => BattleEvent::ItemShown {
+            TraceEvent::ItemAnnounced { holder, item, by } => BattleEvent::ItemShown {
                 pokemon: id(holder),
                 item: *item,
-                cause: None,
+                cause: by.and_then(|by| cause(&by)),
             },
             TraceEvent::ItemRestored {
                 holder,
@@ -891,6 +895,30 @@ impl Renderer<'_> {
                     kind: *kind,
                 }
             }
+            TraceEvent::MoveActivated {
+                pokemon,
+                move_id,
+                of,
+            } => BattleEvent::MoveActivated {
+                pokemon: id(pokemon),
+                move_id: *move_id,
+                // A benched Beat Up member is named to its own side only.
+                of: of
+                    .filter(|of| self.knows(eye, *of) || self.at(*of).is_some())
+                    .map(|of| id(&of)),
+            },
+            TraceEvent::TerrainActivated { pokemon, terrain } => BattleEvent::TerrainActivated {
+                pokemon: id(pokemon),
+                terrain: *terrain,
+            },
+            TraceEvent::ProtectionLifted { target, move_id } => BattleEvent::ProtectionLifted {
+                pokemon: id(target),
+                move_id: *move_id,
+            },
+            TraceEvent::MagnitudeDrawn { pokemon, magnitude } => BattleEvent::MagnitudeDrawn {
+                pokemon: id(pokemon),
+                magnitude: *magnitude,
+            },
             TraceEvent::SideConditionActivated { pokemon, kind } => {
                 BattleEvent::SideConditionActivated {
                     pokemon: id(pokemon),

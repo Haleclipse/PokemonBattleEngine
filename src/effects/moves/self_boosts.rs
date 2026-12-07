@@ -85,6 +85,10 @@ pub fn tidy_up(
         cleared |= ctx.end_volatile(pokemon, VolatileConditionKind::Substitute);
     }
     cleared |= ctx.tidy_up_hazards(user);
+    // `-activate|user|move: Tidy Up` when something went, before the boosts.
+    if cleared {
+        ctx.move_activated(user, MoveId::TIDY_UP, None);
+    }
     let raised = raise(ctx, user, MoveId::TIDY_UP, &[Stat::Attack, Stat::Speed]);
     if raised || cleared {
         Ok(())

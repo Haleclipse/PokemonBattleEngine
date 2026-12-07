@@ -178,6 +178,13 @@ impl MovePipeline<'_> {
             called_by: self.call.map(|frame| frame.source),
             own_move,
         });
+        // Magnitude's `onUseMoveMessage`: `-activate|user|move: Magnitude|N`.
+        if let Some(magnitude) = self.magnitude.take() {
+            self.trace.push(TraceEvent::MagnitudeDrawn {
+                pokemon: actor,
+                magnitude,
+            });
+        }
         if let Some(z) = self.z_power.take() {
             self.spend_z_power(actor, &z);
         }

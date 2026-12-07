@@ -11,7 +11,7 @@ use crate::state::FieldConditionKind;
 /// (`singleEvent` asks `ignoringItem()`), as the engine runs no item handler of it.
 pub fn start(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     if !ctx.field_has(FieldConditionKind::Gravity) {
-        ctx.announce_item(holder, ItemId::AIR_BALLOON);
+        ctx.announce_item(holder, ItemId::AIR_BALLOON, None);
     }
 }
 

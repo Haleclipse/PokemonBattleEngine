@@ -3,7 +3,7 @@
 //! Speed Swap trades Speed, Power Trick swaps the user's own Attack and Defense.
 
 use crate::engine::{BattleContext, ConditionApplyError};
-use crate::ids::PokemonId;
+use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
 use crate::state::{Stat, VolatileConditionKind};
 
@@ -14,11 +14,13 @@ fn the_target(targets: &[ResolvedTarget]) -> Result<PokemonId, ConditionApplyErr
     }
 }
 
-/// Both Pokémon take the average (floored) of their stored `stats`.
+/// Both Pokémon take the average (floored) of their stored `stats` (`-activate|user|move:
+/// X|[of] target`).
 fn split(
     ctx: &mut BattleContext<'_>,
     user: PokemonId,
     targets: &[ResolvedTarget],
+    move_id: MoveId,
     stats: [Stat; 2],
 ) -> Result<(), ConditionApplyError> {
     let target = the_target(targets)?;
@@ -29,6 +31,7 @@ fn split(
         ctx.set_stored_stat(target, stat, average);
         ctx.set_stored_stat(user, stat, average);
     }
+    ctx.move_activated(user, move_id, Some(target));
     Ok(())
 }
 
@@ -37,7 +40,13 @@ pub fn power_split(
     user: PokemonId,
     targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
-    split(ctx, user, targets, [Stat::Attack, Stat::SpecialAttack])
+    split(
+        ctx,
+        user,
+        targets,
+        MoveId::POWER_SPLIT,
+        [Stat::Attack, Stat::SpecialAttack],
+    )
 }
 
 pub fn guard_split(
@@ -45,7 +54,13 @@ pub fn guard_split(
     user: PokemonId,
     targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
-    split(ctx, user, targets, [Stat::Defense, Stat::SpecialDefense])
+    split(
+        ctx,
+        user,
+        targets,
+        MoveId::GUARD_SPLIT,
+        [Stat::Defense, Stat::SpecialDefense],
+    )
 }
 
 /// Speed Swap: the user and the target trade stored Speed.
@@ -61,6 +76,7 @@ pub fn speed_swap(
     );
     ctx.set_stored_stat(target, Stat::Speed, mine);
     ctx.set_stored_stat(user, Stat::Speed, theirs);
+    ctx.move_activated(user, MoveId::SPEED_SWAP, Some(target));
     Ok(())
 }
 

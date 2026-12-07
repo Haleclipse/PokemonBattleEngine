@@ -174,6 +174,32 @@ pub enum BattleEvent {
         pokemon: PokemonAt,
         kind: FieldConditionKind,
     },
+    /// `pokemon`'s move said what it did (Showdown `-activate|p|move: X|[of] q`): Gen 2-4 Beat
+    /// Up's member for each hit (`of`, to its own side only while benched), Trick and
+    /// Switcheroo's trade, Heal Bell and Aromatherapy's cure, Haze, Power and Guard Split, Speed
+    /// Swap (`of` the target), Tidy Up that cleared something, Fickle Beam's doubled power.
+    MoveActivated {
+        pokemon: PokemonAt,
+        move_id: MoveId,
+        of: Option<PokemonAt>,
+    },
+    /// `move_id` (Feint, Shadow Force, Hyperspace Hole …) took down `pokemon`'s protection or
+    /// its side's guards before hitting it.
+    ProtectionLifted {
+        pokemon: PokemonAt,
+        move_id: MoveId,
+    },
+    /// Magnitude's magnitude (4-10), drawn as the move started.
+    MagnitudeDrawn {
+        pokemon: PokemonAt,
+        magnitude: u8,
+    },
+    /// A terrain kept a status move's confusion (Misty Terrain) or Yawn (Electric Terrain) off
+    /// `pokemon`.
+    TerrainActivated {
+        pokemon: PokemonAt,
+        terrain: TerrainKind,
+    },
     /// A side condition acted on `pokemon` (Showdown `-activate|p|move: X`): Sticky Web caught
     /// it as it came in, Safeguard kept a status move's confusion or Yawn off it.
     SideConditionActivated {

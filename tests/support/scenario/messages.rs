@@ -17,6 +17,12 @@
 //!   held, Court Change, the abilities shown as they act (`ACTIVATED_ABILITIES`).
 //! - E5f, the side conditions': Sticky Web catching an entrant, Mist refusing a `boost()`'s drops
 //!   (once, none for a secondary effect), Safeguard refusing a status, confusion or Yawn.
+//! - E5g, the notices that had no trace: Pursuit, Destiny Bond, Gen 2's Rage building; the moves'
+//!   own (`MoveActivated`: Beat Up, Trick, Heal Bell, Haze, the splits …; Magnitude's number);
+//!   Feint's and the `[broken]` protections lifted; Misty and Electric Terrain's refusals;
+//!   Poltergeist reading the item. Not compared: Celebrate's and Struggle's lines (their move
+//!   lines say it all), and Own Tempo's, Insomnia's, Vital Spirit's and Gooey's (their `-immune`,
+//!   `-fail` and `-ability` show the ability too: with the `-fail` / `-immune` comparison).
 //!
 //! `MESSAGES_DEBUG=1` prints each checkpoint's events, both engines'.
 
@@ -28,7 +34,9 @@ use pokemon_battle_engine::events::{
 };
 use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use pokemon_battle_engine::spec::Generation;
-use pokemon_battle_engine::state::{FieldConditionKind, SideConditionKind, VolatileConditionKind};
+use pokemon_battle_engine::state::{
+    FieldConditionKind, SideConditionKind, TerrainKind, VolatileConditionKind,
+};
 use serde_json::Value;
 
 use super::log::who_from_text;
@@ -180,8 +188,11 @@ pub(super) fn compare_messages(
             },
             None => None,
         };
-        // A hit count's number; Perish Song's count, off `perishN`.
+        // A hit count's number; Perish Song's count, off `perishN`; Magnitude's magnitude.
         let count = match kind {
+            "move: Magnitude" => event["args"][2]
+                .as_str()
+                .and_then(|magnitude| magnitude.parse().ok()),
             "perish" => event["args"][1]
                 .as_str()
                 .and_then(|effect| effect.strip_prefix("perish"))
@@ -203,7 +214,7 @@ pub(super) fn compare_messages(
             let (kind, pokemon, count) = key;
             report.divergences.push(format!(
                 "{checkpoint}: messages: {kind} {pokemon:?}{} rust={rust} showdown={showdown}",
-                if matches!(kind, "hitcount" | "perish") {
+                if matches!(kind, "hitcount" | "perish" | "move: Magnitude") {
                     format!(" ×{count}")
                 } else {
                     String::new()
@@ -225,6 +236,13 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
             ) && event["args"][2].as_str() == Some("[damage]") =>
         {
             Some(("substitute", Some(who_from_text(&event["args"][0])?)))
+        }
+        // A protection taken down (`hitStepBreakProtect`): Feint's, the others' `[broken]`.
+        "activate"
+            if event["args"][1].as_str() == Some("move: Feint")
+                || event["args"][2].as_str() == Some("[broken]") =>
+        {
+            Some(("broken", Some(who_from_text(&event["args"][0])?)))
         }
         // Gen 2's Substitute stopping a status move (`-activate|p|Substitute|[block] move`).
         "activate"
@@ -357,6 +375,26 @@ fn activate_kind(effect: &str) -> Option<&'static str> {
         "move: Sticky Web" => "move: Sticky Web",
         "move: Mist" => "move: Mist",
         "move: Safeguard" => "move: Safeguard",
+        // E5g: Pursuit's on the Pokémon leaving, Destiny Bond's holder, Gen 2's Rage building
+        // (the oracle's gen2 Rage).
+        "move: Pursuit" => "move: Pursuit",
+        "move: Destiny Bond" => "move: Destiny Bond",
+        "move: Rage" => "move: Rage",
+        // The moves' own (`MoveActivated`, Magnitude's `MagnitudeDrawn`).
+        "move: Beat Up" => "move: Beat Up",
+        "move: Trick" => "move: Trick",
+        "move: Heal Bell" => "move: Heal Bell",
+        "move: Aromatherapy" => "move: Aromatherapy",
+        "move: Haze" => "move: Haze",
+        "move: Power Split" => "move: Power Split",
+        "move: Guard Split" => "move: Guard Split",
+        "move: Speed Swap" => "move: Speed Swap",
+        "move: Tidy Up" => "move: Tidy Up",
+        "move: Fickle Beam" => "move: Fickle Beam",
+        "move: Magnitude" => "move: Magnitude",
+        "move: Poltergeist" => "move: Poltergeist",
+        "move: Misty Terrain" => "move: Misty Terrain",
+        "move: Electric Terrain" => "move: Electric Terrain",
         // Orichalcum Pulse setting the sun (`-activate|p|Orichalcum Pulse|[source]`).
         "Orichalcum Pulse" => "ability: Orichalcum Pulse",
         effect => {
@@ -405,6 +443,11 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             VolatileConditionKind::Confusion => add("confusion", Some(pokemon.pokemon), 0),
             VolatileConditionKind::Attract => add("attract", Some(pokemon.pokemon), 0),
             VolatileConditionKind::Bide => add("bide", Some(pokemon.pokemon), 0),
+            VolatileConditionKind::Pursuit => add("move: Pursuit", Some(pokemon.pokemon), 0),
+            VolatileConditionKind::DestinyBond => {
+                add("move: Destiny Bond", Some(pokemon.pokemon), 0);
+            }
+            VolatileConditionKind::Rage => add("move: Rage", Some(pokemon.pokemon), 0),
             _ => {}
         },
         BattleEvent::VolatileStarted { pokemon, kind, .. } => match kind {
@@ -453,6 +496,39 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             add(kind, Some(pokemon.pokemon), 0);
         }
         BattleEvent::SideConditionsSwapped => add("move: Court Change", None, 0),
+        // Gen 2's Heal Bell and Gen 3-4's Aromatherapy write `-cureteam`, Gen 2+'s Haze
+        // `-clearallboost`: not compared there.
+        BattleEvent::MoveActivated {
+            pokemon, move_id, ..
+        } => {
+            let kind = match move_id {
+                MoveId::BEAT_UP => "move: Beat Up",
+                MoveId::TRICK | MoveId::SWITCHEROO => "move: Trick",
+                MoveId::HEAL_BELL if generation >= Generation::Gen3 => "move: Heal Bell",
+                MoveId::AROMATHERAPY if generation >= Generation::Gen5 => "move: Aromatherapy",
+                MoveId::HAZE if generation == Generation::Gen1 => "move: Haze",
+                MoveId::POWER_SPLIT => "move: Power Split",
+                MoveId::GUARD_SPLIT => "move: Guard Split",
+                MoveId::SPEED_SWAP => "move: Speed Swap",
+                MoveId::TIDY_UP => "move: Tidy Up",
+                MoveId::FICKLE_BEAM => "move: Fickle Beam",
+                _ => return,
+            };
+            add(kind, Some(pokemon.pokemon), 0);
+        }
+        BattleEvent::ProtectionLifted { pokemon, .. } => add("broken", Some(pokemon.pokemon), 0),
+        BattleEvent::ItemShown {
+            pokemon,
+            cause:
+                Some(Cause::Move {
+                    move_id: MoveId::POLTERGEIST,
+                    ..
+                }),
+            ..
+        } => add("move: Poltergeist", Some(pokemon.pokemon), 0),
+        BattleEvent::MagnitudeDrawn { pokemon, magnitude } => {
+            add("move: Magnitude", Some(pokemon.pokemon), magnitude);
+        }
         BattleEvent::SideConditionActivated { pokemon, kind } => {
             let kind = match kind {
                 SideConditionKind::StickyWeb => "move: Sticky Web",
@@ -466,6 +542,19 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             cause: Some(Cause::SideCondition(SideConditionKind::Safeguard)),
             ..
         } => add("move: Safeguard", Some(pokemon.pokemon), 0),
+        BattleEvent::StatusBlocked {
+            pokemon,
+            cause: Some(Cause::Terrain(terrain)),
+            ..
+        }
+        | BattleEvent::TerrainActivated { pokemon, terrain } => {
+            let kind = match terrain {
+                TerrainKind::Misty => "move: Misty Terrain",
+                TerrainKind::Electric => "move: Electric Terrain",
+                _ => return,
+            };
+            add(kind, Some(pokemon.pokemon), 0);
+        }
         BattleEvent::StatChangeBlocked {
             pokemon,
             cause:

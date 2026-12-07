@@ -40,6 +40,10 @@ pub struct BattleClauses {
     /// ends. A side whose team started with the means to cycle restorative berries loses; otherwise
     /// it is a tie.
     pub endless_battle_clause: bool,
+    /// Beat Up Nicknames Mod: Gen 3-4 Beat Up names none of the party members it calls on
+    /// (Showdown's gen3 / gen4 Beat Up skip `-activate|p|move: Beat Up|[of] member`; Gen 2's
+    /// says it all the same).
+    pub beat_up_nicknames_mod: bool,
 }
 
 /// How a Pokémon's HP is shared with the other side (Showdown `getHealth`, DESIGN.md M10.4c):

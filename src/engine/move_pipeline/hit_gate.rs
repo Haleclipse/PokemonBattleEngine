@@ -214,7 +214,7 @@ impl<'a> MovePipeline<'a> {
         // Showdown `hitStepBreakProtect`, once the hit steps passed (Feint is not protectable
         // itself): the target's protection and its side's guards come down.
         if move_def.breaks_protect {
-            self.break_protection(actor, target);
+            self.break_protection(actor, target, move_def.id);
         }
         // Showdown `hitStepStealBoosts` (Spectral Thief), before any hit.
         if move_def.steals_boosts {
@@ -307,7 +307,14 @@ impl<'a> MovePipeline<'a> {
         if move_def.behavior.announcement == Some(crate::effects::moves::Announcement::TargetItem)
             && let Some(item) = self.state.pokemon(target).and_then(|p| p.held_item)
         {
-            BattleContext::new(self.state, self.rules, self.trace).announce_item(target, item);
+            BattleContext::new(self.state, self.rules, self.trace).announce_item(
+                target,
+                item,
+                Some(crate::engine::EffectSource::Move {
+                    pokemon: actor,
+                    move_id: move_def.id,
+                }),
+            );
         }
         // Gen 5+ Uproar's `onTryHit`: the sleepers wake.
         self.uproar_wakes_on_hit(target, move_def);
@@ -754,7 +761,12 @@ impl<'a> MovePipeline<'a> {
     /// Crafty Shield / Mat Block / Quick Guard / Wide Guard — a guard on the user's own side only
     /// from Gen 6 — end; from Gen 6
     /// so does the target's stall counter, when something broke.
-    fn break_protection(&mut self, actor: PokemonId, target: PokemonId) {
+    fn break_protection(
+        &mut self,
+        actor: PokemonId,
+        target: PokemonId,
+        move_id: crate::ids::MoveId,
+    ) {
         let gen6 = self.rules.conditions.broken_protection_gen6;
         let max_guard = self
             .state
@@ -776,8 +788,14 @@ impl<'a> MovePipeline<'a> {
                 broke |= ctx.remove_side_condition(side, kind);
             }
         }
+        // Once for the target, whatever came down (`ProtectionLifted`).
+        if broke {
+            self.trace
+                .push(TraceEvent::ProtectionLifted { target, move_id });
+        }
         if broke && gen6 {
-            ctx.end_volatile(target, VolatileConditionKind::Stall);
+            BattleContext::new(self.state, self.rules, self.trace)
+                .end_volatile(target, VolatileConditionKind::Stall);
         }
     }
 

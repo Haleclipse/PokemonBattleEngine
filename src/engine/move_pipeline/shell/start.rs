@@ -143,12 +143,16 @@ impl MovePipeline<'_> {
             Vec::new()
         };
         // Showdown `onModifyMove` (Magnitude, Present): the power is drawn as the move starts.
+        self.magnitude = None;
         self.drawn = move_def.behavior.random_power.map(|random| {
             let (values, weights) = random.table();
             let drawn =
                 self.state
                     .rng
                     .sample_weighted_for(RandomRequestKind::Sample, values, weights);
+            if random == crate::effects::moves::RandomPower::Magnitude {
+                self.magnitude = u8::try_from(drawn).ok();
+            }
             random.effect(drawn)
         });
 

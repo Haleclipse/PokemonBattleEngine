@@ -404,11 +404,11 @@ impl VolatileState {
     }
 
     /// Gen 2: a hit builds the raging Pokémon's count, up to 255 (pokecrystal `inc a; ret z`);
-    /// false when it is not raging.
+    /// whether it went up (false at 255, or when it is not raging).
     pub fn count_rage(&mut self) -> bool {
         self.entries.iter_mut().any(|entry| match entry {
-            VolatileCondition::Rage { counter, .. } => {
-                *counter = counter.saturating_add(1);
+            VolatileCondition::Rage { counter, .. } if *counter < u8::MAX => {
+                *counter += 1;
                 true
             }
             _ => false,

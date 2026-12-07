@@ -31,10 +31,17 @@ impl<'a> BattleContext<'a> {
     }
 
     /// Gen 2 (pokecrystal `BattleCommand_BuildOpponentRage`): a hit builds the raging Pokémon's
-    /// count, up to 255.
+    /// count, up to 255 — "rage is building" (`-activate|p|move: Rage`, the oracle's gen2 Rage).
     pub fn count_rage(&mut self, holder: PokemonId) {
-        if let Some(pokemon) = self.state.pokemon_mut(holder) {
-            pokemon.volatiles.count_rage();
+        if self
+            .state
+            .pokemon_mut(holder)
+            .is_some_and(|pokemon| pokemon.volatiles.count_rage())
+        {
+            self.trace.push(TraceEvent::VolatileActivated {
+                pokemon: holder,
+                kind: VolatileConditionKind::Rage,
+            });
         }
     }
 

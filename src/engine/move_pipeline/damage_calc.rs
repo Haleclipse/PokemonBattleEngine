@@ -873,6 +873,22 @@ impl<'a> MovePipeline<'a> {
             }
             return self.fixed_damage_breakdown(actor, target, move_def, amount);
         }
+        // Gen 2-4 Beat Up's member for this hit, as its damage is worked out
+        // (`-activate|user|move: Beat Up|[of] member`) — unless the format keeps the party's
+        // names (Beat Up Nicknames Mod, Gen 3-4).
+        let nicknamed = self.rules.clauses.beat_up_nicknames_mod
+            && matches!(
+                self.rules.generation(),
+                crate::spec::Generation::Gen3 | crate::spec::Generation::Gen4
+            );
+        if !nicknamed && self.beat_up_stats(target, move_def).is_some() {
+            let member = self.hit_member();
+            crate::engine::BattleContext::new(self.state, self.rules, self.trace).move_activated(
+                actor,
+                move_def.id,
+                member,
+            );
+        }
         match self.rules.damage.algorithm {
             DamageAlgorithm::Gen1Legacy | DamageAlgorithm::Gen2 => {
                 return self.resolve_legacy_damage(actor, target, move_def, type_effectiveness);

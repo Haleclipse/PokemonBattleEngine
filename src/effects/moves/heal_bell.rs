@@ -23,6 +23,9 @@ pub fn execute(
     let move_id = ctx
         .active_move()
         .ok_or(ConditionApplyError::InvalidTarget)?;
+    // `-activate|user|move: X` before anything is cured (Gen 2's Heal Bell and Gen 3-4's
+    // Aromatherapy write `-cureteam`).
+    ctx.move_activated(user, move_id, None);
     let rules = ctx.rules().conditions().team_cure;
     let cure = if move_id == MoveId::AROMATHERAPY {
         rules.aromatherapy

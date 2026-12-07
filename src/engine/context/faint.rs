@@ -78,6 +78,11 @@ impl<'a> BattleContext<'a> {
             .pokemon(source)
             .is_some_and(|pokemon| pokemon.volatiles.contains(VolatileConditionKind::Dynamax));
         if bond && !source_dynamaxed && self.side_of(source) != self.side_of(cause.target) {
+            // `-activate|holder|move: Destiny Bond`, then the source faints.
+            self.trace.push(TraceEvent::VolatileActivated {
+                pokemon: cause.target,
+                kind: VolatileConditionKind::DestinyBond,
+            });
             self.faint_directly(
                 source,
                 EffectSource::Volatile(VolatileConditionKind::DestinyBond),
