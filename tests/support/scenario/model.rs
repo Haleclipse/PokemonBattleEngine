@@ -243,6 +243,9 @@ pub(super) fn flush_trace(compiled: &mut Compiled) {
 pub(super) fn cut_log(compiled: &mut Compiled, len: usize) {
     compiled.log.truncate(len);
     compiled.events.retain(|(at, _)| *at <= len);
+    // The messages compared go back with them: a retry's own are compared from where the turn
+    // began, not from where the failed drive left off (R-M11-327).
+    compiled.messages_compared = compiled.messages_compared.min(compiled.events.len());
 }
 
 /// The engine id of the Pokémon Showdown calls `who` (by side and the name it gives it).

@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "gen2ou-a-quick-claw-retry-compares-its-own-messages",
+  "notes": [
+    "Gen 2: Dugtrio's silent Quick Claw roll is read from the order; with its self-hit ending the battle the order cannot tell, and the replay retries with the claw — whose messages were compared from where the failed drive left off; the retry now compares its own (R-M11-327)",
+    "promoted from m9-gen2ou-s1099-017-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 2,
+    "mode": "singles",
+    "format": "gen2ou"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Dugtrio",
+        "species": "Dugtrio",
+        "item": "Quick Claw",
+        "ability": "",
+        "moves": [
+          "Swagger",
+          "Bide"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      }
+    ],
+    "p2": [
+      {
+        "label": "Jolteon",
+        "species": "Jolteon",
+        "ability": "",
+        "moves": [
+          "Swagger",
+          "Shadow Ball",
+          "Attract"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "happiness": 210
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 621435",
+    "p2": "team 154362"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      11822,
+      1099,
+      1017,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Swagger",
+      "p2": "move Swagger"
+    },
+    {
+      "p1": "move Bide",
+      "p2": "move Shadow Ball"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 3"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move Bide",
+      "p2": "move Shadow Ball"
+    }
+  ]
+}
