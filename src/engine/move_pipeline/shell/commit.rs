@@ -1,7 +1,17 @@
 //! `run_move`'s second stage (DESIGN.md §48.3): the use paid and recorded — Showdown
 //! `runMove`'s `deductPP`, the `move` line, `moveUsed`.
 
-use super::*;
+use std::ops::ControlFlow;
+
+use crate::engine::{
+    BattleContext, BattleError, MoveExecution, MoveFailReason, MovePipeline, TraceEvent,
+    ZMoveExecution,
+};
+use crate::ids::{MoveId, MoveSlot, PokemonId};
+use crate::rules::MovesSlot;
+use crate::state::{MoveResult, NonVolatileStatus, VolatileConditionKind};
+
+use super::run::{MoveRun, MoveStage};
 
 impl MovePipeline<'_> {
     /// The use paid and recorded: the PP (none for a call, a lock's later turn, a two-turn
@@ -322,6 +332,63 @@ impl MovePipeline<'_> {
                 })
                 .and_then(|index| MoveSlot::new(index as u8))
                 .unwrap_or(slot),
+        }
+    }
+
+    /// The Z power, spent as the move is used (Showdown `runMove`: `-zpower` and
+    /// `side.zMoveUsed` once BeforeMove, the PP and `moveUsed` are through; `useMove` runs
+    /// `runZPower` after the `move` line). A Z-Move that sleep, a flinch or a full paralysis
+    /// stopped spends nothing: no status move's Z effect, and the side keeps its Z power
+    /// (DESIGN.md R-M9-29).
+    fn spend_z_power(&mut self, actor: PokemonId, z: &ZMoveExecution) {
+        // An Illusion wears off first (`runMove`: `if (pokemon.illusion)` its `End`; Bulbapedia:
+        // "the illusion wears off immediately before using the Z-Move", R-M11-98).
+        BattleContext::new(self.state, self.rules, self.trace).end_illusion(actor);
+        crate::engine::spend_mechanic(
+            self.state,
+            self.trace,
+            actor,
+            crate::engine::MechanicChoice::ZMove,
+        )
+        .expect("the Z-Move's user is in the battle");
+        let crystal = self.state.pokemon(actor).and_then(|p| p.held_item);
+        self.trace.push(TraceEvent::ZPower {
+            actor,
+            base: z.base,
+            z_move: z.move_def.id,
+            crystal,
+        });
+        if let Some(effect) = &z.status_effect {
+            let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
+            crate::engine::run_z_power(&mut ctx, actor, z.move_def.id, effect);
+        }
+    }
+
+    /// Whether `z` is the Z-Move of Weather Ball's weather type (`used_z_move`): its line names
+    /// the Weather Ball (`[from] move: Weather Ball`, R-M11-192).
+    fn weather_ball_z(&self, z: &ZMoveExecution) -> bool {
+        self.dex.move_by_id(z.base).is_some_and(|base| {
+            base.behavior.own_type == Some(crate::effects::moves::OwnType::Weather)
+                && base.move_type != z.move_def.move_type
+        })
+    }
+
+    /// The action's move `move_id` as its lines show it (`TraceEvent::MoveUsed::own_move`): the
+    /// move itself, or the one a status Z-Move or a signature one was made from (`zMoveFrom`),
+    /// or the Weather Ball a Z-Move of its weather's type names; none for Struggle, and another
+    /// generic Z-Move or a Max Move, which hide theirs.
+    pub(super) fn shown_own_move(&self, move_id: MoveId) -> Option<MoveId> {
+        if move_id == MoveId::STRUGGLE || self.max_base.is_some() {
+            return None;
+        }
+        match &self.z_power {
+            None => Some(move_id),
+            Some(z) if z.move_def.id == z.base || self.weather_ball_z(z) => Some(z.base),
+            Some(z) => z
+                .move_def
+                .z_crystal
+                .and_then(|crystal| self.dex.item_by_id(crystal))
+                .and_then(|crystal| crystal.z_move_from),
         }
     }
 }

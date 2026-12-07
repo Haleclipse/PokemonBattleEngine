@@ -2,7 +2,15 @@
 //! Snatch's take, Round, Fling's and Natural Gift's item, a combined Pledge, the `PrepareHit`
 //! event's handlers (Protean, Libero) — the move as it will hit.
 
-use super::*;
+use std::ops::ControlFlow;
+
+use crate::dex::ResolvedMove;
+use crate::effects;
+use crate::engine::{BattleContext, MoveExecution, MoveFailReason, MovePipeline, TraceEvent};
+use crate::ids::{MoveId, PokemonId};
+use crate::state::{MoveResult, NonVolatileStatus, RandomRequestKind, VolatileConditionKind};
+
+use super::run::MoveStage;
 
 impl MovePipeline<'_> {
     /// PrepareHit: a custom primary's own checks; Snatch takes the move (before `onTry` in Gen
@@ -240,5 +248,142 @@ impl MovePipeline<'_> {
             }));
         }
         Ok(ControlFlow::Continue((move_def, pledge_condition)))
+    }
+
+    /// Snatch's take of the move (`snatch_steals`), but of a move Snatch itself called
+    /// (`snatched`) only where the generation takes it again (R-M8-68).
+    fn snatch_takes(&mut self, actor: PokemonId, move_def: &ResolvedMove, snatched: bool) -> bool {
+        (!snatched || self.rules.conditions.calls.snatch_takes_a_snatched_move)
+            && self.snatch_steals(actor, move_def)
+    }
+
+    /// Snatch's `onAnyPrepareHit` (DESIGN.md §42.8): the fastest Snatch holder that is not the
+    /// user takes a `snatch`-flagged move over — its volatile ends, it announces itself, it pays
+    /// the user's Pressure where the generation has it (`CallRules::taker_pays_pressure`) and it
+    /// uses the move itself, at a random target. A Z-Move or a Max Move is not taken (`move.isZ ||
+    /// move.isMax`: Z-Tailwind, R-M10-43).
+    fn snatch_steals(&mut self, actor: PokemonId, move_def: &ResolvedMove) -> bool {
+        if !move_def.flags.snatch || self.z_powered {
+            return false;
+        }
+        let mut holders: Vec<(PokemonId, u32)> = self
+            .state
+            .all_pokemon()
+            .iter()
+            .filter(|pokemon| {
+                pokemon.id() != actor
+                    && !pokemon.is_fainted()
+                    && self
+                        .state
+                        .active_position(pokemon.id(), &self.rules.topology)
+                        .is_some()
+                    && pokemon.volatiles.contains(VolatileConditionKind::Snatch)
+            })
+            .map(|pokemon| {
+                (
+                    pokemon.id(),
+                    crate::engine::stats::handler_speed(self.state, pokemon.id()),
+                )
+            })
+            .collect();
+        if holders.is_empty() {
+            return false;
+        }
+        // `onAnyPrepareHit` runs every handler; the fastest holder's steal takes the move, and
+        // a second holder's find it gone (`removeVolatile` inside the handler). Holders sharing
+        // a handler speed are shuffled (`speedSort`): each draws a SpeedTie (DESIGN.md R-M8-93).
+        let speeds: Vec<u32> = holders.iter().map(|(_, speed)| *speed).collect();
+        let mut keyed: Vec<(PokemonId, u32, u64)> = holders
+            .iter()
+            .map(|&(id, speed)| {
+                let tie = if speeds.iter().filter(|other| **other == speed).count() > 1 {
+                    self.state.rng.next_u64_for(RandomRequestKind::SpeedTie)
+                } else {
+                    0
+                };
+                (id, speed, tie)
+            })
+            .collect();
+        keyed.sort_by_key(|(_, speed, tie)| std::cmp::Reverse((*speed, *tie)));
+        holders = keyed
+            .into_iter()
+            .map(|(id, speed, _)| (id, speed))
+            .collect();
+        let (snatcher, _) = holders[0];
+        // Gone as it steals, with no word (`removeVolatile('snatch')`): seen on until the turn ends.
+        BattleContext::new(self.state, self.rules, self.trace)
+            .end_volatile_unseen(snatcher, VolatileConditionKind::Snatch);
+        self.trace.push(TraceEvent::MoveSnatched {
+            snatcher,
+            from: actor,
+            move_id: move_def.id,
+        });
+        crate::engine::context::takes_over_under_pressure(
+            self.state,
+            self.rules,
+            self.trace,
+            snatcher,
+            actor,
+            MoveId::SNATCH,
+        );
+        BattleContext::new(self.state, self.rules, self.trace).call_move(
+            snatcher,
+            move_def.id,
+            crate::state::CallTarget::Random,
+            crate::state::CallSource::Move(crate::ids::MoveId::SNATCH),
+        );
+        true
+    }
+
+    /// The other Pledge an ally still has queued this turn (Showdown's `onPrepareHit` walks
+    /// `this.queue.list` for an active ally using one of the other two), or `None`.
+    fn pledge_partner(&self, actor: PokemonId, move_id: MoveId) -> Option<MoveId> {
+        let side = self.state.pokemon(actor).map(|pokemon| pokemon.side)?;
+        let queued = &self.state.queued_moves;
+        queued
+            .iter()
+            .filter(|queued| queued.actor != actor)
+            // `action.maxMove || action.zmove`: a Dynamaxed ally's or a Z-Powered Pledge is no
+            // partner (DESIGN.md R-M9-27); nor is a recharging ally's slot (`recharge`).
+            .filter(|queued| queued.walked_move().is_some())
+            .filter(|queued| {
+                // Still queued this turn (`queue.willMove`): an ally that already ran is no
+                // partner any more.
+                self.state.pending_movers.contains(&queued.actor)
+                    && self
+                        .state
+                        .pokemon(queued.actor)
+                        .is_some_and(|pokemon| pokemon.side == side && !pokemon.is_fainted())
+                    && self
+                        .state
+                        .active_position(queued.actor, &self.rules.topology)
+                        .is_some()
+            })
+            .map(|queued| queued.move_id)
+            .find(|other| crate::engine::pledges::is_pledge(*other) && *other != move_id)
+    }
+
+    /// Fling's and Natural Gift's `onPrepareHit` as the move goes ahead (`engine::prepared_move`
+    /// set the power): Fling marks the item it throws (`VolatileCondition::Fling`: the user
+    /// loses it at the next `Update`), Natural Gift uses its berry up (`setItem('')`, last item,
+    /// `AfterUseItem`: not eaten). False when there is no item to throw or berry to use.
+    fn prepare_item_move(&mut self, actor: PokemonId, move_def: &ResolvedMove) -> bool {
+        let Some(pokemon) = self.state.pokemon(actor) else {
+            return false;
+        };
+        if move_def.behavior.fling {
+            let Some((item, _, _)) = crate::engine::fling_item(self.state, self.rules, pokemon)
+            else {
+                return false;
+            };
+            BattleContext::new(self.state, self.rules, self.trace).start_fling(actor, item);
+            return true;
+        }
+        if crate::engine::natural_gift_berry(self.state, self.rules, pokemon).is_none() {
+            return false;
+        }
+        // `pokemon.setItem('')`: no message.
+        BattleContext::new(self.state, self.rules, self.trace).consume_item_unseen(actor);
+        true
     }
 }

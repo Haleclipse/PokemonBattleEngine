@@ -1,7 +1,12 @@
 //! `run_move`'s `onTry` (DESIGN.md §48.3): the moves' own `Try` handlers after TryMove — Focus
 //! Punch's lost focus, Fake Out's first turn, Future Sight foreseen.
 
-use super::*;
+use std::ops::ControlFlow;
+
+use crate::engine::{MoveExecution, MoveFailReason, MovePipeline, TraceEvent};
+use crate::state::MoveResult;
+
+use super::run::{MoveRun, MoveStage};
 
 impl MovePipeline<'_> {
     /// The moves' own `onTry`: Gen 3-4 Focus Punch stops when its user lost its focus; Fake Out

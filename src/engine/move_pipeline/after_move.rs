@@ -3,10 +3,9 @@
 //! phazing is part of the hit, `hit_sequence::force_switch_step`.)
 
 use crate::dex::{MoveCategory, ResolvedMove, SecondaryTrigger};
-use crate::ids::PokemonId;
-use crate::rules::DamageModifierKind;
-
-use crate::engine::{BattleContext, TraceEvent};
+use crate::engine::{BattleContext, DamageAmount, EffectSource, TraceEvent};
+use crate::ids::{MoveId, PokemonId};
+use crate::rules::{DamageModifierKind, Rounding};
 
 use super::{HitOutcome, MovePipeline};
 
@@ -443,5 +442,55 @@ impl<'a> MovePipeline<'a> {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             ctx.emergency_exit(actor, before);
         }
+    }
+
+    /// Mind Blown / Steel Beam: the user loses a share of its max HP (rounded; Magic Guard
+    /// refuses it; instafaint), once — after the first hit that struck something (inside the hit
+    /// loop: a user it knocks out strikes no second Parental Bond hit, DESIGN.md R-M8-84), else
+    /// once the move is over (Showdown `onAfterMove`). A move stopped at BeforeMove never gets
+    /// here.
+    pub(super) fn after_move_self_damage(&mut self, actor: PokemonId, move_id: MoveId) {
+        if self.self_damage_paid {
+            return;
+        }
+        let Some(fraction) = self
+            .dex
+            .move_by_id(move_id)
+            .and_then(|move_def| move_def.behavior.self_damage_after_move)
+        else {
+            return;
+        };
+        let Some((max_hp, hp_before)) = self
+            .state
+            .pokemon(actor)
+            .filter(|pokemon| !pokemon.is_fainted())
+            .map(|pokemon| (pokemon.max_hp, pokemon.hp))
+        else {
+            return;
+        };
+        let amount = Rounding::HalfUp.apply(u32::from(max_hp), fraction) as u16;
+        self.self_damage_paid = true;
+        let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
+        ctx.apply_damage(crate::engine::DamageRequest {
+            target: actor,
+            amount: DamageAmount(amount),
+            // Not `recoil` (Showdown's effect is the move's condition): Magic Guard refuses it,
+            // Rock Head does not.
+            kind: crate::engine::DamageKind::Other,
+            source: EffectSource::Move {
+                pokemon: actor,
+                move_id,
+            },
+            // `this.damage(…, true)`: a user this knocks out faints before the targets its move
+            // knocked out.
+            flags: crate::engine::DamageFlags {
+                bypass_substitute: true,
+                spare_one_hp: false,
+                instafaint: true,
+                single_strike: false,
+                future_move: false,
+            },
+        });
+        ctx.emergency_exit(actor, hp_before);
     }
 }

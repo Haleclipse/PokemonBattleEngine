@@ -3,7 +3,17 @@
 //! weather, Dazzling and its kin, Pollen Puff under Heal Block — and the no-target failure
 //! that comes after them.
 
-use super::*;
+use std::ops::ControlFlow;
+
+use crate::dex::{PrimaryEffect, ResolvedMove};
+use crate::engine::{
+    BattleContext, EffectSource, MoveExecution, MoveFailReason, MovePipeline, TraceEvent,
+};
+use crate::ids::PokemonId;
+use crate::rules::ResolvedTarget;
+use crate::state::{MoveResult, VolatileConditionKind};
+
+use super::run::{MoveRun, MoveStage};
 
 impl MovePipeline<'_> {
     /// TryMove: a two-turn move charges (the action ends) or releases; Gen 1 binding moves end
@@ -392,5 +402,43 @@ impl MovePipeline<'_> {
             }));
         }
         Ok(ControlFlow::Continue(()))
+    }
+
+    /// Powder (the `powder` condition's `onTryMove`): its holder's Fire move fails, the holder
+    /// losing a quarter of its max HP, rounded (`round(maxhp / 4)`, at least 1; Magic Guard
+    /// refuses it).
+    fn powder_stops(&mut self, actor: PokemonId, move_def: &ResolvedMove) -> Option<MoveExecution> {
+        let pokemon = self.state.pokemon(actor)?;
+        if move_def.move_type != crate::dex::PokemonType::Fire
+            || !pokemon.volatiles.contains(VolatileConditionKind::Powder)
+        {
+            return None;
+        }
+        let amount = ((pokemon.max_hp + 2) / 4).max(1);
+        self.trace.push(TraceEvent::MoveFailed {
+            actor,
+            move_id: move_def.id,
+            reason: MoveFailReason::Powder,
+            shown: true,
+            named: actor,
+        });
+        BattleContext::new(self.state, self.rules, self.trace).apply_damage(
+            crate::engine::DamageRequest {
+                target: actor,
+                amount: crate::engine::DamageAmount(amount),
+                kind: crate::engine::DamageKind::Other,
+                source: crate::engine::EffectSource::Volatile(VolatileConditionKind::Powder),
+                flags: crate::engine::DamageFlags::default(),
+            },
+        );
+        self.self_damage_cancelled = true;
+        Some(MoveExecution {
+            actor,
+            move_id: move_def.id,
+            hits: Vec::new(),
+            stopped: false,
+            aborted: false,
+            result: MoveResult::Failed,
+        })
     }
 }

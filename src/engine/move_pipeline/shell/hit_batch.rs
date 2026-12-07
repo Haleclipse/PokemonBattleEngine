@@ -3,7 +3,22 @@
 //! `trySpreadMoveHit`, `HitRules::staged_spread_hits`), Dragon Darts split between two, a
 //! custom primary's targets — and what the hits did.
 
-use super::*;
+use crate::dex::{PrimaryEffect, ResolvedMove, StatusMoveEffect};
+use crate::effects;
+use crate::engine::{
+    BattleContext, BattleError, HitOutcome, MoveFailReason, MovePipeline, TraceEvent,
+};
+use crate::ids::{MoveId, PokemonId};
+use crate::rules::{Fraction, ResolvedTarget};
+
+/// What the hits did (`hit_batch`): each hit's outcome, whether any landed, whether a
+/// whole-move operation changed nothing, whether a custom primary went through on a Pokémon.
+pub(super) struct HitBatch {
+    pub(super) hits: Vec<HitOutcome>,
+    pub(super) any_landed_hit: bool,
+    pub(super) move_failed: bool,
+    pub(super) custom_hit_pokemon: bool,
+}
 
 impl MovePipeline<'_> {
     /// The move's hits on its targets, in the generation's order of hit steps: Dragon Darts
@@ -416,5 +431,14 @@ impl MovePipeline<'_> {
             move_failed,
             custom_hit_pokemon,
         })
+    }
+
+    /// Showdown `selfdestruct: 'ifHit'` (Memento, Final Gambit): the user faints once the move
+    /// reached a target (`runMoveEffects`: `damage[i] !== false`).
+    fn self_destruct_if_hit(&mut self, actor: PokemonId, move_def: &ResolvedMove, landed: bool) {
+        if landed && move_def.self_destruct == Some(crate::dex::SelfDestruct::IfHit) {
+            BattleContext::new(self.state, self.rules, self.trace)
+                .faint_by_own_move(actor, move_def.id);
+        }
     }
 }

@@ -3,7 +3,30 @@
 //! (defrost, Explosion's faint, self boosts and drops, Mind Blown), the hit loop's faints,
 //! Sky Drop's and the crash moves' failure, the in-move Update — and the move's result.
 
-use super::*;
+use crate::dex::{PrimaryEffect, ResolvedMove, SecondaryTrigger, StatusMoveEffect};
+use crate::engine::{
+    BattleContext, BattleError, HitBlockReason, HitOutcome, MoveExecution, MovePipeline, TraceEvent,
+};
+use crate::ids::{MoveId, PokemonId};
+use crate::rules::ResolvedRules;
+use crate::state::{MoveResult, NonVolatileStatus, VolatileConditionKind};
+
+use super::hit_batch::HitBatch;
+
+/// What the move's end reads (`finish_move`): the move as it hit, its targets, how it started,
+/// whether it faints its user whatever it meets (read before PrepareHit), a combined Pledge's
+/// side condition, and what the hits did.
+pub(super) struct MoveEnd {
+    pub(super) actor: PokemonId,
+    pub(super) move_id: MoveId,
+    pub(super) move_def: ResolvedMove,
+    pub(super) targets: crate::rules::ResolvedTargets,
+    pub(super) releasing: bool,
+    pub(super) defrost_after: bool,
+    pub(super) always: bool,
+    pub(super) pledge_condition: Option<crate::engine::pledges::PledgeCombo>,
+    pub(super) batch: HitBatch,
+}
 
 impl MovePipeline<'_> {
     /// The move's end, once its hits are over: the combined Pledge's side condition; a move
@@ -192,4 +215,107 @@ impl MovePipeline<'_> {
             result,
         })
     }
+
+    /// Sparkling Aria's `onAfterMove`, once the move is over: unless the user is down or Sheer
+    /// Force took the secondary, each target it hit that is still up is cured of a burn when the
+    /// secondary's mark reached it — or whenever the move hit several targets (which gets past a
+    /// Shield Dust). The marks go either way.
+    fn sparkling_aria(&mut self, actor: PokemonId, move_def: &ResolvedMove, hits: &[HitOutcome]) {
+        let mut hit_targets: Vec<PokemonId> = Vec::new();
+        for hit in hits {
+            if let HitOutcome::Damaged { target, .. } | HitOutcome::SubstituteDamaged { target, .. } =
+                hit
+                && !hit_targets.contains(target)
+            {
+                hit_targets.push(*target);
+            }
+        }
+        let cures = !move_def.flags.sheer_force
+            && self.state.pokemon(actor).is_some_and(|p| !p.is_fainted());
+        for target in hit_targets.iter().copied().filter(|t| *t != actor) {
+            let marked = self
+                .state
+                .pokemon_mut(target)
+                .is_some_and(|p| p.volatiles.remove(VolatileConditionKind::SparklingAria));
+            if marked {
+                self.trace.push(TraceEvent::VolatileEnded {
+                    target,
+                    kind: VolatileConditionKind::SparklingAria,
+                    seen: true,
+                });
+            }
+            let burned = self
+                .state
+                .pokemon(target)
+                .is_some_and(|p| !p.is_fainted() && p.has_status(NonVolatileStatus::Burn));
+            if cures && burned && (marked || hit_targets.len() > 1) {
+                let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
+                ctx.cure_status(target, crate::engine::CureReason::Move(move_def.id));
+            }
+        }
+    }
+}
+
+/// Showdown `moveThisTurnResult` for a move that got past BeforeMove and its targeting
+/// (DESIGN.md §22.8). Showdown's hit loop counts a target as hit unless its step returned
+/// `false`: a status move taken by a Substitute, or a Gen 8+ weather heal at full HP
+/// (`NOT_FAIL`; Gen 7's `null` is a failure), still "hits". A target that protected itself is
+/// neither hit nor a failure, so a move every target protected against is neither; anything
+/// else refused, missed or changed nothing.
+pub(super) fn move_result(
+    rules: &ResolvedRules,
+    move_def: &ResolvedMove,
+    hits: &[HitOutcome],
+    any_landed_hit: bool,
+    move_failed: bool,
+) -> MoveResult {
+    let quiet = |hit: &HitOutcome| match hit {
+        HitOutcome::Blocked {
+            reason: HitBlockReason::Substitute | HitBlockReason::MissesSubstitute,
+            ..
+        } => true,
+        HitOutcome::NoEffect { .. } => match move_def.primary_effect {
+            PrimaryEffect::Status(StatusMoveEffect::WeatherHeal(_)) => {
+                rules.conditions.weather_heal_full_hp_not_fail
+            }
+            // Gen 8+ Purify with nothing to cure (`NOT_FAIL`; the gen7 mod's `false` fails).
+            PrimaryEffect::Status(StatusMoveEffect::CureTarget(_)) => {
+                rules.conditions.cure_target_nothing_not_fail
+            }
+            PrimaryEffect::Status(StatusMoveEffect::TargetHeal(_)) => {
+                rules.conditions.target_heal_nothing_not_fail
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    let protected = |hit: &HitOutcome| {
+        matches!(
+            hit,
+            HitOutcome::Blocked {
+                reason: HitBlockReason::Protect
+                    | HitBlockReason::WideGuard
+                    | HitBlockReason::QuickGuard
+                    | HitBlockReason::CraftyShield
+                    | HitBlockReason::MatBlock,
+                ..
+            }
+        )
+    };
+    if any_landed_hit || hits.iter().any(quiet) {
+        MoveResult::Succeeded
+    } else if !move_failed && !hits.is_empty() && hits.iter().all(protected) {
+        MoveResult::Neither
+    } else {
+        MoveResult::Failed
+    }
+}
+
+pub(super) fn struck_something(hits: &[HitOutcome]) -> bool {
+    hits.iter().any(|hit| {
+        matches!(
+            hit,
+            HitOutcome::Damaged { .. } | HitOutcome::SubstituteDamaged { .. }
+        )
+    })
 }

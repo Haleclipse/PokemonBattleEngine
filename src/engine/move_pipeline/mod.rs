@@ -24,6 +24,7 @@ use super::BattleTrace;
 use super::damage::{DamageAmount, HitBlockReason};
 
 mod after_move;
+mod attack_record;
 mod base_power;
 mod bide;
 mod binding;
@@ -40,6 +41,7 @@ mod rampage;
 mod secondary;
 mod shell;
 mod targeting;
+mod thaw;
 mod uproar;
 
 pub use future_attack::future_strike;

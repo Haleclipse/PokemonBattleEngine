@@ -1,7 +1,11 @@
 //! `run_move`'s first stage (DESIGN.md §48.3): the move as it starts — Showdown `ModifyType` /
 //! `ModifyMove`, `activeMove`, its targets anew, its drawn power.
 
-use super::*;
+use crate::engine::{BattleContext, MovePipeline};
+use crate::rules::ResolvedTarget;
+use crate::state::RandomRequestKind;
+
+use super::run::{MoveRun, MoveRunInput};
 
 impl MovePipeline<'_> {
     /// The move as it starts: the user's forme and the move's type, category and target as
