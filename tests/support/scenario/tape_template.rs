@@ -3851,7 +3851,7 @@ impl ShownHolds {
     }
 
     /// The holds a candidate's trace shows (its `DamageReduced` by each; Gen 4's sash holds
-    /// every hit of the move).
+    /// every hit of the move, its line written once).
     pub(super) fn of(events: &[TraceEvent]) -> Self {
         use pokemon_battle_engine::engine::EffectSource;
         use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId};
@@ -3884,16 +3884,14 @@ impl ShownHolds {
         holds.settled()
     }
 
-    /// Each holder once, in order.
+    /// In order: a sash's holder once, a Focus Band's, Sturdy's and Endure's once for each hit
+    /// it held (each writes its line: a Fury Swipes into Endure from more than the target's HP
+    /// holds every hit, R-M11-283).
     pub(super) fn settled(mut self) -> Self {
-        for list in [
-            &mut self.sashes,
-            &mut self.bands,
-            &mut self.sturdy,
-            &mut self.endures,
-        ] {
+        self.sashes.sort();
+        self.sashes.dedup();
+        for list in [&mut self.bands, &mut self.sturdy, &mut self.endures] {
             list.sort();
-            list.dedup();
         }
         self
     }

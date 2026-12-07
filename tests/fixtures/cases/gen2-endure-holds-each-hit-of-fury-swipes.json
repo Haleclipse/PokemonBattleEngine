@@ -1,0 +1,244 @@
+{
+  "schema": 1,
+  "id": "gen2-endure-holds-each-hit-of-fury-swipes",
+  "notes": [
+    "Gen 2 OU: Squirtle on 26 HP Endures Furret's five-hit Fury Swipes; Showdown writes -activate|move: Endure on every hit, the first one included (its damage at least 26). The replay's search admitted a first-hit roll of 25 that left Squirtle on 1 by itself, as the holds it compared were each holder once (cloud Nightly 47730159854, minimized; R-M11-283)",
+    "promoted from m9-gen2ou-s117200-019-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 2,
+    "mode": "singles",
+    "format": "gen2ou"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Diglett",
+        "species": "Diglett",
+        "ability": "",
+        "moves": [
+          "Growl",
+          "Beat Up",
+          "Magnitude",
+          "Dig"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "happiness": 169
+      },
+      {
+        "label": "Gligar",
+        "species": "Gligar",
+        "ability": "",
+        "moves": [
+          "Poison Sting",
+          "Rock Smash",
+          "Cut",
+          "Quick Attack"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "happiness": 118
+      },
+      {
+        "label": "Furret",
+        "species": "Furret",
+        "ability": "",
+        "moves": [
+          "Shadow Ball",
+          "Rollout",
+          "Fury Swipes"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "happiness": 18
+      },
+      {
+        "label": "Cyndaquil",
+        "species": "Cyndaquil",
+        "ability": "",
+        "moves": [
+          "Submission"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Primeape",
+        "species": "Primeape",
+        "ability": "",
+        "moves": [
+          "Swift"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Remoraid",
+        "species": "Remoraid",
+        "ability": "",
+        "moves": [
+          "Screech"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      }
+    ],
+    "p2": [
+      {
+        "label": "Alakazam",
+        "species": "Alakazam",
+        "ability": "",
+        "moves": [
+          "Headbutt",
+          "Dig"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 31
+      },
+      {
+        "label": "Squirtle",
+        "species": "Squirtle",
+        "ability": "",
+        "moves": [
+          "Rollout",
+          "Return",
+          "Endure"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Haunter",
+        "species": "Haunter",
+        "ability": "",
+        "moves": [
+          "Attract",
+          "Spite",
+          "Explosion",
+          "Sleep Talk"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 341562",
+    "p2": "team 261435"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      11822,
+      117200,
+      1019,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Growl",
+      "p2": "move Headbutt"
+    },
+    {
+      "p1": "move Beat Up",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 1"
+    },
+    {
+      "p2": "switch Squirtle"
+    },
+    {
+      "p1": "switch Gligar",
+      "p2": "switch Haunter"
+    },
+    {
+      "p1": "move Quick Attack",
+      "p2": "move Sleep Talk"
+    },
+    {
+      "p1": "move Poison Sting",
+      "p2": "move Attract"
+    },
+    {
+      "p1": "move Rock Smash",
+      "p2": "move Spite"
+    },
+    {
+      "p1": "switch Diglett",
+      "p2": "switch Squirtle"
+    },
+    {
+      "p1": "move Magnitude",
+      "p2": "move Return"
+    },
+    {
+      "p1": "move Dig",
+      "p2": "move Endure"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "switch Gligar",
+      "p2": "move Rollout"
+    },
+    {
+      "p1": "move Rock Smash",
+      "p2": "move Rollout"
+    },
+    {
+      "p1": "move Cut",
+      "p2": "move Rollout"
+    },
+    {
+      "p1": "move Quick Attack",
+      "p2": "move Rollout"
+    },
+    {
+      "p1": "switch Diglett"
+    },
+    {
+      "p1": "switch Furret",
+      "p2": "switch Haunter"
+    },
+    {
+      "p1": "move Shadow Ball",
+      "p2": "move Spite"
+    },
+    {
+      "p1": "move Rollout",
+      "p2": "move Explosion"
+    },
+    {
+      "p2": "switch Squirtle"
+    },
+    {
+      "p1": "move Fury Swipes",
+      "p2": "move Endure"
+    }
+  ]
+}
