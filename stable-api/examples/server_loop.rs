@@ -2,16 +2,21 @@
 //! registered, the open team sheets accepted, each side choosing the four it brings after seeing
 //! the other's preview — then turn after turn, each side's client given its own view and its
 //! options, its choice checked before the turn runs. A client sees its own team whole and of the
-//! other side only what was shown: the preview, the sheets, what the battle disclosed.
+//! other side only what was shown: the preview, the sheets, what the battle disclosed. Each client
+//! is pushed the public events it sees as they happen (DESIGN.md §48.4, `EventBatch` JSON), from
+//! which it can follow the battle line by line.
 //!
 //!     cargo run --manifest-path stable-api/Cargo.toml --example server_loop
 
 mod shared;
 
-use pokemon_battle_engine::view::{BattleView, Hp, Observer, Seen};
+use std::collections::HashMap;
+
+use pokemon_battle_engine::events::{BattleEvent, EventBatch, EventMode, PokemonAt};
+use pokemon_battle_engine::view::{BattleView, Hp, Names, Observer, Seen};
 use pokemon_battle_engine::{
-    BattleEngine, BattleRequest, BattleSession, EngineStep, SessionFormat, SessionRequest, SideId,
-    TeamChoice, TeamSlot,
+    BattleEngine, BattleRequest, BattleSession, EngineStep, PokemonId, SessionFormat,
+    SessionRequest, SideId, TeamChoice, TeamSlot,
 };
 use shared::{Policy, answer_mid_turn, library, next_request, vgc_team};
 
@@ -45,10 +50,53 @@ fn report(engine: &BattleEngine, view: &BattleView<'_>, foe: SideId) -> Vec<Stri
     lines
 }
 
+/// A client's log: the events it was sent, read back from their JSON, a few kinds of them told
+/// in words — Pokémon by the species their switch-in showed it (`seen`).
+struct Client {
+    side: SideId,
+    seen: HashMap<PokemonId, String>,
+}
+
+impl Client {
+    fn receive(&mut self, names: &Names, json: &str) {
+        let batch = EventBatch::from_json(json).expect("the server's batch");
+        for event in batch.events() {
+            if let Some(line) = self.describe(names, &event.event) {
+                println!("  {:?} reads #{}: {line}", self.side, event.seq);
+            }
+        }
+    }
+
+    fn describe(&mut self, names: &Names, event: &BattleEvent) -> Option<String> {
+        let who = |seen: &HashMap<PokemonId, String>, at: &PokemonAt| {
+            seen.get(&at.pokemon).cloned().unwrap_or_else(|| "?".into())
+        };
+        Some(match event {
+            BattleEvent::SwitchedIn {
+                pokemon, details, ..
+            } => {
+                let species = details
+                    .species
+                    .and_then(|s| names.species(s))
+                    .unwrap_or("?");
+                self.seen.insert(pokemon.pokemon, species.to_string());
+                format!("{species} comes in")
+            }
+            BattleEvent::MoveUsed { user, move_id, .. } => {
+                format!("{} uses {}", who(&self.seen, user), names.move_(*move_id)?)
+            }
+            BattleEvent::Fainted { pokemon } => format!("{} faints", who(&self.seen, pokemon)),
+            _ => return None,
+        })
+    }
+}
+
 fn main() {
     let library = library();
     let format = SessionFormat::new(&library, "gen9vgc2025regi").expect("a format");
     let mut session = BattleSession::new(format, 2026);
+    // The battle's events from its very start, the leads' coming in included.
+    session.set_event_mode(EventMode::On);
     for side in [SideId::P1, SideId::P2] {
         session.register(side, vgc_team()).expect("a legal team");
     }
@@ -87,10 +135,22 @@ fn main() {
         )
         .expect("four of six");
     let mut engine = session.engine().expect("the battle").clone();
+    let names = engine.names();
+    let mut logs = [SideId::P1, SideId::P2].map(|side| Client {
+        side,
+        seen: HashMap::new(),
+    });
 
     let mut clients = [Policy(1), Policy(2)];
     for _ in 0..30 {
-        match next_request(&mut engine) {
+        let step = next_request(&mut engine);
+        // What happened since the last request, each side sent what it sees of it.
+        let records = engine.take_events();
+        for log in &mut logs {
+            let json = EventBatch::seen_by(&records, Observer::Side(log.side)).to_json();
+            log.receive(&names, &json);
+        }
+        match step {
             EngineStep::Finished(outcome) => {
                 println!("over: {outcome:?}");
                 return;

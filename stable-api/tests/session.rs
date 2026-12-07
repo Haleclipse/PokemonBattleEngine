@@ -1,10 +1,13 @@
 //! A battle through the stable API alone (DESIGN.md §47.5): the pre-battle session, the first
-//! request, a fork by clone, a snapshot rewound, a team the format refuses, and many battles of
-//! a format made once and of teams validated once (§48.5).
+//! request, a fork by clone, a snapshot rewound, a team the format refuses, many battles of a
+//! format made once and of teams validated once (§48.5), and a battle's events from its start
+//! (§48.4.5, E6).
 
 mod common;
 
 use common::{library, next_request, started, started_seeded, teams};
+use pokemon_battle_engine::events::{BattleEvent, EventBatch, EventMode};
+use pokemon_battle_engine::view::Observer;
 use pokemon_battle_engine::{
     BattleRequest, BattleSession, EngineStep, ProblemKind, SessionError, SessionFormat,
     SessionRequest, SetField, SideId, TeamChoice, TraceMode,
@@ -89,4 +92,46 @@ fn many_battles_of_a_format_made_once_and_teams_validated_once() {
             started_seeded("gen9vgc2025regi", seed).snapshot()
         );
     }
+}
+
+#[test]
+fn a_session_records_its_battles_events_from_the_start() {
+    let format = SessionFormat::new(library(), "gen9ou").expect("a format");
+    let mut session = BattleSession::new(format, 7);
+    session.set_event_mode(EventMode::On);
+    for (side, sets) in [SideId::P1, SideId::P2].into_iter().zip(teams("gen9ou")) {
+        session
+            .register(side, sets)
+            .expect("a team Showdown admits");
+    }
+    if let SessionRequest::Choose { sides, .. } = session.request() {
+        for side in sides {
+            session
+                .choose(side, TeamChoice::default())
+                .expect("the team's own order");
+        }
+    }
+    let mut engine = session.engine().expect("the battle").clone();
+    assert_eq!(engine.event_mode(), EventMode::On);
+    next_request(&mut engine);
+    let records = engine.take_events();
+    // The preview shown, the teams, then each side's lead coming in, numbered from 0.
+    assert_eq!(records.first().map(|record| record.seq()), Some(0));
+    let position = |matches: fn(&BattleEvent) -> bool| {
+        records
+            .iter()
+            .position(|record| matches(record.omniscient()))
+            .expect("the event")
+    };
+    let previewed = position(|event| matches!(event, BattleEvent::Previewed { .. }));
+    let team_size = position(|event| matches!(event, BattleEvent::TeamSize { .. }));
+    let lead = position(|event| matches!(event, BattleEvent::SwitchedIn { .. }));
+    assert!(previewed < team_size && team_size < lead, "{records:?}");
+    let spectator = EventBatch::seen_by(&records, Observer::Spectator);
+    let leads = spectator
+        .events()
+        .iter()
+        .filter(|event| matches!(event.event, BattleEvent::SwitchedIn { .. }))
+        .count();
+    assert_eq!(leads, 2);
 }

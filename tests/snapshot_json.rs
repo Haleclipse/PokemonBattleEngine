@@ -435,9 +435,10 @@ macro_rules! serde_of {
     };
 }
 
-/// The stable API's value types and its snapshots implement no serde trait (DESIGN.md §48.2.3a):
-/// serde stays out of the stable API's promise, and a snapshot is written and read through its
-/// envelope alone. A snapshot reaches them through `crate::snapshot::wire`.
+/// The stable API's value types, its snapshots and its public events implement no serde trait
+/// (DESIGN.md §48.2.3a, §48.4.3 question 3): serde stays out of the stable API's promise, and a
+/// snapshot or an event batch is written and read through its envelope alone. They reach the
+/// types through `crate::snapshot::wire` (`crate::events::wire` for the events').
 #[test]
 fn the_stable_api_implements_no_serde_trait() {
     use pokemon_battle_engine::*;
@@ -476,6 +477,29 @@ fn the_stable_api_implements_no_serde_trait() {
         WeatherKind,
         BattleSnapshot,
         SessionSnapshot,
+        // The public events (E6) and the view's values they hold.
+        events::BattleEvent,
+        events::BlockReason,
+        events::CantReason,
+        events::Cause,
+        events::Details,
+        events::Effectiveness,
+        events::EventBatch,
+        events::EventMode,
+        events::EventRecord,
+        events::FailReason,
+        events::ItemLoss,
+        events::Lasts,
+        events::OwnMember,
+        events::PokemonAt,
+        events::PreviewSheet,
+        events::SeenEvent,
+        events::SwitchKind,
+        events::TurnOrder,
+        events::VolatileKinds,
+        view::Hp,
+        view::Observer,
+        view::Seen<ItemId>,
     )
     .into_iter()
     .filter(|(_, has)| *has)

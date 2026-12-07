@@ -25,6 +25,11 @@
 //!   what is public; unknown things are [`Seen::Unknown`](view::Seen). [`BattleEngine::
 //!   omniscient_view`] shows everything, for trusted hosts, research and AI alone.
 //!   [`BattleEngine::names`] names the ids the views give.
+//! - **Following it:** with [`BattleEngine::set_event_mode`] (or [`BattleSession::
+//!   set_event_mode`], from the battle's start) the battle records its public events, and
+//!   [`BattleEngine::take_events`] hands them over — what happened, each event once for everyone,
+//!   [`EventRecord::seen_by`](events::EventRecord::seen_by) giving each observer its own copy.
+//!   See *Public events* below.
 //! - **Forking it:** a [`BattleEngine`] is `Clone` — the same battle, its random numbers
 //!   included — and [`BattleEngine::fork`] is a clone whose random numbers come from a seed of
 //!   its own (a rollout's or a search's fork, each with chance of its own);
@@ -121,6 +126,27 @@
 //!   against beyond that. Where it is stored out of your hands, sign it.
 //! - **A snapshot holds everything:** both sides' teams, the hidden information, the random
 //!   state. Never send one to a player; send each player its [`view`](BattleEngine::view).
+//!
+//! # Public events
+//!
+//! What happened since control last came back: a Pokémon coming in, a move used, damage and
+//! healing with their cause, a status, a stat stage, a weather, an ability or item shown, a turn
+//! starting … ([`events::BattleEvent`]), as a player sees it in the battle's log; never the
+//! calculations behind it. They are off by default ([`events::EventMode`]): a battle no one
+//! follows pays nothing for them.
+//!
+//! - **One stream, each observer its copy.** [`BattleEngine::take_events`] gives each event once,
+//!   as an [`events::EventRecord`] numbered in the battle (`seq`) and labelled with its turn;
+//!   `seen_by(observer)` is what that player or a spectator may see of it — a foe's HP as the
+//!   format shares it, an Illusion's disguise to the ones it fools, nothing of a volatile no line
+//!   shows. Folded from the start, an observer's events give its [`view`](BattleEngine::view).
+//! - **Each side its own team.** At every request each side is given its members' states, as a
+//!   client's request would carry them (`MemberState`).
+//! - **As JSON:** [`events::EventBatch::seen_by`] gathers what one observer is given of some
+//!   records; `to_json` writes it in an envelope as snapshots are, `from_json` reads it back (the
+//!   same layout version only). The event types implement no serde trait of their own.
+//! - **Numbered on:** a snapshot carries the next event's number, so a restored or rewound battle
+//!   numbers its events on — a client that reconnects asks for what comes after the last it has.
 
 // The stable API alone, unless the `internals` feature opens the modules (DESIGN.md §47.0 item
 // 7, §47.5): a type the stable API reaches but does not name is an error. Code and re-exports
@@ -172,15 +198,10 @@ pub mod effects;
 pub(crate) mod effects;
 #[cfg(feature = "internals")]
 pub mod engine;
-// The public events (DESIGN.md §48.4): the internals' until the views' states fold from them
-// (§48.4.5, E6), the stable API's then.
 #[cfg(not(feature = "internals"))]
 pub(crate) mod engine;
-#[cfg(feature = "internals")]
+// The stable API's public events (DESIGN.md §48.4, E6).
 pub mod events;
-#[cfg(not(feature = "internals"))]
-#[allow(dead_code)]
-pub(crate) mod events;
 #[cfg(feature = "internals")]
 pub mod format;
 #[cfg(not(feature = "internals"))]

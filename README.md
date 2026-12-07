@@ -44,10 +44,11 @@ A Rust Pokémon battle engine for Generations 1–9, singles and doubles, differ
 - **赛前**：`FormatLibrary`（`data/` 的赛制数据）→ `SessionFormat` → `BattleSession`：两方登记 `TeamSet`（按 Showdown 校验），看对方的队伍预览，可接受公开队伍表，选出带的成员，会话随后开始 `BattleEngine`。要开很多局时，`SessionFormat` 建一次、每局克隆，每支队伍用 `validate_team` 校验一次、每局用 `register_validated` 登记（同一种子开出的对局与逐次 `register` 的相同）。
 - **对战**：`step()` 推进到需要输入（`EngineStep::Awaiting(BattleRequest)`）或结束；能选什么由 `choice_options(side)` 列出（每个请求都要问的推演、搜索与训练用 `legal_actions(side)`：同样的检查，结果是定长位掩码、不分配内存），选择交给 `submit_turn_choices` / `resolve_forced_switches` / `resolve_revive`，可先 `validate_choice`。目标的规则同 Showdown：只有要选目标的招式（单体、任意、同伴、同伴或自己、相邻对手）才给出目标，范围、自身、场地类招式带了目标会被拒绝。
 - **观察**：`view(Observer)` 是某个观察者知道的对局（未知为 `Seen::Unknown`；`SideView::previewed()` 是队伍预览与公开队伍表），`omniscient_view()` 给受信任的宿主、研究与 AI；`names()` 把 id 译成 Showdown 的英文名。
+- **事件**：`set_event_mode(EventMode::On)` 之后（`BattleSession::set_event_mode` 从开局起），`take_events()` 交出上次以来发生的事：换人、招式、伤害与回复及其来源、异常状态、能力变化、天气、特性与道具的显示、回合开始等，不含计算细节。每个事件只出一份，带对局内的序号与回合，`seen_by(observer)` 是某个观察者能看到的那一份（对手的 HP 按赛制的精度，幻觉按伪装）。从开局起折叠，等于这个观察者的视图。`EventBatch::seen_by(...).to_json()` 把某个观察者的一批事件写成带版本外壳的 JSON，同快照一样只认同一版本。快照带着下一个事件的序号，恢复或回退之后接着编号。默认关闭，不取事件的调用方没有开销。
 - **分叉**：`BattleEngine: Clone`（连随机数一起复制）；`fork(seed)` 是随机数改由自己的种子产生的克隆，推演与搜索的各个分支各有各的随机事件；`snapshot()` / `rewind()` 回到某一刻，`TraceMode::Off` 不记 trace。
 - **存储**：会话快照与对局快照都可 `to_json()`（一行，用于存储；压缩由宿主决定）/ `to_json_pretty()`，再 `from_json()` 读回。JSON 外带格式名、布局版本与种类，只有同一布局版本能读回；快照是可信数据，并含双方的全部隐藏信息，不能发给玩家。
 
-`cargo doc --open` 的首页有完整的可运行示例。`stable-api/` 是只用默认 API 的使用者包，三个示例分别是 AI 的推演、服务端的回合循环、规则研究的反事实比较：
+`cargo doc --open` 的首页有完整的可运行示例。`stable-api/` 是只用默认 API 的使用者包，三个示例分别是 AI 的推演、服务端的回合循环（逐方推送它看到的事件）、规则研究的反事实比较：
 
 ```sh
 cargo run --release --manifest-path stable-api/Cargo.toml --example rollout

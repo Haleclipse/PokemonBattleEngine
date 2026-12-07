@@ -403,38 +403,34 @@ impl BattleEngine {
         }
     );
 
-    internal!(
-        /// Whether the battle records its public events (DESIGN.md §48.4.5): off by default.
-        pub fn event_mode(&self) -> crate::events::EventMode {
-            self.trace.event_mode()
-        }
-    );
+    /// Whether the battle records its public events (DESIGN.md §48.4.5): off by default.
+    pub fn event_mode(&self) -> crate::events::EventMode {
+        self.trace.event_mode()
+    }
 
-    internal!(
-        /// Records the public events from now on, or stops (the ones not taken dropped). The
-        /// trace's mode does not change them, nor they the battle. A `rewind` keeps the mode; a
-        /// `restore`d battle starts with them off. Their numbers go on from the last one
-        /// recorded, whatever stopped in between, and a snapshot carries them on.
-        pub fn set_event_mode(&mut self, mode: crate::events::EventMode) {
-            // The turn the records start in: none before the leads come in, whose events come
-            // before the first turn's start (Showdown's `turn|1`).
-            let started = self
-                .state
-                .pokemon_ids()
-                .any(|pokemon| self.state.knowledge.has_appeared(pokemon));
-            let turn = if started { self.state.turn } else { 0 };
-            let starting = self.trace.event_mode() == crate::events::EventMode::Off;
-            self.trace.set_event_mode(mode, turn, self.positions());
-            // Before the battle, its events start with the team preview it showed, then the
-            // teams.
-            if starting && !started {
-                if let Some(preview) = self.state.knowledge.team_preview() {
-                    self.trace.preview(preview);
-                }
-                self.trace.teams(&self.state, &self.rules);
+    /// Records the public events from now on, or stops (the ones not taken dropped). The
+    /// trace's mode does not change them, nor they the battle. A `rewind` keeps the mode; a
+    /// `restore`d battle starts with them off. Their numbers go on from the last one
+    /// recorded, whatever stopped in between, and a snapshot carries them on.
+    pub fn set_event_mode(&mut self, mode: crate::events::EventMode) {
+        // The turn the records start in: none before the leads come in, whose events come
+        // before the first turn's start (Showdown's `turn|1`).
+        let started = self
+            .state
+            .pokemon_ids()
+            .any(|pokemon| self.state.knowledge.has_appeared(pokemon));
+        let turn = if started { self.state.turn } else { 0 };
+        let starting = self.trace.event_mode() == crate::events::EventMode::Off;
+        self.trace.set_event_mode(mode, turn, self.positions());
+        // Before the battle, its events start with the team preview it showed, then the
+        // teams.
+        if starting && !started {
+            if let Some(preview) = self.state.knowledge.team_preview() {
+                self.trace.preview(preview);
             }
+            self.trace.teams(&self.state, &self.rules);
         }
-    );
+    }
 
     /// Where the Pokémon on the field stand, for the event log (DESIGN.md §48.4.5, E3b).
     fn positions(&self) -> Vec<(PokemonId, crate::ids::PositionId)> {
@@ -450,20 +446,16 @@ impl BattleEngine {
             .collect()
     }
 
-    internal!(
-        /// The public events not taken yet, in order (`take_events` takes them).
-        pub fn events(&self) -> &[crate::events::EventRecord] {
-            self.trace.records()
-        }
-    );
+    /// The public events not taken yet, in order (`take_events` takes them).
+    pub fn events(&self) -> &[crate::events::EventRecord] {
+        self.trace.records()
+    }
 
-    internal!(
-        /// The public events since they were last taken, in order, each with what every observer
-        /// sees of it (`EventRecord::seen_by`).
-        pub fn take_events(&mut self) -> Vec<crate::events::EventRecord> {
-            self.trace.take_records()
-        }
-    );
+    /// The public events since they were last taken, in order, each with what every observer
+    /// sees of it (`EventRecord::seen_by`).
+    pub fn take_events(&mut self) -> Vec<crate::events::EventRecord> {
+        self.trace.take_records()
+    }
 
     pub fn validate_choice(
         &self,

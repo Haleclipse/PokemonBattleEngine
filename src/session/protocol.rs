@@ -165,6 +165,9 @@ pub struct BattleSession<'d> {
     sheets_accepted: [bool; 2],
     rng: BattleRng,
     engine: Option<BattleEngine>,
+    /// Whether the battle records its public events: kept for the engine the session starts,
+    /// which records them from its very start (the preview, the teams, the leads coming in).
+    event_mode: crate::events::EventMode,
 }
 
 fn index(side: SideId) -> usize {
@@ -194,6 +197,7 @@ impl<'d> BattleSession<'d> {
             sheets_accepted: [false, false],
             rng: BattleRng::new(seed),
             engine: None,
+            event_mode: crate::events::EventMode::Off,
         }
     }
 
@@ -212,6 +216,22 @@ impl<'d> BattleSession<'d> {
 
     pub fn engine_mut(&mut self) -> Option<&mut BattleEngine> {
         self.engine.as_mut()
+    }
+
+    /// Records the battle's public events, or stops (`BattleEngine::set_event_mode`). Before the
+    /// battle the session keeps the mode, and the battle it starts records them from its very
+    /// start: the preview, the teams, the leads coming in, which a battle's own switch comes too
+    /// late for. A restored session starts with them off, as a restored battle does.
+    pub fn set_event_mode(&mut self, mode: crate::events::EventMode) {
+        self.event_mode = mode;
+        if let Some(engine) = &mut self.engine {
+            engine.set_event_mode(mode);
+        }
+    }
+
+    /// Whether the battle records its public events (`set_event_mode`).
+    pub fn event_mode(&self) -> crate::events::EventMode {
+        self.event_mode
     }
 
     pub fn request(&self) -> SessionRequest {
@@ -416,6 +436,8 @@ impl<'d> BattleSession<'d> {
         if let Some(preview) = preview {
             engine.show_team_preview(preview);
         }
+        // Its events from the start: the preview shown, then the teams, before the leads.
+        engine.set_event_mode(self.event_mode);
         engine.run_lead_switch_ins();
         self.engine = Some(engine);
         self.phase = SessionPhase::InBattle;
@@ -486,6 +508,7 @@ impl<'d> BattleSession<'d> {
             sheets_accepted: snapshot.sheets_accepted,
             rng: snapshot.rng,
             engine,
+            event_mode: crate::events::EventMode::Off,
         })
     }
 }

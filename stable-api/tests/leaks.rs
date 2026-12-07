@@ -1,12 +1,14 @@
 //! What an observer may not know does not show (DESIGN.md §47.0 item 11, constraint 7): two
 //! battles alike but for what one of P2's members keeps hidden — its item, nature, EVs and Tera
 //! type — look the same to P1 and to a spectator, step by step, as long as that member has not
-//! come in; to P2 and to the omniscient eye they do not. Through the stable API alone, next to
-//! the replay's comparison with Showdown's per-side protocol (`tests/support/views.rs`).
+//! come in; to P2 and to the omniscient eye they do not. Their public events too, as each
+//! observer is given them. Through the stable API alone, next to the replay's comparison with
+//! Showdown's per-side protocol (`tests/support/views.rs`).
 
 mod common;
 
 use common::{Policy, library, next_request, teams};
+use pokemon_battle_engine::events::{EventBatch, EventMode};
 use pokemon_battle_engine::view::{BattleView, Observer, PokemonView};
 use pokemon_battle_engine::{
     BattleEngine, BattleRequest, BattleSession, EngineStep, ForcedReplacement, ForcedSwitchChoice,
@@ -223,6 +225,11 @@ fn what_a_member_keeps_hidden_does_not_show() {
             started(format, member, |set| Some(set.clone())).unwrap(),
             variant,
         ];
+        // The public events too (DESIGN.md §48.4.5, E6): what a server sends each observer.
+        for engine in &mut engines {
+            engine.set_event_mode(EventMode::On);
+        }
+        let mut event_differs = [false; 2];
         let mut policy = [Policy(5), Policy(5)];
         // The member in the battle, if its side brought it (each side's team in the order
         // brought; the team's own order brings the first ones).
@@ -234,13 +241,23 @@ fn what_a_member_keeps_hidden_does_not_show() {
             .map(|pokemon| pokemon.id());
         let mut compared = 0;
         for _ in 0..40 {
+            let records = engines.each_mut().map(|engine| engine.take_events());
             for observer in [Observer::Side(SideId::P1), Observer::Spectator] {
                 assert_eq!(
                     shown(&engines[0].view(observer)),
                     shown(&engines[1].view(observer)),
                     "{format}: {observer:?} after {compared} steps"
                 );
+                assert_eq!(
+                    EventBatch::seen_by(&records[0], observer).to_json(),
+                    EventBatch::seen_by(&records[1], observer).to_json(),
+                    "{format}: {observer:?}'s events after {compared} steps"
+                );
             }
+            event_differs[0] |= EventBatch::seen_by(&records[0], Observer::Side(SideId::P2))
+                != EventBatch::seen_by(&records[1], Observer::Side(SideId::P2));
+            event_differs[1] |=
+                EventBatch::omniscient(&records[0]) != EventBatch::omniscient(&records[1]);
             compared += 1;
             // The member has come in: what it shows of itself is seen from now on.
             let appeared = hidden.is_some_and(|id| {
@@ -255,6 +272,15 @@ fn what_a_member_keeps_hidden_does_not_show() {
             }
         }
         assert!(compared >= 3, "{format}: {compared} steps compared");
+        // P2's own events give the member's item (its state at every request), as the
+        // omniscient ones do — where its side brought it.
+        if hidden.is_some() {
+            assert_eq!(
+                event_differs,
+                [true, true],
+                "{format}: P2's and the omniscient events"
+            );
+        }
         // The side that keeps it and the omniscient eye see the difference: its item.
         for observer in [Some(Observer::Side(SideId::P2)), None] {
             let seen = |engine: &BattleEngine| match observer {
