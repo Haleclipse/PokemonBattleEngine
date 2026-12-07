@@ -412,6 +412,7 @@ fn a_hiding_pokemon_is_missed_except_by_the_listed_moves_which_deal_double() {
             target: A,
             move_id: MoveId::TACKLE,
             kind: SemiInvulnerableKind::Flying,
+            shown: true,
         }
     )));
     assert!(!arena.has(start, |e| matches!(

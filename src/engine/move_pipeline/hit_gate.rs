@@ -77,11 +77,15 @@ impl<'a> MovePipeline<'a> {
         if crate::engine::context::locked_on(self.state, self.rules, actor, target) {
             BattleContext::new(self.state, self.rules, self.trace).consume_locked_on(target);
         }
+        // A split Dragon Darts' first failure says nothing and ends the split (`smartTarget`).
+        let shown = !self.smart_quiet;
+        self.smart_quiet = false;
         self.trace.push(TraceEvent::SemiInvulnerableDodged {
             actor,
             target,
             move_id: move_def.id,
             kind,
+            shown,
         });
         // Gen 4 checks the type chart all the same: an immune target makes the move a failure
         // (`noEffect`) — Thrash's and Uproar's turn (R-M11-194).
@@ -104,11 +108,20 @@ impl<'a> MovePipeline<'a> {
         target: PokemonId,
         move_def: &ResolvedMove,
     ) -> Result<PastTryHit, HitOutcome> {
-        let move_id = move_def.id;
-
         // 0. Semi-invulnerability.
         self.invulnerability_step(actor, target, move_def)?;
+        self.hit_gate_to_try_hit(actor, target, move_def)
+    }
 
+    /// `hit_gate_through_try_hit` past the semi-invulnerability: the steps up to TryHit in the
+    /// generation's order, TryHit's included.
+    fn hit_gate_to_try_hit(
+        &mut self,
+        actor: PokemonId,
+        target: PokemonId,
+        move_def: &ResolvedMove,
+    ) -> Result<PastTryHit, HitOutcome> {
+        let move_id = move_def.id;
         match self.rules.hits.step_order {
             HitStepOrder::ImmunityFirst => {
                 let effectiveness = self.type_immunity_step(actor, target, move_def)?;
@@ -187,8 +200,26 @@ impl<'a> MovePipeline<'a> {
         move_def: &ResolvedMove,
         past: PastTryHit,
     ) -> Result<Fraction, HitOutcome> {
-        let move_id = move_def.id;
-        let type_effectiveness = match past {
+        let (type_effectiveness, accuracy_ahead) =
+            self.hit_gate_to_accuracy(actor, target, move_def, past)?;
+        if accuracy_ahead {
+            self.gate_accuracy(actor, target, move_def, MissLine::Shown)?;
+        }
+        self.hit_gate_after_accuracy(actor, target, move_def)?;
+        Ok(type_effectiveness)
+    }
+
+    /// The steps the generation's order puts between TryHit and the accuracy check: the type
+    /// effectiveness, and whether the accuracy check is still to come (not where TryHit came
+    /// after it).
+    fn hit_gate_to_accuracy(
+        &mut self,
+        actor: PokemonId,
+        target: PokemonId,
+        move_def: &ResolvedMove,
+        past: PastTryHit,
+    ) -> Result<(Fraction, bool), HitOutcome> {
+        match past {
             PastTryHit::AccuracyAhead(effectiveness) => {
                 if self.rules.hits.move_immunity_after_try_hit {
                     self.move_immunity_step(actor, target, move_def)?;
@@ -196,21 +227,86 @@ impl<'a> MovePipeline<'a> {
                 self.powder_immunity_step(actor, target, move_def)?;
                 self.ohko_step(actor, target, move_def)?;
                 self.gen1_counter_step(actor, target, move_def)?;
-                self.gate_accuracy(actor, target, move_def, MissLine::Shown)?;
-                effectiveness
+                Ok((effectiveness, true))
             }
             PastTryHit::TypeAhead => {
                 let effectiveness = self.type_immunity_step(actor, target, move_def)?;
                 self.move_immunity_step(actor, target, move_def)?;
                 self.powder_immunity_step(actor, target, move_def)?;
-                self.prankster_immunity_step(actor, target, move_id)?;
+                self.prankster_immunity_step(actor, target, move_def.id)?;
                 self.ohko_step(actor, target, move_def)?;
-                self.gate_accuracy(actor, target, move_def, MissLine::Shown)?;
-                effectiveness
+                Ok((effectiveness, true))
             }
-            PastTryHit::Done(effectiveness) => effectiveness,
-        };
+            PastTryHit::Done(effectiveness) => Ok((effectiveness, false)),
+        }
+    }
 
+    /// Dragon Darts' split (`smartTarget`): Showdown's `trySpreadMoveHit` takes each hit step
+    /// over both targets before the next, and the split's first failure in that order — a
+    /// target out of reach, a protection, Wonder Guard, the type chart, a miss — says nothing and
+    /// ends the split (`smart_quiet`; R-M11-121, R-M11-293). The targets that passed, with their
+    /// type effectiveness; the others' outcomes go to `blocked`.
+    pub(super) fn smart_hit_gates(
+        &mut self,
+        actor: PokemonId,
+        targets: &[PokemonId],
+        move_def: &ResolvedMove,
+        blocked: &mut Vec<HitOutcome>,
+    ) -> Vec<(PokemonId, Fraction)> {
+        self.smart_quiet = true;
+        let mut reached = Vec::new();
+        for &target in targets {
+            match self.invulnerability_step(actor, target, move_def) {
+                Ok(()) => reached.push(target),
+                Err(outcome) => blocked.push(outcome),
+            }
+        }
+        let mut past_try_hit = Vec::new();
+        for target in reached {
+            match self.hit_gate_to_try_hit(actor, target, move_def) {
+                Ok(past) => past_try_hit.push((target, past)),
+                Err(outcome) => blocked.push(outcome),
+            }
+        }
+        let mut to_accuracy = Vec::new();
+        for (target, past) in past_try_hit {
+            match self.hit_gate_to_accuracy(actor, target, move_def, past) {
+                Ok((effectiveness, ahead)) => to_accuracy.push((target, effectiveness, ahead)),
+                Err(outcome) => blocked.push(outcome),
+            }
+        }
+        let mut accurate = Vec::new();
+        for (target, effectiveness, ahead) in to_accuracy {
+            let accuracy = if ahead {
+                self.gate_accuracy(actor, target, move_def, MissLine::Shown)
+            } else {
+                Ok(())
+            };
+            match accuracy {
+                Ok(()) => accurate.push((target, effectiveness)),
+                Err(outcome) => blocked.push(outcome),
+            }
+        }
+        self.smart_quiet = false;
+        let mut passed = Vec::new();
+        for (target, effectiveness) in accurate {
+            match self.hit_gate_after_accuracy(actor, target, move_def) {
+                Ok(()) => passed.push((target, effectiveness)),
+                Err(outcome) => blocked.push(outcome),
+            }
+        }
+        passed
+    }
+
+    /// The hit gate past the accuracy check: the protection-breaking, boost-stealing and
+    /// move-specific `TryHit`s and a Substitute against a status move.
+    fn hit_gate_after_accuracy(
+        &mut self,
+        actor: PokemonId,
+        target: PokemonId,
+        move_def: &ResolvedMove,
+    ) -> Result<(), HitOutcome> {
+        let move_id = move_def.id;
         // Showdown `hitStepBreakProtect`, once the hit steps passed (Feint is not protectable
         // itself): the target's protection and its side's guards come down.
         if move_def.breaks_protect {
@@ -369,7 +465,7 @@ impl<'a> MovePipeline<'a> {
             return Err(self.block(actor, target, move_id, HitBlockReason::MissesSubstitute));
         }
 
-        Ok(type_effectiveness)
+        Ok(())
     }
 
     /// Sky Drop's `onTryHit` (§15.23). The drop (the user carries someone): it lets go of them

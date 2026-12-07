@@ -439,6 +439,9 @@ pub enum TraceEvent {
         target: PokemonId,
         move_id: MoveId,
         kind: SemiInvulnerableKind,
+        /// Whether the miss is said: not as the first failure of a split Dragon Darts, which
+        /// ends the split instead (`smartTarget`).
+        shown: bool,
     },
     HitBlocked {
         actor: PokemonId,

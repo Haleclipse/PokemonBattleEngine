@@ -47,25 +47,12 @@ impl MovePipeline<'_> {
         // without the hit loop, so without its `Update`s).
         let mut custom_hit_pokemon = false;
 
-        // Dragon Darts split between two targets: both targets' hit steps first; one failing
-        // ends the split (`smartTarget = false`) and both darts go to the other, one dart
-        // each when both pass.
+        // Dragon Darts split between two targets: both targets' hit steps first, step by step
+        // (`smart_hit_gates`); one failing ends the split (`smartTarget = false`) and both
+        // darts go to the other, one dart each when both pass.
         if smart {
-            // The split's first protection or Wonder Guard refusal is silent (`smart_quiet`) —
-            // unless a target out of reach failed the first hit step already (Showdown runs each
-            // step over both targets, so that comes before either target's TryHit).
-            self.smart_quiet = !targets.pokemon_ids().any(|target| {
-                crate::engine::two_turn::dodged_by(self.state, self.rules, actor, target, move_def)
-                    .is_some()
-            });
-            let mut passed = Vec::new();
-            for target in targets.pokemon_ids() {
-                match self.resolve_hit_gate(actor, target, move_def) {
-                    Ok(modifier) => passed.push((target, modifier)),
-                    Err(outcome) => hits.push(outcome),
-                }
-            }
-            self.smart_quiet = false;
+            let split: Vec<PokemonId> = targets.pokemon_ids().collect();
+            let passed = self.smart_hit_gates(actor, &split, move_def, &mut hits);
             self.smart_hit = passed.len() > 1;
             for (target, type_effectiveness) in passed {
                 let outcomes =

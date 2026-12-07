@@ -118,7 +118,7 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
                 shown: true,
                 ..
             }
-            | TraceEvent::SemiInvulnerableDodged { .. }
+            | TraceEvent::SemiInvulnerableDodged { shown: true, .. }
             | TraceEvent::OutOfReach { .. }
             | TraceEvent::HitsCounted { .. }
             | TraceEvent::SubstituteDamaged { .. }
@@ -871,7 +871,12 @@ impl Renderer<'_> {
                 shown: true,
                 ..
             }
-            | TraceEvent::SemiInvulnerableDodged { actor, target, .. }
+            | TraceEvent::SemiInvulnerableDodged {
+                actor,
+                target,
+                shown: true,
+                ..
+            }
             | TraceEvent::OutOfReach { actor, target, .. } => BattleEvent::Missed {
                 user: id(actor),
                 target: id(target),

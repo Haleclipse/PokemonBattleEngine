@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "id": "gen8doubles-dragon-darts-protect-first-then-a-said-immunity",
+  "notes": [
+    "Dragon Darts at an immune Fairy beside a protected partner: Showdown runs each hit step over both targets, so the protection (TryHit) is the split's first failure and silent, and the Fairy's immunity is said (R-M11-307)",
+    "promoted from m8-gen8-doubles-s103-007-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "doubles",
+    "format": "gen8doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Steelix",
+        "species": "Steelix",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Triple Axel",
+          "Dual Chop",
+          "King's Shield"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Lanturn",
+        "species": "Lanturn",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Double Iron Bash",
+          "Triple Kick",
+          "Entrainment"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Gloom",
+        "species": "Gloom",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Water Shuriken",
+          "Acupressure"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Clawitzer",
+        "species": "Clawitzer",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Dragon Darts"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Sneasel",
+        "species": "Sneasel",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fury Swipes",
+          "Dual Wingbeat",
+          "King's Shield"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Hitmonlee",
+        "species": "Hitmonlee",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Bone Rush",
+          "Gear Grind",
+          "King's Shield"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Dracozolt",
+        "species": "Dracozolt",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Double Kick",
+          "King's Shield"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Comfey",
+        "species": "Comfey",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Icicle Spear"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      26157,
+      39152,
+      2912,
+      2739
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Triple Axel 1, move Double Iron Bash 2",
+      "p2": "move Fury Swipes 1, move Bone Rush 2"
+    },
+    {
+      "p1": "move Dual Chop 1, move Triple Kick 2",
+      "p2": "move Dual Wingbeat 1, move Gear Grind 2"
+    },
+    {
+      "p1": "move King's Shield, move Entrainment 1",
+      "p2": "move King's Shield, move King's Shield"
+    },
+    {
+      "p1": "move Triple Axel 2, move Double Iron Bash 1",
+      "p2": "move Fury Swipes 1, move Bone Rush 2"
+    },
+    {
+      "p1": "pass, switch Gloom",
+      "p2": "pass, switch Dracozolt"
+    },
+    {
+      "p1": "switch Clawitzer, move Water Shuriken 2",
+      "p2": "switch Comfey, move Double Kick 1"
+    },
+    {
+      "p1": "move Dragon Darts 1, move Acupressure -1",
+      "p2": "move Icicle Spear 2, move King's Shield"
+    }
+  ]
+}

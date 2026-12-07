@@ -184,16 +184,17 @@ pub fn trick_or_treat(
     Ok(())
 }
 
-/// Reflect Type: fails for a user whose types are locked (Arceus, Silvally); the user takes
-/// the target's types without the added one and without `???` (`getTypes(true)`) — Normal when
-/// none is left but an added type, else it fails — then the target's added type.
+/// Reflect Type: fails for a user whose types are locked (Arceus, Silvally) or that is
+/// Terastallized (`set_type_refused`); the user takes the target's types without the added one
+/// and without `???` (`getTypes(true)`) — Normal when none is left but an added type, else it
+/// fails — then the target's added type.
 pub fn reflect_type(
     ctx: &mut BattleContext<'_>,
     user: PokemonId,
     targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
     let target = target_of(targets)?;
-    if ctx.types_locked(user) {
+    if ctx.set_type_refused(user) {
         return Err(ConditionApplyError::Immune);
     }
     let Some(theirs) = ctx.types(target) else {

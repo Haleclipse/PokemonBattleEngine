@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "id": "gen8doubles-dragon-darts-at-a-flier-in-the-air-misses-quietly",
+  "notes": [
+    "Dragon Darts aimed at a Corviknight up in the air: the dodge is the split's first failure, silent (no -miss, smartTarget), and both darts hit the partner (R-M11-307)",
+    "promoted from hand-dragon-darts-dodge (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "doubles",
+    "format": "gen8doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Dragapult",
+        "species": "Dragapult",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Dragon Darts"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Magikarp",
+        "species": "Magikarp",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Splash"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Corviknight",
+        "species": "Corviknight",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fly"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Snorlax",
+        "species": "Snorlax",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Splash"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Dragon Darts 2, move Splash",
+      "p2": "move Fly 1, move Splash"
+    },
+    {
+      "p1": "move Dragon Darts 1, move Splash",
+      "p2": "move Fly 1, move Splash"
+    }
+  ]
+}
