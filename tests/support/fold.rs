@@ -1021,11 +1021,18 @@ impl Fold {
                 reason,
                 move_id: Some(move_id),
             } if reason != CantReason::LostFocus => self.note(pokemon, move_id, 0),
+            // A PP change with a cause names the move to everyone (Spite, a Leppa Berry, Grudge);
+            // one without is the PP its own side saw it spend (`PpSpent`, rendered to that side
+            // alone), which shows no one else anything — a transformed one's Max Move spends its
+            // target's move unseen (`Knowledge::note_move` takes the moves shown to all).
             BattleEvent::MoveRevealed {
                 pokemon, move_id, ..
             }
             | BattleEvent::PpChanged {
-                pokemon, move_id, ..
+                pokemon,
+                move_id,
+                cause: Some(_),
+                ..
             } => self.note(pokemon, move_id, 0),
             // A turn-start charge names its move (`-singleturn|p|move: Focus Punch`).
             BattleEvent::VolatileStarted { pokemon, kind, .. } => {
