@@ -3,8 +3,11 @@
 //! version adds. Showdown derives the powers in `dex-moves.mjs`; the move data overrides them
 //! (Mega Drain's Z-Move 120, the multi-hit moves' Max Moves …).
 
-use super::{MoveId, MultiHit, PokemonType};
+use crate::ids::MoveId;
 use crate::state::Stat;
+
+use super::model::MultiHit;
+use super::types::PokemonType;
 
 /// The power of a damaging move's Z-Move from its base power (Showdown `dex-moves.mjs`): a move
 /// that hits a random number of times (`multihit: [2, 5]`) counts three hits; no base power
