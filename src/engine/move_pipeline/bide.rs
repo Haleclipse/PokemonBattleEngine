@@ -42,6 +42,7 @@ impl<'a> MovePipeline<'a> {
         // the storing and returns to the move the Encore chose (R-M11-233). Without an Encore the
         // action is Bide's lock, whatever called it.
         if overridden && !release && !rules.gen1 {
+            self.bide_shown(actor);
             return None;
         }
         // Storing, the volatile's `onBeforeMove` lets the action through and the move's
@@ -79,6 +80,23 @@ impl<'a> MovePipeline<'a> {
         BattleContext::new(self.state, self.rules, self.trace)
             .end_volatile(actor, VolatileConditionKind::Bide);
         Some(stopped(hits))
+    }
+
+    /// Bide's `onBeforeMove` on a storing turn whose move goes on — the Encore's (R-M11-233), a
+    /// dance's (R-M11-94): the storing shows (`-activate|p|move: Bide`, R-M11-281). (A dance on
+    /// the release turn, which Showdown's `onBeforeMove` would release, is not modelled.)
+    pub(super) fn bide_shown(&mut self, actor: PokemonId) {
+        let storing = self
+            .state
+            .pokemon(actor)
+            .and_then(|pokemon| pokemon.volatiles.bide())
+            .is_some_and(|bide| bide.turns != Some(1));
+        if storing && !self.rules.conditions.retaliation.bide.gen1 {
+            self.trace.push(TraceEvent::VolatileActivated {
+                pokemon: actor,
+                kind: VolatileConditionKind::Bide,
+            });
+        }
     }
 
     fn release_bide(&mut self, actor: PokemonId, bide: crate::state::BideState) -> Vec<HitOutcome> {

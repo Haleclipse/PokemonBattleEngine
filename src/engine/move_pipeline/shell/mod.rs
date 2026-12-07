@@ -518,6 +518,10 @@ impl<'a> MovePipeline<'a> {
                 result: MoveResult::Failed,
             });
         }
+        // Bide's `onBeforeMove` runs for a dance as for any `runMove`: a storing dancer's shows.
+        if !self.skips_before_move {
+            self.bide_shown(call.user);
+        }
         self.run_move(MoveRunInput {
             actor: call.user,
             slot: MoveSlot::new(0).unwrap(),

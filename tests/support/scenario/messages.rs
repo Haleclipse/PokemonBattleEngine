@@ -9,11 +9,20 @@
 //!   Gen 6); Endure's, Focus Band's and Sturdy's hold on 1 HP; confusion's and infatuation's
 //!   `-activate` as their holder comes to move; `-ohko`; Perish Song's `-start|p|perishN`;
 //!   Gravity's `-activate` on each Pokémon it brings down.
+//! - E5d, the other `-activate`s of an event the engine had: Protect's (Max Guard's) block, Bide
+//!   storing, `trapped`, a partial trap starting (not in Gen 1, whose binding says nothing),
+//!   Skill Swap, Mimic's copy (`-start|p|Mimic|move` in Gen 1 and from Gen 5) and Sketch's (Gen
+//!   2-4 write Mimic's line), Quick Claw, Spite, Lock-On and Mind Reader (counted, not named).
+//!
+//! `MESSAGES_DEBUG=1` prints each checkpoint's events, both engines'.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pokemon_battle_engine::events::{BattleEvent, Cause, Effectiveness, EventRecord, TurnOrder};
+use pokemon_battle_engine::events::{
+    BattleEvent, BlockReason, Cause, Effectiveness, EventRecord, TurnOrder,
+};
 use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, PokemonId};
+use pokemon_battle_engine::spec::Generation;
 use pokemon_battle_engine::state::{FieldConditionKind, VolatileConditionKind};
 use serde_json::Value;
 
@@ -36,18 +45,6 @@ const KINDS: [&str; 6] = [
     "waiting",
 ];
 
-/// The `-activate` effects compared.
-const ACTIVATED: [&str; 8] = [
-    "move: Snatch",
-    "move: After You",
-    "move: Quash",
-    "ability: Dancer",
-    "ability: Lightning Rod",
-    "ability: Storm Drain",
-    "move: Endure",
-    "item: Focus Band",
-];
-
 /// The `-singleturn` effect compared.
 const INSTRUCT: &str = "move: Instruct";
 
@@ -58,6 +55,8 @@ pub(super) fn compare_messages(
     oracle_frame: &Value,
 ) {
     let mut ours = Tally::new();
+    // `MESSAGES_DEBUG=1`: each checkpoint's events, both engines'.
+    let debug = std::env::var_os("MESSAGES_DEBUG").is_some();
     let seen = {
         let records: Vec<&EventRecord> = compiled
             .events
@@ -67,7 +66,10 @@ pub(super) fn compare_messages(
             .collect();
         let from = compiled.messages_compared.min(records.len());
         for record in &records[from..] {
-            tally(&mut ours, record.omniscient());
+            tally(&mut ours, record.omniscient(), compiled.rules.generation());
+            if debug {
+                eprintln!("{checkpoint} rust: {:?}", record.omniscient());
+            }
         }
         records.len()
     };
@@ -77,6 +79,9 @@ pub(super) fn compare_messages(
         .as_array()
         .map_or(&[][..], Vec::as_slice);
     for event in events {
+        if debug {
+            eprintln!("{checkpoint} showdown: {event}");
+        }
         let Some((kind, who)) = showdown_kind(event) else {
             continue;
         };
@@ -138,18 +143,11 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
         {
             Some(("substitute", Some(who_from_text(&event["args"][0])?)))
         }
-        "activate" if event["args"][1].as_str() == Some("move: Gravity") => {
-            Some(("gravity", Some(who_from_text(&event["args"][0])?)))
-        }
-        "activate" if event["args"][1].as_str() == Some("confusion") => {
-            Some(("confusion", Some(who_from_text(&event["args"][0])?)))
-        }
-        "activate" if event["args"][1].as_str() == Some("move: Attract") => {
-            Some(("attract", Some(who_from_text(&event["args"][0])?)))
-        }
         "activate" => {
-            let effect = event["args"][1].as_str()?;
-            let kind = ACTIVATED.into_iter().find(|kind| *kind == effect)?;
+            let kind = activate_kind(event["args"][1].as_str()?)?;
+            if kind == "lock-on" {
+                return Some((kind, None));
+            }
             Some((kind, Some(who_from_text(&event["args"][0])?)))
         }
         "singleturn" if event["move"].as_str() == Some(INSTRUCT) => Some((INSTRUCT, who())),
@@ -163,6 +161,10 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
                 && event["args"].as_array().is_some_and(|args| args.len() == 2) =>
         {
             Some(("perish", Some(who_from_text(&event["args"][0])?)))
+        }
+        // Mimic's copy as later generations write it (`-start|p|Mimic|move`).
+        "start" if event["args"][1].as_str() == Some("Mimic") => {
+            Some(("mimic", Some(who_from_text(&event["args"][0])?)))
         }
         // Sturdy holding a hit (`-ability|p|Sturdy`, no `[from]`).
         "ability"
@@ -178,8 +180,42 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
     }
 }
 
+/// The kind an `-activate` effect is compared as (the Pokémon it names first), or none for one
+/// not compared.
+fn activate_kind(effect: &str) -> Option<&'static str> {
+    Some(match effect {
+        // E5b.
+        "move: Snatch" => "move: Snatch",
+        "move: After You" => "move: After You",
+        "move: Quash" => "move: Quash",
+        "ability: Dancer" => "ability: Dancer",
+        "ability: Lightning Rod" => "ability: Lightning Rod",
+        "ability: Storm Drain" => "ability: Storm Drain",
+        // E5c.
+        "move: Endure" => "move: Endure",
+        "item: Focus Band" => "item: Focus Band",
+        "move: Gravity" => "gravity",
+        "confusion" => "confusion",
+        "move: Attract" => "attract",
+        // E5d.
+        "move: Protect" | "Protect" | "move: Max Guard" => "protect",
+        "move: Bide" | "Bide" => "bide",
+        "trapped" => "trapped",
+        "move: Wrap" | "move: Bind" | "move: Fire Spin" | "move: Sand Tomb" | "move: Whirlpool"
+        | "move: Clamp" | "move: Infestation" | "move: Magma Storm" | "move: Snap Trap"
+        | "move: Thunder Cage" => "partial trap",
+        "Skill Swap" | "move: Skill Swap" => "skill swap",
+        "move: Mimic" => "mimic",
+        "move: Sketch" => "sketch",
+        "item: Quick Claw" => "item: Quick Claw",
+        "move: Spite" => "spite",
+        "move: Lock-On" | "move: Mind Reader" => "lock-on",
+        _ => return None,
+    })
+}
+
 /// Adds what `event` says to `tally`.
-fn tally(tally: &mut Tally, event: &BattleEvent) {
+fn tally(tally: &mut Tally, event: &BattleEvent, generation: Generation) {
     let mut add = |kind: &'static str, pokemon: Option<PokemonId>, count: u8| {
         *tally.entry((kind, pokemon, count)).or_default() += 1;
     };
@@ -214,8 +250,62 @@ fn tally(tally: &mut Tally, event: &BattleEvent) {
         BattleEvent::VolatileActivated { pokemon, kind } => match kind {
             VolatileConditionKind::Confusion => add("confusion", Some(pokemon.pokemon), 0),
             VolatileConditionKind::Attract => add("attract", Some(pokemon.pokemon), 0),
+            VolatileConditionKind::Bide => add("bide", Some(pokemon.pokemon), 0),
             _ => {}
         },
+        BattleEvent::VolatileStarted { pokemon, kind, .. } => match kind {
+            VolatileConditionKind::Trapped => add("trapped", Some(pokemon.pokemon), 0),
+            // Gen 1's binding says nothing as it starts (Showdown's gen1 mod; `cant` follows).
+            VolatileConditionKind::PartiallyTrapped if generation != Generation::Gen1 => {
+                add("partial trap", Some(pokemon.pokemon), 0);
+            }
+            // Counted, not named: Gen 2's lock is the target's flag, the line its user's.
+            VolatileConditionKind::LockOn | VolatileConditionKind::LockedOn => {
+                add("lock-on", None, 0);
+            }
+            _ => {}
+        },
+        BattleEvent::MoveBlocked {
+            target,
+            reason: BlockReason::Protected,
+            ..
+        } => add("protect", Some(target.pokemon), 0),
+        BattleEvent::AbilitiesSwapped { source, .. } => add("skill swap", Some(source.pokemon), 0),
+        BattleEvent::MoveCopied {
+            pokemon,
+            by: MoveId::MIMIC,
+            ..
+        } => add("mimic", Some(pokemon.pokemon), 0),
+        // Gen 2-4's Sketch writes Mimic's line (Showdown's gen4 mod).
+        BattleEvent::MoveCopied {
+            pokemon,
+            by: MoveId::SKETCH,
+            ..
+        } => add(
+            if matches!(
+                generation,
+                Generation::Gen2 | Generation::Gen3 | Generation::Gen4
+            ) {
+                "mimic"
+            } else {
+                "sketch"
+            },
+            Some(pokemon.pokemon),
+            0,
+        ),
+        BattleEvent::ItemActivated {
+            pokemon,
+            item: ItemId::QUICK_CLAW,
+        } => add("item: Quick Claw", Some(pokemon.pokemon), 0),
+        BattleEvent::PpChanged {
+            pokemon,
+            cause:
+                Some(Cause::Move {
+                    move_id: MoveId::SPITE,
+                    ..
+                }),
+            ..
+        } => add("spite", Some(pokemon.pokemon), 0),
         BattleEvent::Endured {
             pokemon,
             cause: Some(cause),

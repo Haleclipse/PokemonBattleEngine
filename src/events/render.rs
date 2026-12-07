@@ -983,8 +983,13 @@ impl Renderer<'_> {
             }),
             MoveFailReason::Weather(weather) => failed(FailReason::Weather(weather)),
             MoveFailReason::Powder => failed(FailReason::Powder),
-            // Bide's lines, Gen 1's zero-damage miss: the message events' (§48.4.5, E5).
-            MoveFailReason::Bide { .. }
+            // Bide storing (`-activate|p|move: Bide`, E5d); its release is the volatile's end.
+            MoveFailReason::Bide { released: false } => BattleEvent::VolatileActivated {
+                pokemon: user,
+                kind: VolatileConditionKind::Bide,
+            },
+            // Gen 1's zero-damage miss is the accuracy's (E5a).
+            MoveFailReason::Bide { released: true }
             | MoveFailReason::ZeroDamage
             | MoveFailReason::Desync
             | MoveFailReason::Unsupported => return None,
