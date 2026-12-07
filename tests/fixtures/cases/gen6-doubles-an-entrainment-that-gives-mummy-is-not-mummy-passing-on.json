@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "gen6-doubles-an-entrainment-that-gives-mummy-is-not-mummy-passing-on",
+  "notes": [
+    "Gen 6 doubles: Goomy's Entrainment gives Chespin its Mummy (-ability|Chespin|Mummy|Swarm|[from] move: Entrainment|[of] Goomy), not Mummy's -activate as it passes on to an attacker. E5e counted every AbilityChanged to Mummy with Mummy's holder as its cause as Mummy's line; Mummy passing on now shows its holder's ability itself (cloud Nightly 47743846243, minimized; R-M11-287)",
+    "promoted from m8-gen6-doubles-s117300-019-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 6,
+    "mode": "doubles",
+    "format": "gen6doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Goomy",
+        "species": "Goomy",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Entrainment"
+        ],
+        "ability": "Mummy",
+        "gender": "M"
+      },
+      {
+        "label": "Dodrio",
+        "species": "Dodrio",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Entrainment"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Chespin",
+        "species": "Chespin",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Entrainment"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Garchomp",
+        "species": "Garchomp",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Entrainment"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      19858,
+      38533,
+      41369,
+      22824
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Entrainment 1, move Entrainment 2",
+      "p2": "move Entrainment 1, move Entrainment 2"
+    }
+  ]
+}

@@ -34,12 +34,19 @@ fn hand_over(ctx: &mut BattleContext<'_>, hit: DamagingHit, ability: AbilityId) 
         }
         return;
     }
-    let _ = ctx.set_ability(
-        hit.attacker,
-        ability,
-        Some(hit.holder),
-        Some((hit.holder, ability)),
-    );
+    // Its own line (`setAbility`'s `-activate|holder|ability: Mummy|attacker|[ability] old`),
+    // not the `-ability … [from]` of a Role Play or an Entrainment that hands it on (R-M11-287).
+    if ctx
+        .set_ability(
+            hit.attacker,
+            ability,
+            Some(hit.holder),
+            Some((hit.holder, ability)),
+        )
+        .is_some()
+    {
+        ctx.ability_activated(hit.holder, ability);
+    }
 }
 
 /// Wandering Spirit (`onDamagingHit`): a contact move's user trades abilities with the holder

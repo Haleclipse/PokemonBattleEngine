@@ -576,20 +576,6 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                 add(kind, Some(pokemon.pokemon), 0);
             }
         }
-        // Mummy and Lingering Aroma passing on (`-activate|holder|ability: Mummy|attacker|…`).
-        BattleEvent::AbilityChanged {
-            ability,
-            cause:
-                Some(Cause::Ability {
-                    pokemon,
-                    ability: by,
-                }),
-            ..
-        } if ability == by && matches!(ability, AbilityId::MUMMY | AbilityId::LINGERING_AROMA) => {
-            if let Some(kind) = era.activated_ability(ability) {
-                add(kind, Some(pokemon.pokemon), 0);
-            }
-        }
         // Gen 7-8's Battle Bond is the forme change (Gen 9's shows the ability).
         BattleEvent::FormeChanged {
             pokemon,
