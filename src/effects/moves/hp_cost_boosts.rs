@@ -125,7 +125,9 @@ fn pay_for_boosts(
     for &(stat, stages) in boosts {
         any |= raise(ctx, user, move_id, stat, stages);
     }
+    // Every stage at its cap said so (`-boost|user|stat|0`), then `null`.
     if !any {
+        ctx.fail_quietly();
         return Err(ConditionApplyError::AlreadyActive);
     }
     ctx.apply_damage(DamageRequest::cost(

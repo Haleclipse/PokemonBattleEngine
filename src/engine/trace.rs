@@ -46,6 +46,8 @@ pub enum MoveFailReason {
     /// Gen 1 (`HitRules::zero_damage_misses`): the type chart took the damage to 0, and the move
     /// misses (`-miss`).
     ZeroDamage,
+    /// A heal on a target at full HP (`-fail|target|heal`, Gen 3+).
+    FullHp,
 }
 
 /// What the line of an ability change names (`TraceEvent::AbilityChanged`, DESIGN.md §47.0
@@ -395,6 +397,11 @@ pub enum TraceEvent {
         actor: PokemonId,
         move_id: MoveId,
         reason: MoveFailReason,
+        /// Whether Showdown says so (`-fail`, `cant`): not where a handler refused with `null`
+        /// (its own line said why), nor where the generation writes nothing (R-M11-294).
+        shown: bool,
+        /// The Pokémon the line names: the user, but Gen 1-2's `moveHit` names the target.
+        named: PokemonId,
     },
     /// Showdown `-prepare`: the action is spent charging; the attack comes next turn.
     ChargeStarted {
@@ -1599,6 +1606,7 @@ impl TraceEvent {
                 actor,
                 move_id,
                 reason: MoveFailReason::NoPp,
+                ..
             } => [
                 Some(Disclosure::MoveShown(*actor, *move_id)),
                 Some(Disclosure::Acted(*actor)),
@@ -1670,6 +1678,7 @@ impl TraceEvent {
                 actor,
                 move_id: MoveId::SHELL_TRAP,
                 reason: MoveFailReason::NoEffect,
+                ..
             } => one(Some(Disclosure::VolatileEnded(
                 *actor,
                 VolatileConditionKind::ShellTrap,

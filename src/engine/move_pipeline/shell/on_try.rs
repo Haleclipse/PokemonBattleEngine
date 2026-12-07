@@ -32,6 +32,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::BeforeMove(crate::engine::BeforeMoveBlockReason::LostFocus),
+                shown: true,
+                named: actor,
             });
             return Ok(ControlFlow::Break(MoveExecution {
                 actor,
@@ -52,10 +54,16 @@ impl MovePipeline<'_> {
                 try_use,
             )
         {
+            // An `onTry` that returned `false`: Gen 4+ write `-fail|user`, Gen 1-3 nothing (the
+            // gen3 `useMoveInner`, R-M11-294). Gen 3-4 Endeavor's says it itself (the gen4
+            // mod's `onTry`).
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
                 reason: MoveFailReason::NoEffect,
+                shown: self.rules.generation() >= crate::spec::Generation::Gen4
+                    || matches!(try_use, crate::effects::moves::TryUse::UserHpBelowTarget),
+                named: actor,
             });
             return Ok(ControlFlow::Break(MoveExecution {
                 actor,

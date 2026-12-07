@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "id": "gen5doubles-heal-pulse-at-full-hp-fails-bare",
+  "notes": [
+    "Gen 5 Doubles: Heal Pulse at a full-HP target; the gen5 mod's onHit returns false (a bare -fail|user), where Gen 6+ write -fail|target|heal, as the engine said (local Nightly 20261207-173830, not minimized: 17 actions; R-M11-294)",
+    "promoted from m8-gen5-doubles-s2537-014 (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 5,
+    "mode": "doubles",
+    "format": "gen5doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Sandshrew",
+        "species": "Sandshrew",
+        "level": 52,
+        "nature": "Hardy",
+        "moves": [
+          "Icicle Spear",
+          "Heal Pulse",
+          "Barrage",
+          "Aromatherapy"
+        ],
+        "ability": "Drought"
+      },
+      {
+        "label": "Spheal",
+        "species": "Spheal",
+        "level": 49,
+        "nature": "Hardy",
+        "moves": [
+          "Spike Cannon",
+          "Heal Pulse",
+          "Gear Grind",
+          "Aromatherapy"
+        ],
+        "ability": "Quick Feet",
+        "item": "Root Fossil"
+      },
+      {
+        "label": "Larvesta",
+        "species": "Larvesta",
+        "level": 47,
+        "nature": "Hardy",
+        "moves": [
+          "Fury Swipes",
+          "Heal Pulse",
+          "Fire Fang",
+          "Aromatherapy"
+        ],
+        "ability": "Magma Armor"
+      },
+      {
+        "label": "Igglybuff",
+        "species": "Igglybuff",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Lava Plume",
+          "Heal Pulse",
+          "Ember",
+          "Aromatherapy"
+        ],
+        "ability": "Infiltrator",
+        "item": "Sticky Barb"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Spinarak",
+        "species": "Spinarak",
+        "level": 52,
+        "nature": "Hardy",
+        "moves": [
+          "Heat Wave",
+          "Heal Pulse",
+          "Fire Punch",
+          "Aromatherapy"
+        ],
+        "ability": "Big Pecks",
+        "item": "Choice Scarf"
+      },
+      {
+        "label": "Froslass",
+        "species": "Froslass",
+        "level": 49,
+        "nature": "Hardy",
+        "moves": [
+          "Blue Flare",
+          "Heal Pulse",
+          "Ice Burn",
+          "Aromatherapy"
+        ],
+        "ability": "Mold Breaker",
+        "item": "Up-Grade"
+      },
+      {
+        "label": "Probopass",
+        "species": "Probopass",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Fire Blast",
+          "Heal Pulse",
+          "Searing Shot",
+          "Aromatherapy"
+        ],
+        "ability": "Zen Mode",
+        "item": "Liechi Berry"
+      },
+      {
+        "label": "Terrakion",
+        "species": "Terrakion",
+        "level": 54,
+        "nature": "Hardy",
+        "moves": [
+          "Inferno",
+          "Heal Pulse",
+          "Flamethrower",
+          "Aromatherapy"
+        ],
+        "ability": "Static",
+        "item": "Power Weight"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      64021,
+      16053,
+      41411,
+      53413
+    ]
+  },
+  "script": [
+    {
+      "p1": "move 1 1, move 1 2",
+      "p2": "move 1, move 1 1"
+    },
+    {
+      "p1": "switch 3, pass"
+    },
+    {
+      "p1": "move 2 1, move 2 2",
+      "p2": "move 1, move 2 2"
+    },
+    {
+      "p1": "move 3 1, move 3 2",
+      "p2": "move 1, move 3 1"
+    },
+    {
+      "p2": "switch 3, pass"
+    },
+    {
+      "p1": "move 4, move 4",
+      "p2": "move 4, move 1"
+    },
+    {
+      "p1": "switch 4, pass"
+    },
+    {
+      "p1": "move 1, move 1 1",
+      "p2": "move 1 2, move 1 1"
+    }
+  ]
+}

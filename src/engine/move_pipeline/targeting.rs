@@ -123,6 +123,8 @@ impl<'a> MovePipeline<'a> {
             actor,
             move_id,
             reason: MoveFailReason::NoLegalTarget,
+            shown: true,
+            named: actor,
         });
         MoveExecution {
             actor,

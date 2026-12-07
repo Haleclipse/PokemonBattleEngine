@@ -144,6 +144,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::Desync,
+                shown: true,
+                named: actor,
             });
             return Ok(ControlFlow::Break(MoveExecution {
                 actor,

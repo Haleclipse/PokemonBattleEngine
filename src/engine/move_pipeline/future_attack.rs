@@ -75,10 +75,13 @@ impl<'a> MovePipeline<'a> {
                 .iter()
                 .any(|attack| attack.slot == *slot)
         }) else {
+            // Its `onTry` returning `false`: Gen 4+'s `-fail|user`, nothing in Gen 1-3.
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id: move_def.id,
                 reason: MoveFailReason::NoEffect,
+                shown: self.rules.generation() >= crate::spec::Generation::Gen4,
+                named: actor,
             });
             return execution(MoveResult::Failed);
         };

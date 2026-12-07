@@ -9,8 +9,8 @@ use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
 use crate::state::Stat;
 
-/// Stuff Cheeks (`onHit`): the user's Defense +2 — the move fails (`null`) when the stage did
-/// not change — then it eats its berry.
+/// Stuff Cheeks (`onHit`): the user's Defense +2 — the move fails (`null`, no `-fail`) when the
+/// stage did not change — then it eats its berry.
 pub fn stuff_cheeks(
     ctx: &mut BattleContext<'_>,
     user: PokemonId,
@@ -27,6 +27,7 @@ pub fn stuff_cheeks(
         cause: StatChangeCause::Move,
     });
     if !matches!(raised, StatChangeResult::Applied { .. }) {
+        ctx.fail_quietly();
         return Err(ConditionApplyError::NothingToDo);
     }
     ctx.force_eat_item(user);

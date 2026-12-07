@@ -309,6 +309,8 @@ pub struct BattleContext<'a> {
     /// The refusal that has spoken for the batch under way (Clear Body's `-fail|p|unboost`, once
     /// for a `boost()`).
     refusal_shown: Option<(PokemonId, crate::engine::StatChangeBlockReason)>,
+    /// A custom primary's failure that its own line has said (`BattleContext::fail_quietly`).
+    failure_said: bool,
 }
 
 impl<'a> BattleContext<'a> {
@@ -337,7 +339,20 @@ impl<'a> BattleContext<'a> {
             boost_batch: None,
             mist_shown: false,
             refusal_shown: None,
+            failure_said: false,
         }
+    }
+
+    /// A custom primary about to fail whose own line said why (a refusal's `-immune` or
+    /// `-block`, `cant|p|nopp|move`, `-boost|p|def|0` …): Showdown's `null`, so the move writes
+    /// no `-fail` of its own (R-M11-294).
+    pub fn fail_quietly(&mut self) {
+        self.failure_said = true;
+    }
+
+    /// Whether the primary that ran failed quietly (`fail_quietly`).
+    pub(crate) fn failure_said(&self) -> bool {
+        self.failure_said
     }
 
     /// Pushes a trace event (an effect that records something of its own, §42.8).

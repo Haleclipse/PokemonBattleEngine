@@ -248,13 +248,29 @@ pub(crate) fn set_status(
         // The status its effect carries, held already: `-fail|target|st` (Showdown `setStatus`);
         // another status says nothing here (R-M11-293).
         let same = carried && target_state.status.map(|held| held.kind) == Some(status);
+        // Synchronize passing a status on to a Pokémon with another: `-fail|holder`.
+        let synchronized = carried
+            && matches!(
+                source,
+                EffectSource::Ability {
+                    ability: AbilityId::SYNCHRONIZE,
+                    ..
+                }
+            );
+        let shown_by = if same {
+            Some(EffectSource::Status(status))
+        } else if synchronized {
+            Some(source)
+        } else {
+            None
+        };
         return blocked_shown(
             trace,
             target,
             status,
             source,
             StatusBlockReason::AlreadyStatus,
-            same.then_some(EffectSource::Status(status)),
+            shown_by,
         );
     }
 

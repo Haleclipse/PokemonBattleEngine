@@ -60,6 +60,8 @@ impl<'a> MovePipeline<'a> {
             actor,
             move_id,
             reason: MoveFailReason::Bide { released: release },
+            shown: true,
+            named: actor,
         });
         // Gen 3-4 on the cartridge: the release, stopped before the move as Showdown's
         // `MoveAborted` has it, leaves no last move (issues.md I67) — Gen 3 a storing turn too
@@ -76,6 +78,26 @@ impl<'a> MovePipeline<'a> {
             return Some(stopped(Vec::new()));
         }
         let hits = self.release_bide(actor, bide);
+        // Nothing stored, or nobody it came from, or a Ghost type's `-immune`: `-fail|user`
+        // after the `-end` (R-M11-294).
+        let immune = hits.iter().any(|hit| {
+            matches!(
+                hit,
+                HitOutcome::Blocked {
+                    reason: crate::engine::HitBlockReason::TypeImmunity,
+                    ..
+                }
+            )
+        });
+        if bide.damage == 0 || (!rules.gen1 && bide.source.is_none()) || immune {
+            self.trace.push(TraceEvent::MoveFailed {
+                actor,
+                move_id,
+                reason: MoveFailReason::NoEffect,
+                shown: true,
+                named: actor,
+            });
+        }
         self.phase2_item_after_release(actor, move_id, &hits);
         BattleContext::new(self.state, self.rules, self.trace)
             .end_volatile(actor, VolatileConditionKind::Bide);

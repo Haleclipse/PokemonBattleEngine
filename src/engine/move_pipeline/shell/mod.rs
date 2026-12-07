@@ -485,6 +485,8 @@ impl<'a> MovePipeline<'a> {
                 actor: call.user,
                 move_id: call.move_id,
                 reason: MoveFailReason::BeforeMove(reason),
+                shown: true,
+                named: call.user,
             });
             return Ok(MoveExecution {
                 actor: call.user,
@@ -505,6 +507,8 @@ impl<'a> MovePipeline<'a> {
                 actor: call.user,
                 move_id: call.move_id,
                 reason: MoveFailReason::BeforeMove(reason),
+                shown: true,
+                named: call.user,
             });
             // Its `runMove`'s `MoveAborted` too: a dancer charging a two-turn move that hurt
             // itself in confusion as it danced starts that move over (R-M11-191).
@@ -753,6 +757,8 @@ impl<'a> MovePipeline<'a> {
                 actor,
                 move_id,
                 reason: MoveFailReason::Unsupported,
+                shown: true,
+                named: actor,
             });
             return Ok(MoveExecution {
                 actor,
@@ -827,6 +833,8 @@ impl<'a> MovePipeline<'a> {
                 actor,
                 move_id,
                 reason: MoveFailReason::BeforeMove(reason),
+                shown: true,
+                named: actor,
             });
             // Gen 4: a turn lost to anything but sleep or recharging did no work
             // (`MOVE_STATUS_NO_MORE_WORK`) — unless it was a two-turn move's attacking turn.
@@ -912,6 +920,8 @@ impl<'a> MovePipeline<'a> {
                 actor,
                 move_id,
                 reason: MoveFailReason::BeforeMove(crate::engine::BeforeMoveBlockReason::LostFocus),
+                shown: true,
+                named: actor,
             });
             return Ok(MoveExecution {
                 actor,
@@ -943,6 +953,8 @@ impl<'a> MovePipeline<'a> {
                 actor,
                 move_id,
                 reason: MoveFailReason::NoPp,
+                shown: true,
+                named: actor,
             });
             return Ok(MoveExecution {
                 actor,
@@ -1326,6 +1338,8 @@ impl<'a> MovePipeline<'a> {
             actor,
             move_id: move_def.id,
             reason: MoveFailReason::Powder,
+            shown: true,
+            named: actor,
         });
         BattleContext::new(self.state, self.rules, self.trace).apply_damage(
             crate::engine::DamageRequest {

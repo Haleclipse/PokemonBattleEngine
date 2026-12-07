@@ -86,6 +86,7 @@ pub fn sleep_talk(
             .is_some_and(|slot| slot.pp == 0)
     {
         ctx.moves_without_pp(user, move_id);
+        ctx.fail_quietly();
         return Err(ConditionApplyError::NothingToDo);
     }
     ctx.call_move(
@@ -125,6 +126,16 @@ pub fn copycat(
 ) -> Result<(), ConditionApplyError> {
     let dex = ctx.dex().ok_or(ConditionApplyError::NothingToDo)?;
     let Some(move_id) = crate::engine::copycat_move(ctx.battle_state(), dex) else {
+        // With no move used yet, `onHit` returns `undefined` but in Gen 5: no `-fail`.
+        if ctx
+            .battle_rules()
+            .conditions
+            .calls
+            .copycat_idle_without_move
+            && ctx.battle_state().last_move.is_none()
+        {
+            ctx.fail_quietly();
+        }
         return Err(ConditionApplyError::NothingToDo);
     };
     if ctx

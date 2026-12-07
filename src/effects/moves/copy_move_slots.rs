@@ -193,7 +193,10 @@ pub fn sketch(
     let Some(ResolvedTarget::Pokemon(target)) = targets.first().copied() else {
         return Err(ConditionApplyError::InvalidTarget);
     };
+    // Its line is "But nothing happened!" (`-nothing`), no `-fail` (pokecrystal
+    // `BattleCommand_Sketch`: `PrintNothingHappened` in a link battle, issues.md I243).
     if ctx.battle_rules().conditions.calls.sketch_always_fails {
+        ctx.fail_quietly();
         return Err(ConditionApplyError::NothingToDo);
     }
     let (slot, entry) = copyable(ctx, user, target, false)?;

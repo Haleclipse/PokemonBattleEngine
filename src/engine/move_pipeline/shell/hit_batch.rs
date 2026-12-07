@@ -119,6 +119,16 @@ impl MovePipeline<'_> {
                 past_try_hit[index] = Some(past);
             }
         }
+        // From Gen 4 a status move's targets share one `-fail|user`, written when none took it
+        // (`runMoveEffects` combines them); Gen 1-3 report each (R-M11-294).
+        let merged_fails = self.rules.generation() >= crate::spec::Generation::Gen4
+            && unsplit
+                .iter()
+                .filter(|target| matches!(target, ResolvedTarget::Pokemon(_)))
+                .count()
+                > 1;
+        let mut fail_said = false;
+        let mut status_landed = false;
         for (index, target) in unsplit.iter().enumerate() {
             let type_effectiveness = match *target {
                 ResolvedTarget::Pokemon(pokemon) if pokemon != actor => {
@@ -191,9 +201,24 @@ impl MovePipeline<'_> {
 
             match (&move_def.primary_effect, *target) {
                 (PrimaryEffect::Status(effect), ResolvedTarget::Pokemon(pokemon)) => {
-                    let (outcome, reached) =
+                    let (outcome, reached, fail) =
                         self.apply_status_primary(actor, pokemon, move_def, effect);
+                    if let Some(fail) = fail {
+                        // A heal's `-fail|target|heal`, Heal Block's `-fail|target|move: Heal
+                        // Block`, `setStatus`'s `-fail|user` for a status held already: each
+                        // target's own line.
+                        let own = fail.own;
+                        fail_said |= fail.shown && !own;
+                        self.trace.push(TraceEvent::MoveFailed {
+                            actor,
+                            move_id: move_def.id,
+                            reason: fail.reason,
+                            shown: fail.shown && (own || !merged_fails),
+                            named: fail.named,
+                        });
+                    }
                     let landed = matches!(outcome, HitOutcome::Effect { .. });
+                    status_landed |= landed;
                     any_landed_hit |= landed;
                     // Showdown `gotAttacked` where the move did something to the target, or reached
                     // it with nothing to do (a Heal Block restarted, R-M8-108). A move that failed
@@ -240,14 +265,23 @@ impl MovePipeline<'_> {
                 // A weather move is a field-targeted status primary: one request on the field.
                 (PrimaryEffect::Status(StatusMoveEffect::Weather(kind)), ResolvedTarget::Field) => {
                     let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
+                    // A strong weather refusing it names itself (`-fail|user|move|[from]
+                    // desolateland`, Showdown `setWeather`).
+                    let strong = ctx.strong_weather_up();
                     if ctx.set_weather_by_move(*kind, actor) {
                         any_landed_hit = true;
                     } else {
                         move_failed = true;
+                        let strong = strong
+                            .then(|| self.state.field.weather.map(|weather| weather.kind))
+                            .flatten();
                         self.trace.push(TraceEvent::MoveFailed {
                             actor,
                             move_id,
-                            reason: MoveFailReason::NoEffect,
+                            reason: strong
+                                .map_or(MoveFailReason::NoEffect, MoveFailReason::Weather),
+                            shown: true,
+                            named: actor,
                         });
                     }
                 }
@@ -257,6 +291,15 @@ impl MovePipeline<'_> {
                 // Rejected above; kept exhaustive so a new variant cannot fall through silently.
                 (PrimaryEffect::Unsupported, _) => {}
             }
+        }
+        if merged_fails && fail_said && !status_landed {
+            self.trace.push(TraceEvent::MoveFailed {
+                actor,
+                move_id: move_def.id,
+                reason: MoveFailReason::NoEffect,
+                shown: true,
+                named: actor,
+            });
         }
 
         if !spread_targets.is_empty() {
@@ -277,10 +320,12 @@ impl MovePipeline<'_> {
                 BattleContext::new(self.state, self.rules, self.trace)
                     .ally_try_hit_side(actor, move_def);
             }
-            let result = {
+            let (result, failure_said) = {
                 let mut ctx =
                     BattleContext::new(self.state, self.rules, self.trace).with_dex(self.dex);
-                effects::moves::execute_custom(move_id, &mut ctx, actor, &custom_targets)
+                let result =
+                    effects::moves::execute_custom(move_id, &mut ctx, actor, &custom_targets);
+                (result, ctx.failure_said())
             };
             // `gotAttacked` for the Pokémon it was used on where it worked (a failed Mimic or
             // Sketch records nothing, Gen 3 too: issues.md I173, R-M8-143).
@@ -307,10 +352,67 @@ impl MovePipeline<'_> {
                 }
                 Err(error) => {
                     move_failed = true;
+                    // Gen 1-2's `moveHit` names the target (`-fail|target`, R-M11-294): a side
+                    // move's is the side's Pokémon (Spikes the foe, Reflect the user).
+                    let named = if self.rules.generation() <= crate::spec::Generation::Gen2 {
+                        custom_targets
+                            .iter()
+                            .find_map(|target| match *target {
+                                ResolvedTarget::Pokemon(pokemon) => Some(pokemon),
+                                ResolvedTarget::Side(side) => self
+                                    .state
+                                    .side(side)
+                                    .active
+                                    .iter()
+                                    .copied()
+                                    .flatten()
+                                    .next(),
+                                _ => None,
+                            })
+                            .unwrap_or(actor)
+                    } else {
+                        actor
+                    };
+                    // A failure the primary's own line said (`BattleContext::fail_quietly`);
+                    // an Ability Shield's `-block` on the target or the user (Role Play, Skill
+                    // Swap) of an ability-changing move; Gen 1's Leech Seed, Mist and Disable, whose
+                    // `moveHit` says nothing of a volatile that did not take (R-M11-294).
+                    use crate::ids::MoveId as M;
+                    let shield = |pokemon| {
+                        crate::engine::held_item_id(self.state, self.rules, pokemon)
+                            == Some(crate::ids::ItemId::ABILITY_SHIELD)
+                    };
+                    let shielded = shield(actor)
+                        || custom_targets.iter().any(|target| {
+                            matches!(target, ResolvedTarget::Pokemon(pokemon) if shield(*pokemon))
+                        });
+                    let quiet = failure_said
+                        || (error == crate::engine::ConditionApplyError::Immune
+                            && shielded
+                            && matches!(
+                                move_id,
+                                M::ENTRAINMENT
+                                    | M::SKILL_SWAP
+                                    | M::ROLE_PLAY
+                                    | M::WORRY_SEED
+                                    | M::SIMPLE_BEAM
+                            ))
+                        || (matches!(move_id, M::LEECH_SEED | M::MIST | M::DISABLE)
+                            && self.rules.generation() == crate::spec::Generation::Gen1);
+                    // Swallow's heal at full HP says so (`-fail|user|heal`).
+                    let reason = if move_id == crate::ids::MoveId::SWALLOW
+                        && self.state.pokemon(actor).is_some_and(|p| p.hp >= p.max_hp)
+                    {
+                        MoveFailReason::FullHp
+                    } else {
+                        MoveFailReason::Condition(error)
+                    };
                     self.trace.push(TraceEvent::MoveFailed {
                         actor,
                         move_id,
-                        reason: MoveFailReason::Condition(error),
+                        reason,
+                        shown: !quiet,
+                        named,
                     });
                     // A wish already waiting at the slot: the move reached its user and did
                     // nothing, so it failed (no Dancer), but `selfdestruct: 'ifHit'` asks only

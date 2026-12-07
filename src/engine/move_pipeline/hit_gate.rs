@@ -195,7 +195,7 @@ impl<'a> MovePipeline<'a> {
                 }
                 self.powder_immunity_step(actor, target, move_def)?;
                 self.ohko_step(actor, target, move_def)?;
-                self.gen1_counter_step(target, move_def)?;
+                self.gen1_counter_step(actor, target, move_def)?;
                 self.gate_accuracy(actor, target, move_def, MissLine::Shown)?;
                 effectiveness
             }
@@ -407,10 +407,13 @@ impl<'a> MovePipeline<'a> {
         if self.rules.conditions.sky_drop_heavy_fails
             && crate::engine::weight_hg(self.state, self.rules, self.dex, target) >= 2000
         {
+            // `-fail|target|move: Sky Drop|[heavy]`.
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
                 reason: crate::engine::MoveFailReason::NoEffect,
+                shown: true,
+                named: target,
             });
             return Err(HitOutcome::NoEffect { target });
         }
@@ -837,7 +840,8 @@ impl<'a> MovePipeline<'a> {
     /// damage stays for a Bide to store (R-M11-273). Showdown rolls the accuracy first, and its
     /// miss clears the last damage.
     fn gen1_counter_step(
-        &self,
+        &mut self,
+        actor: PokemonId,
         target: PokemonId,
         move_def: &ResolvedMove,
     ) -> Result<(), HitOutcome> {
@@ -846,6 +850,14 @@ impl<'a> MovePipeline<'a> {
             && counter
             && engine::gen1_counter_damage(self.state, self.dex, target).is_none()
         {
+            // `-fail|user` (the gen1 Counter names its user, R-M11-294).
+            self.trace.push(TraceEvent::MoveFailed {
+                actor,
+                move_id: move_def.id,
+                reason: crate::engine::MoveFailReason::NoEffect,
+                shown: true,
+                named: actor,
+            });
             return Err(HitOutcome::NoEffect { target });
         }
         Ok(())

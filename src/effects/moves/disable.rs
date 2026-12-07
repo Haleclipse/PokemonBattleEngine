@@ -20,9 +20,11 @@ pub fn execute(
         })
         .ok_or(ConditionApplyError::InvalidTarget)?;
     let result = ctx.set_disable(target);
-    // Aroma Veil's `-block|target|ability: Aroma Veil|[of] holder` (R-M10-40).
-    if result == Err(ConditionApplyError::Immune) {
-        ctx.announce_volatile_refusal(target, crate::state::VolatileConditionKind::Disable);
+    // Aroma Veil's `-block|target|ability: Aroma Veil|[of] holder` (R-M10-40), then `null`.
+    if result == Err(ConditionApplyError::Immune)
+        && ctx.announce_volatile_refusal(target, crate::state::VolatileConditionKind::Disable)
+    {
+        ctx.fail_quietly();
     }
     result
 }

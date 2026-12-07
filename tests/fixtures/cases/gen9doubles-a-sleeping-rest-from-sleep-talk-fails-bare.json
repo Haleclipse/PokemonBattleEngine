@@ -1,0 +1,510 @@
+{
+  "schema": 1,
+  "id": "gen9doubles-a-sleeping-rest-from-sleep-talk-fails-bare",
+  "notes": [
+    "Gen 9 Doubles OU: a sleeping Surskit's Sleep Talk calls Rest; Rest's onTry asks about a sleeping user first and returns false (a bare -fail|user), not the full-HP -fail|user|heal the engine said (local Nightly 20261207-165629, minimized; R-M11-294)",
+    "promoted from m9-gen9doublesou-s1095-015-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 9,
+    "mode": "doubles",
+    "format": "gen9doublesou"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Okidogi",
+        "species": "Okidogi",
+        "ability": "Guard Dog",
+        "moves": [
+          "Fling",
+          "Sleep Talk",
+          "Taunt"
+        ],
+        "nature": "Hardy",
+        "gender": "",
+        "shiny": false,
+        "level": 99,
+        "evs": {
+          "hp": 40,
+          "atk": 16,
+          "def": 220,
+          "spa": 0,
+          "spd": 16,
+          "spe": 216
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 6,
+          "spe": 31
+        },
+        "teraType": "Fairy"
+      },
+      {
+        "label": "Chikorita",
+        "species": "Chikorita",
+        "ability": "Overgrow",
+        "moves": [
+          "Grass Pledge",
+          "Magical Leaf",
+          "Tackle",
+          "Grassy Glide"
+        ],
+        "nature": "Serious",
+        "gender": "F",
+        "shiny": false,
+        "level": 73,
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 152,
+          "spa": 168,
+          "spd": 48,
+          "spe": 140
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Muk",
+        "species": "Muk",
+        "ability": "Sticky Hold",
+        "moves": [
+          "Drain Punch",
+          "Fling",
+          "Spite"
+        ],
+        "nature": "Adamant",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 120,
+          "atk": 124,
+          "def": 104,
+          "spa": 44,
+          "spd": 12,
+          "spe": 104
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 14,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 12,
+        "teraType": "Water"
+      },
+      {
+        "label": "Bellibolt",
+        "species": "Bellibolt",
+        "ability": "Static",
+        "moves": [
+          "Thunder",
+          "Hyper Voice",
+          "Giga Impact",
+          "Flail"
+        ],
+        "nature": "Mild",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 0,
+          "atk": 88,
+          "def": 68,
+          "spa": 116,
+          "spd": 16,
+          "spe": 220
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "teraType": "Electric"
+      },
+      {
+        "label": "Corvisquire",
+        "species": "Corvisquire",
+        "ability": "Big Pecks",
+        "moves": [
+          "Pluck",
+          "Defog",
+          "Fury Attack"
+        ],
+        "nature": "Gentle",
+        "gender": "M",
+        "shiny": false,
+        "level": 95,
+        "evs": {
+          "hp": 132,
+          "atk": 0,
+          "def": 252,
+          "spa": 0,
+          "spd": 116,
+          "spe": 8
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Zebstrika",
+        "species": "Zebstrika",
+        "item": "Jaboca Berry",
+        "ability": "Sap Sipper",
+        "moves": [
+          "Flame Charge",
+          "Supercell Slam",
+          "Electric Terrain",
+          "Taunt"
+        ],
+        "nature": "Lonely",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 60,
+          "atk": 32,
+          "def": 0,
+          "spa": 144,
+          "spd": 20,
+          "spe": 252
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 109,
+        "teraType": "Steel"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Nick37",
+        "species": "Skrelp",
+        "item": "Aguav Berry",
+        "ability": "Poison Point",
+        "moves": [
+          "Dragon Pulse",
+          "Liquidation",
+          "Spite",
+          "Round"
+        ],
+        "nature": "Modest",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 116,
+          "atk": 168,
+          "def": 208,
+          "spa": 0,
+          "spd": 0,
+          "spe": 16
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 205,
+        "teraType": "Normal"
+      },
+      {
+        "label": "Croconaw",
+        "species": "Croconaw",
+        "ability": "Torrent",
+        "moves": [
+          "Blizzard",
+          "Rock Slide"
+        ],
+        "nature": "Impish",
+        "gender": "M",
+        "shiny": false,
+        "level": 28,
+        "evs": {
+          "hp": 104,
+          "atk": 0,
+          "def": 164,
+          "spa": 204,
+          "spd": 20,
+          "spe": 16
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "teraType": "Fighting"
+      },
+      {
+        "label": "Golurk",
+        "species": "Golurk",
+        "ability": "No Guard",
+        "moves": [
+          "Hammer Arm",
+          "Body Slam",
+          "Pound",
+          "Shadow Ball"
+        ],
+        "nature": "Careful",
+        "gender": "",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 96,
+          "atk": 116,
+          "def": 0,
+          "spa": 172,
+          "spd": 124,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Surskit",
+        "species": "Surskit",
+        "ability": "Swift Swim",
+        "moves": [
+          "Sleep Talk",
+          "Confide",
+          "Rest"
+        ],
+        "nature": "Hardy",
+        "gender": "M",
+        "shiny": false,
+        "level": 100,
+        "evs": {
+          "hp": 0,
+          "atk": 252,
+          "def": 104,
+          "spa": 0,
+          "spd": 68,
+          "spe": 84
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 130,
+        "teraType": "Flying"
+      },
+      {
+        "label": "Bramblin",
+        "species": "Bramblin",
+        "ability": "Wind Rider",
+        "moves": [
+          "Leech Seed",
+          "Grass Knot",
+          "Rapid Spin",
+          "Hex"
+        ],
+        "nature": "Relaxed",
+        "gender": "M",
+        "shiny": false,
+        "level": 57,
+        "evs": {
+          "hp": 28,
+          "atk": 204,
+          "def": 16,
+          "spa": 0,
+          "spd": 160,
+          "spe": 100
+        },
+        "ivs": {
+          "hp": 7,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 235,
+        "teraType": "Stellar"
+      },
+      {
+        "label": "Nick63",
+        "species": "Gallade",
+        "ability": "Sharpness",
+        "moves": [
+          "Giga Impact",
+          "Body Slam",
+          "Life Dew",
+          "Helping Hand"
+        ],
+        "nature": "Careful",
+        "gender": "",
+        "shiny": false,
+        "level": 96,
+        "evs": {
+          "hp": 100,
+          "atk": 0,
+          "def": 20,
+          "spa": 64,
+          "spd": 140,
+          "spe": 184
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 27,
+          "spe": 31
+        },
+        "teraType": "Fairy"
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 263451",
+    "p2": "team 162354"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      18996,
+      1095,
+      1015,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move 1 1 terastallize, move Flame Charge 2",
+      "p2": "move 1 1 terastallize, move Giga Impact 2"
+    },
+    {
+      "p1": "move Magical Leaf 1, move Supercell Slam 2",
+      "p2": "move Liquidation 1, move Body Slam 2"
+    },
+    {
+      "p1": "move Tackle 1, move Electric Terrain",
+      "p2": "move Spite 1, move Life Dew"
+    },
+    {
+      "p1": "move Grassy Glide 2, move Taunt 1",
+      "p2": "move Round 2, move Helping Hand -1"
+    },
+    {
+      "p1": "pass, switch 3"
+    },
+    {
+      "p1": "move Grass Pledge 2, move Fling 1",
+      "p2": "move Liquidation 1, move Giga Impact 2"
+    },
+    {
+      "p1": "switch 4, pass"
+    },
+    {
+      "p1": "move 2, move 3 2",
+      "p2": "move 4 1, move 1"
+    },
+    {
+      "p1": "move Giga Impact 1, move Drain Punch 2",
+      "p2": "move Spite 2, move Life Dew"
+    },
+    {
+      "p1": "move 1, move 2 1",
+      "p2": "switch 3, move 4 -1"
+    },
+    {
+      "p1": "move Thunder 2, move Spite 1",
+      "p2": "move Rock Slide, move Giga Impact 1"
+    },
+    {
+      "p2": "pass, switch 3"
+    },
+    {
+      "p1": "move Hyper Voice, move Drain Punch 2",
+      "p2": "move Blizzard, move Liquidation 2"
+    },
+    {
+      "p2": "switch 4, switch 5"
+    },
+    {
+      "p1": "move Giga Impact 1, move Fling 2",
+      "p2": "move Body Slam 1, move Rapid Spin 2"
+    },
+    {
+      "p1": "move Flail 1, move Spite 2",
+      "p2": "move Pound 1, move Hex 2"
+    },
+    {
+      "p1": "switch 5, pass"
+    },
+    {
+      "p1": "move Pluck 1, move Drain Punch 2",
+      "p2": "move Shadow Ball 1, move Leech Seed 2"
+    },
+    {
+      "p1": "move Defog 1, move Fling 2",
+      "p2": "move Hammer Arm 1, move Grass Knot 2"
+    },
+    {
+      "p1": "move Fury Attack 1, move Spite 2",
+      "p2": "move Body Slam 1, move Rapid Spin 2"
+    },
+    {
+      "p1": "switch 6, move Drain Punch 1",
+      "p2": "switch 6, move Hex 1"
+    },
+    {
+      "p1": "move Taunt 2, move Fling 1",
+      "p2": "move Confide 2, move Leech Seed 1"
+    },
+    {
+      "p1": "move Fling 2, move Spite 1",
+      "p2": "move Rest, move Hex 2"
+    },
+    {
+      "p1": "pass, switch 6"
+    },
+    {
+      "p1": "move Sleep Talk, move Fury Attack 2",
+      "p2": "move Sleep Talk, move Grass Knot 1"
+    }
+  ]
+}

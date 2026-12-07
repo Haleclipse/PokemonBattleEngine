@@ -44,6 +44,10 @@ fn showdown_scenarios_replay_frame_by_frame() {
         if only.as_deref().is_some_and(|only| !name.contains(only)) {
             continue;
         }
+        // `MESSAGES_KIND`'s dump says whose checkpoints it lists.
+        if std::env::var_os("MESSAGES_KIND").is_some() {
+            eprintln!("SCENARIO {name}");
+        }
         let oracle_path = path.with_file_name(name.replace(".json", ".showdown.json"));
         if !oracle_path.exists() {
             continue;

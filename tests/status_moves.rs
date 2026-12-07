@@ -328,7 +328,8 @@ fn recover_restores_half_of_max_hp_rounded_and_fails_at_full_hp() {
         |_, _| {},
     );
     let start = full.turn(tackle_hit(100));
-    assert!(full.events(start).iter().any(|e| matches!(e, TraceEvent::MoveFailed { actor, reason: MoveFailReason::NoEffect, .. } if *actor == P1)));
+    // `-fail|user|heal` (R-M11-294).
+    assert!(full.events(start).iter().any(|e| matches!(e, TraceEvent::MoveFailed { actor, reason: MoveFailReason::FullHp, shown: true, named, .. } if *actor == P1 && *named == P1)));
 }
 
 #[test]

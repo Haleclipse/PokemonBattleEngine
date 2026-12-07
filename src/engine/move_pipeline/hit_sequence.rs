@@ -56,10 +56,18 @@ impl<'a> MovePipeline<'a> {
         type_effectiveness: Fraction,
     ) -> Vec<HitOutcome> {
         // A power of `null` (Gen 2-4 Beat Up with no member, Gen 2 Return / Frustration at 0):
-        // nothing, not even a roll.
+        // nothing, not even a roll. Gen 3-4 say `-fail|user`; Gen 2's `moveHit` nothing
+        // (R-M11-294).
         if crate::engine::zero_power_does_nothing(
             self.state, self.rules, self.dex, actor, target, move_def,
         ) {
+            self.trace.push(TraceEvent::MoveFailed {
+                actor,
+                move_id: move_def.id,
+                reason: crate::engine::MoveFailReason::NoEffect,
+                shown: self.rules.generation() >= crate::spec::Generation::Gen3,
+                named: actor,
+            });
             return vec![HitOutcome::NoEffect { target }];
         }
         // Showdown `TryPrimaryHit`: the user's gem goes before the hit is resolved — Present's
@@ -227,6 +235,8 @@ impl<'a> MovePipeline<'a> {
                     actor,
                     move_id: move_def.id,
                     reason: crate::engine::MoveFailReason::ZeroDamage,
+                    shown: true,
+                    named: actor,
                 });
                 outcomes.push(HitOutcome::Missed { target });
                 break;
@@ -241,6 +251,22 @@ impl<'a> MovePipeline<'a> {
                     )
                 )
             {
+                // Gen 2's `moveHit`: `-fail|target` — not behind a Substitute, whose
+                // `onTryPrimaryHit` returns `null` for no damage. Gen 1's says nothing (Psywave's
+                // `-hint`, Counter's own `-fail|user`, `MovePipeline::gen1_counter_step`)
+                // (R-M11-294).
+                let behind_substitute = self
+                    .state
+                    .pokemon(target)
+                    .is_some_and(|p| p.volatiles.substitute_hp().is_some());
+                self.trace.push(TraceEvent::MoveFailed {
+                    actor,
+                    move_id: move_def.id,
+                    reason: crate::engine::MoveFailReason::NoEffect,
+                    shown: self.rules.generation() == crate::spec::Generation::Gen2
+                        && !behind_substitute,
+                    named: target,
+                });
                 outcomes.push(HitOutcome::NoEffect { target });
                 break;
             }
@@ -1518,10 +1544,14 @@ impl<'a> MovePipeline<'a> {
             .pokemon(target)
             .is_some_and(|p| p.volatiles.substitute_hp().is_some());
         if behind_substitute && !self.rules.conditions.substitute_honors_infiltrates {
+            // The doll's damage check finds none: Gen 3-5's `-fail|user` (its
+            // `onTryPrimaryHit`), Gen 2's `null` with no line (R-M11-294).
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id: move_def.id,
                 reason: crate::engine::MoveFailReason::NoEffect,
+                shown: self.rules.generation() >= crate::spec::Generation::Gen3,
+                named: actor,
             });
             return HitOutcome::NoEffect { target };
         }
@@ -1590,10 +1620,24 @@ impl<'a> MovePipeline<'a> {
                     shown: true,
                 });
             } else {
+                // Present's heal at full HP: `-fail|target|heal`; one refused (Heal Block's
+                // `onTryHeal`), `-fail|user`. Gen 1-2's `moveHit`: a bare `-fail|target`.
+                let early = self.rules.generation() <= crate::spec::Generation::Gen2;
+                let (reason, named) = if early {
+                    (crate::engine::MoveFailReason::NoEffect, target)
+                } else if result
+                    == crate::engine::HealResult::Blocked(crate::engine::HealBlockReason::FullHp)
+                {
+                    (crate::engine::MoveFailReason::FullHp, target)
+                } else {
+                    (crate::engine::MoveFailReason::NoEffect, actor)
+                };
                 self.trace.push(TraceEvent::MoveFailed {
                     actor,
                     move_id: move_def.id,
-                    reason: crate::engine::MoveFailReason::NoEffect,
+                    reason,
+                    shown: true,
+                    named,
                 });
             }
             HitOutcome::NoEffect { target }

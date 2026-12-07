@@ -32,8 +32,13 @@
 //! - E5h, second batch: the bare `-immune` (a type's, a move's own `onTryImmunity`, a status its
 //!   effect carries, a drop a Substitute keeps out, Rototiller's airborne, Telekinesis's
 //!   unliftable, Gen 7 Pollen Puff's ally), the absorbing abilities' where they took nothing,
-//!   `-fail|target|st` and Uproar's, `-fail|target|unboost` once for a `boost()`. The bare
-//!   `-fail` waits for `MoveFailed` to say whether and whom it names.
+//!   `-fail|target|st` and Uproar's, `-fail|target|unboost` once for a `boost()`.
+//! - E5h, the bare `-fail` (R-M11-294), by whom `MoveFailed` names (`named`: the user, the target
+//!   in Gen 1-2's `moveHit`, the target a move's own line names) and only where it is said
+//!   (`shown`: not after a refusal's own line, Showdown's `null`); a heal at full HP
+//!   (`-fail|p|heal`); a move's own `-fail|…|move: X` (a Substitute that cannot be made, Sky
+//!   Drop's heavy target …), a weight move's at a Dynamax target, a strong weather keeping a
+//!   weather move's off. Not yet: Corrosive Gas, Ally Switch and Teatime (the third batch).
 //!
 //! `MESSAGES_DEBUG=1` prints each checkpoint's events, both engines'.
 
@@ -235,8 +240,12 @@ pub(super) fn compare_messages(
     oracle_frame: &Value,
 ) {
     let mut ours = Tally::new();
-    // `MESSAGES_DEBUG=1`: each checkpoint's events, both engines'.
+    // `MESSAGES_DEBUG=1`: each checkpoint's events, both engines'. `MESSAGES_KIND=k`: where kind
+    // `k` differs, the events that made it on each side (with the move line before Showdown's).
     let debug = std::env::var_os("MESSAGES_DEBUG").is_some();
+    let kind_debug = std::env::var("MESSAGES_KIND").ok();
+    let mut ours_by_kind: Vec<String> = Vec::new();
+    let mut theirs_by_kind: Vec<String> = Vec::new();
     let seen = {
         let records: Vec<&EventRecord> = compiled
             .events
@@ -251,6 +260,13 @@ pub(super) fn compare_messages(
         let from = compiled.messages_compared.min(records.len());
         for record in &records[from..] {
             tally(&mut ours, record.omniscient(), &era);
+            if let Some(kind) = &kind_debug {
+                let mut one = Tally::new();
+                tally(&mut one, record.omniscient(), &era);
+                if one.keys().any(|(k, ..)| k == kind) {
+                    ours_by_kind.push(format!("{:?}", record.omniscient()));
+                }
+            }
             if debug {
                 eprintln!("{checkpoint} rust: {:?}", record.omniscient());
             }
@@ -262,8 +278,13 @@ pub(super) fn compare_messages(
     let events = oracle_frame["events"]
         .as_array()
         .map_or(&[][..], Vec::as_slice);
+    let generation = compiled.rules.generation();
     let mut previous: Option<&Value> = None;
+    let mut last_move: Option<&Value> = None;
     for event in events {
+        if event["kind"] == "move" {
+            last_move = Some(event);
+        }
         if debug {
             eprintln!("{checkpoint} showdown: {event}");
         }
@@ -277,6 +298,21 @@ pub(super) fn compare_messages(
         let Some((kind, who)) = showdown_kind(event) else {
             continue;
         };
+        // Gen 2's Splash: the cartridge says "But nothing happened!" alone (pokecrystal
+        // `BattleCommand_Splash`); Showdown's gen2 `moveHit` adds a `-fail` (issues.md I243).
+        if generation == Generation::Gen2
+            && kind == "fail"
+            && last_move.is_some_and(|line| line["move"] == "Splash")
+        {
+            continue;
+        }
+        if kind_debug.as_deref() == Some(kind) {
+            theirs_by_kind.push(format!(
+                "{} after {}",
+                event,
+                last_move.map_or(String::new(), |m| m.to_string())
+            ));
+        }
         let pokemon = match who {
             Some(who) => match named(compiled, &who) {
                 Some(pokemon) => Some(pokemon),
@@ -304,6 +340,31 @@ pub(super) fn compare_messages(
         }
         .unwrap_or(0);
         *theirs.entry((kind, pokemon, count)).or_default() += 1;
+    }
+    if let Some(kind) = &kind_debug
+        && ours
+            .iter()
+            .filter(|((k, ..), _)| k == kind)
+            .map(|(key, n)| (key, *n))
+            .collect::<Vec<_>>()
+            != theirs
+                .iter()
+                .filter(|((k, ..), _)| k == kind)
+                .map(|(key, n)| (key, *n))
+                .collect::<Vec<_>>()
+    {
+        for line in &ours_by_kind {
+            eprintln!(
+                "KIND rust {checkpoint} {:?} {line}",
+                compiled.rules.generation()
+            );
+        }
+        for line in &theirs_by_kind {
+            eprintln!(
+                "KIND showdown {checkpoint} {:?} {line}",
+                compiled.rules.generation()
+            );
+        }
     }
     let keys: BTreeSet<_> = ours.keys().chain(theirs.keys()).copied().collect();
     for key in keys {
@@ -442,6 +503,25 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
             Some(("fail uproar", who()))
         }
         "block" => Some((block_kind(event["detail"].as_str()?)?, who())),
+        // R-M11-294: a bare `-fail`; a Substitute that cannot be made (`move: Substitute`,
+        // `[weak]`); a weight move at a Dynamax target (`-fail|user|Dynamax`).
+        "fail"
+            if event["detail"].is_null()
+                || event["detail"].as_str() == Some("Dynamax")
+                || event["detail"].as_str().is_some_and(|detail| {
+                    // Not yet: Corrosive Gas on a target with no item, Ally Switch, Teatime
+                    // (no trace says so, E5h's third batch).
+                    (detail.starts_with("move: ")
+                        && !matches!(
+                            detail,
+                            "move: Corrosive Gas" | "move: Ally Switch" | "move: Teatime"
+                        ))
+                        || detail.starts_with("[from] ability: ")
+                }) =>
+        {
+            Some(("fail", who()))
+        }
+        "fail" if event["detail"].as_str() == Some("heal") => Some(("fail heal", who())),
         "fail"
             if event["detail"]
                 .as_str()
@@ -449,11 +529,19 @@ fn showdown_kind(event: &Value) -> Option<(&'static str, Option<Who>)> {
         {
             Some(("unboost", who()))
         }
-        // A strong weather stopping a move (`-fail|user|move|[from] Desolate Land`).
+        // A strong weather stopping a move (`-fail|user|move|[from] Desolate Land`), or keeping a
+        // weather move's off (`setWeather`: `-fail|user|move|[from] desolateland`).
         "fail"
             if event["detail"].as_str().is_some_and(|detail| {
-                detail.ends_with("|[from] Desolate Land")
-                    || detail.ends_with("|[from] Primordial Sea")
+                [
+                    "Desolate Land",
+                    "Primordial Sea",
+                    "desolateland",
+                    "primordialsea",
+                    "deltastream",
+                ]
+                .iter()
+                .any(|weather| detail.ends_with(&format!("|[from] {weather}")))
             }) =>
         {
             Some(("fail weather", who()))
@@ -615,7 +703,12 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             reason: BlockReason::HealBlock,
             ..
         } => add("cant Heal Block", Some(user.pokemon), 0),
-        BattleEvent::MoveBlocked { target, reason, .. } => {
+        BattleEvent::MoveBlocked {
+            user,
+            target,
+            reason,
+            ..
+        } => {
             let kind = match reason {
                 BlockReason::Protected => "protect",
                 BlockReason::Substitute if generation == Generation::Gen2 => "substitute block",
@@ -633,6 +726,17 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                 },
                 BlockReason::Ohko => "immune ohko",
                 BlockReason::Immune | BlockReason::Powder => "immune",
+                // The move's own TryHit (Gen 3+ `-fail|user`, Gen 1-2 `-fail|target`), a status
+                // move on a Substitute (Gen 3+ `-fail|user`; Gen 1's `-fail|target`).
+                BlockReason::Other | BlockReason::Substitute => {
+                    let named = if generation <= Generation::Gen2 {
+                        target
+                    } else {
+                        user
+                    };
+                    add("fail", Some(named.pokemon), 0);
+                    return;
+                }
                 _ => return,
             };
             add(kind, Some(target.pokemon), 0);
@@ -774,6 +878,11 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                 }),
             ..
         } => {
+            // Synchronize's status refused by another held: `-fail|holder`.
+            if ability == AbilityId::SYNCHRONIZE && holder.pokemon != pokemon.pokemon {
+                add("fail", Some(holder.pokemon), 0);
+                return;
+            }
             let kind = if ability == AbilityId::PASTEL_VEIL {
                 Some("block: Pastel Veil")
             } else if holder.pokemon == pokemon.pokemon {
@@ -811,6 +920,7 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
             user,
             move_id,
             reason,
+            on,
         } => {
             let (kind, pokemon) = match reason {
                 FailReason::Powder => ("move: Powder", Some(user.pokemon)),
@@ -832,6 +942,9 @@ fn tally(tally: &mut Tally, event: &BattleEvent, era: &Era<'_>) {
                 FailReason::NoTarget if generation <= Generation::Gen4 => {
                     ("notarget", Some(user.pokemon))
                 }
+                // R-M11-294: a bare `-fail`, naming whom the event says (`on`).
+                FailReason::NoTarget | FailReason::Failed => ("fail", Some(on.pokemon)),
+                FailReason::FullHp => ("fail heal", Some(on.pokemon)),
                 _ => return,
             };
             add(kind, pokemon, 0);

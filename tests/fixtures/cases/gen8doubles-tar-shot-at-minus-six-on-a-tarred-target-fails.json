@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "id": "gen8doubles-tar-shot-at-minus-six-on-a-tarred-target-fails",
+  "notes": [
+    "Gen 8 Doubles: Tar Shot on a target at -6 Speed and tarred already; the boost's -unboost|p|spe|0 (null) and the volatile's false make Showdown's didSomething false, a bare -fail|user, where the engine said nothing (local Nightly 20261207-182513, minimized; R-M11-294)",
+    "promoted from m8-gen8-doubles-s2537-001-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "doubles",
+    "format": "gen8doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Tangrowth",
+        "species": "Tangrowth",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Hammer Arm",
+          "Charge Beam",
+          "Tar Shot"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Nidorino",
+        "species": "Nidorino",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fleur Cannon",
+          "Fiery Dance",
+          "Tar Shot"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Inkay",
+        "species": "Inkay",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Tar Shot"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Herdier",
+        "species": "Herdier",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Mindstorm"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Bounsweet",
+        "species": "Bounsweet",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Lightning",
+          "Max Wyrmwind",
+          "Tar Shot"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Maractus",
+        "species": "Maractus",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Hailstorm",
+          "Max Flutterby",
+          "Tar Shot"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Pincurchin",
+        "species": "Pincurchin",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Knuckle",
+          "Max Overgrowth",
+          "Tar Shot"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Alakazam",
+        "species": "Alakazam",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Max Ooze",
+          "Tar Shot"
+        ],
+        "ability": "Imposter",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      12654,
+      31766,
+      3154,
+      22552
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Charge Beam 1, move Fiery Dance 2",
+      "p2": "move Max Wyrmwind 1, move Max Flutterby 2"
+    },
+    {
+      "p1": "move Tar Shot 1, move Tar Shot 2",
+      "p2": "move Tar Shot 1, move Tar Shot 2"
+    },
+    {
+      "p1": "move Hammer Arm 1, move Fleur Cannon 2",
+      "p2": "move Max Lightning 1, move Max Hailstorm 2"
+    },
+    {
+      "p2": "switch Pincurchin, pass"
+    },
+    {
+      "p1": "move Charge Beam 1, move Fiery Dance 2",
+      "p2": "move Max Overgrowth 1, move Max Flutterby 2"
+    },
+    {
+      "p2": "pass, switch Alakazam"
+    },
+    {
+      "p1": "switch Inkay, move Tar Shot 1",
+      "p2": "move Tar Shot 1, move Tar Shot 2"
+    },
+    {
+      "p1": "move 1 2, move 1 1",
+      "p2": "move 1 1, move 1 2"
+    },
+    {
+      "p1": "move 1 2, move 1 1",
+      "p2": "move 1 1, move 1 2"
+    },
+    {
+      "p1": "switch Herdier, move Tar Shot 2",
+      "p2": "move Tar Shot 1, move Tar Shot 2"
+    }
+  ]
+}

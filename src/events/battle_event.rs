@@ -63,11 +63,13 @@ pub enum BattleEvent {
         reason: CantReason,
         move_id: Option<MoveId>,
     },
-    /// A move failed; Shell Trap's, not sprung, ends its trap.
+    /// A move failed; Shell Trap's, not sprung, ends its trap. `on` the Pokémon the failure is
+    /// reported on: the user, Gen 1-2's target, the target of a heal at full HP.
     MoveFailed {
         user: PokemonAt,
         move_id: MoveId,
         reason: FailReason,
+        on: PokemonAt,
     },
     /// A two-turn move's first turn (`-prepare`).
     MoveCharging {
@@ -623,10 +625,14 @@ pub enum FailReason {
         holder: PokemonAt,
         ability: AbilityId,
     },
-    /// A strong weather stopped it (Desolate Land, Primordial Sea).
+    /// A strong weather stopped it (Desolate Land, Primordial Sea), or kept a weather move's
+    /// weather off (Delta Stream too).
     Weather(WeatherKind),
     /// Powder blew up the user's Fire move.
     Powder,
+    /// The target it would heal is at full HP (`-fail|target|heal`): a notice, the move failed
+    /// or not as its result says (Swallow's does not from Gen 8).
+    FullHp,
 }
 
 /// Why a move did not reach its target.

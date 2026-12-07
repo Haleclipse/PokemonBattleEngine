@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "gen7doubles-copycat-before-any-move-does-nothing-quietly",
+  "notes": [
+    "Gen 7 Doubles: Copycat as the battle's first move; the base onHit returns undefined with no move used yet (no -fail), as Gen 4's does, where Gen 5's returns false (local sweep Nightly 20261207-183644, minimized; R-M11-294)",
+    "promoted from m8-gen7-doubles-s100-016-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 7,
+    "mode": "doubles",
+    "format": "gen7doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Stakataka",
+        "species": "Stakataka",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Floral Healing"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Cubchoo",
+        "species": "Cubchoo",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Trick Room"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Conkeldurr",
+        "species": "Conkeldurr",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Synthesis"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Sandslash",
+        "species": "Sandslash",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Copycat"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      899,
+      97,
+      31712,
+      18292
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Floral Healing 1, move Trick Room",
+      "p2": "move Synthesis, move Copycat"
+    }
+  ]
+}

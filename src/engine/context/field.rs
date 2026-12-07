@@ -155,12 +155,14 @@ impl<'a> BattleContext<'a> {
         let side = self.state.side_mut(spec.side);
         // One of its kind already waiting at the slot (Gen 8+: no entrant has needed it yet)
         // stays as it was, and the move adds nothing (Showdown `addSlotCondition`, no
-        // `onRestart`): it fails, its user fainting all the same (R-M8-177).
+        // `onRestart`): it fails, its user fainting all the same (R-M8-177) — and, a
+        // `selfdestruct` move, says no `-fail` (`runMoveEffects`).
         if side
             .slot_heals
             .iter()
             .any(|heal| heal.slot == slot && heal.kind == kind)
         {
+            self.fail_quietly();
             return Err(ConditionApplyError::AlreadyActive);
         }
         side.slot_heals.push(crate::state::SlotHeal {

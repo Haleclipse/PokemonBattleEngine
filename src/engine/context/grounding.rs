@@ -75,6 +75,7 @@ impl BattleContext<'_> {
                 crate::ids::MoveId::TELEKINESIS,
                 crate::engine::HitBlockReason::MoveImmunity,
             );
+            self.fail_quietly();
             return Err(ConditionApplyError::Immune);
         }
         if pokemon.volatiles.contains(VolatileConditionKind::SmackDown)

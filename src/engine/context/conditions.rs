@@ -265,11 +265,18 @@ impl<'a> BattleContext<'a> {
     /// A status move's volatile an ability refused (`ConditionApplyError::Immune`): the refusal's
     /// line names it — `-immune|target|[from] ability: Insomnia` for Yawn, `-block|target|ability:
     /// Aroma Veil|[of] holder` for a move's Taunt, Encore, Disable, Heal Block, Attract, Torment
-    /// (R-M10-40).
-    pub fn announce_volatile_refusal(&mut self, target: PokemonId, kind: VolatileConditionKind) {
+    /// (R-M10-40). Whether it said anything: a refusal that did not (Gen 3-5 Oblivious's
+    /// Attract, `onImmunity`) leaves the move's own `-fail` (R-M11-294).
+    pub fn announce_volatile_refusal(
+        &mut self,
+        target: PokemonId,
+        kind: VolatileConditionKind,
+    ) -> bool {
         if let Some((holder, ability, true, _)) = self.volatile_refuser(target, kind) {
             self.ability_activated(holder, ability);
+            return true;
         }
+        false
     }
 
     /// A move's secondary volatile an ability refused (Psychic Noise's Heal Block): an

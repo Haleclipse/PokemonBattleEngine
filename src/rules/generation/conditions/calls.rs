@@ -16,6 +16,9 @@ pub struct CallRules {
     /// Gen 4: Metronome, Assist and Copycat cannot draw a move Gravity grounds or a Heal Block
     /// on the user blocks.
     pub filters_gravity_and_heal_block: bool,
+    /// Gen 4 and Gen 6+ (`onHit` returns `undefined` with no move used yet): Copycat with nothing
+    /// to copy says no `-fail`; Gen 5's fails it (the gen5 mod's `false`).
+    pub copycat_idle_without_move: bool,
     /// Nature Power's fixed move before Gen 6 (Swift, Tri Attack, Earthquake); `None` from
     /// Gen 6, where it follows the terrain.
     pub nature_power: Option<crate::ids::MoveId>,

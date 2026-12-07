@@ -69,9 +69,31 @@ impl<'a> BattleContext<'a> {
         true
     }
 
-    /// A field or side move's own `runEvent('TryHit')` on a Max Guard holder (Flower Shield, Gear
-    /// Up, Magnetic Flux: `!pokemon.volatiles['maxguard'] || runEvent('TryHit', …)`): Max Guard
-    /// refuses it (`-activate|target|move: Max Guard`), traced as a blocked hit.
+    /// A heal of `move_id`'s that found `target` at full HP and says so (`-fail|target|heal`),
+    /// whether or not the move counts as failed (Swallow's `NOT_FAIL` from Gen 8).
+    pub fn heal_found_full(&mut self, target: PokemonId, move_id: MoveId) {
+        self.trace.push(TraceEvent::MoveFailed {
+            actor: target,
+            move_id,
+            reason: crate::engine::MoveFailReason::FullHp,
+            shown: true,
+            named: target,
+        });
+    }
+
+    /// A move's effect saying itself that it did nothing (`-fail|named`), whether it then fails
+    /// quietly (Soak's `null`, `fail_quietly`) or does not fail at all (Doodle nobody took,
+    /// `NOT_FAIL`).
+    pub fn move_fail_said(&mut self, user: PokemonId, move_id: MoveId, named: PokemonId) {
+        self.trace.push(TraceEvent::MoveFailed {
+            actor: user,
+            move_id,
+            reason: crate::engine::MoveFailReason::NoEffect,
+            shown: true,
+            named,
+        });
+    }
+
     /// A move passing over `target`, which it cannot affect, and saying so (`-immune`):
     /// Rototiller over an airborne Pokémon, Telekinesis on one that cannot be lifted.
     pub fn move_passes_over(
@@ -108,6 +130,9 @@ impl<'a> BattleContext<'a> {
         });
     }
 
+    /// A field or side move's own `runEvent('TryHit')` on a Max Guard holder (Flower Shield, Gear
+    /// Up, Magnetic Flux: `!pokemon.volatiles['maxguard'] || runEvent('TryHit', …)`): Max Guard
+    /// refuses it (`-activate|target|move: Max Guard`), traced as a blocked hit.
     pub fn max_guard_refuses(
         &mut self,
         user: PokemonId,

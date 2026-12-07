@@ -56,10 +56,51 @@ impl MovePipeline<'_> {
                 tries(&mut ctx, actor)
             };
             if let Err(error) = result {
+                // Rest at full HP says so itself (`-fail|user|heal`, Gen 3+); any other `onTry`
+                // that returned `false` is Gen 4+'s `-fail|user`, nothing in Gen 1-3 (R-M11-294).
+                // (Its `onTry` asks about a sleeping user first: that one's `false`, a bare
+                // `-fail|user`.)
+                let full_hp = move_id == crate::ids::MoveId::REST
+                    && error == crate::engine::ConditionApplyError::AlreadyActive
+                    && self.state.pokemon(actor).is_some_and(|p| p.hp >= p.max_hp);
+                let (reason, shown) = if full_hp {
+                    (
+                        if self.rules.generation() >= crate::spec::Generation::Gen3 {
+                            MoveFailReason::FullHp
+                        } else {
+                            MoveFailReason::Condition(error)
+                        },
+                        true,
+                    )
+                } else {
+                    // A stalling move's `onPrepareHit` (Protect's kin, Endure): `-fail|user` in
+                    // every generation. Gen 5's guards with nobody left to act return
+                    // `willAct()`'s `null` uncast: nothing. Gen 1's Rest fails in its `onHit`
+                    // (255 short), which `moveHit` says; Gen 3-4's Sleep Talk in its
+                    // `onTryHit` (locked), which says it in every generation.
+                    let stalling = self
+                        .dex
+                        .move_by_id(move_id)
+                        .is_some_and(|def| def.flags.stalling);
+                    let guard_idle = self.rules.conditions.guards_roll_stall
+                        && matches!(move_id, MoveId::WIDE_GUARD | MoveId::QUICK_GUARD)
+                        && self.state.pending_movers.is_empty();
+                    (
+                        MoveFailReason::Condition(error),
+                        !guard_idle
+                            && (stalling
+                                || self.rules.generation() >= crate::spec::Generation::Gen4
+                                || (move_id == MoveId::REST
+                                    && self.rules.generation() == crate::spec::Generation::Gen1)
+                                || move_id == MoveId::SLEEP_TALK),
+                    )
+                };
                 self.trace.push(TraceEvent::MoveFailed {
                     actor,
                     move_id,
-                    reason: MoveFailReason::Condition(error),
+                    reason,
+                    shown,
+                    named: actor,
                 });
                 return Ok(ControlFlow::Break(MoveExecution {
                     actor,
@@ -104,6 +145,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::NoEffect,
+                shown: true,
+                named: actor,
             });
             return Ok(ControlFlow::Break(MoveExecution {
                 actor,

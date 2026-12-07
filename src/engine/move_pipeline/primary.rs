@@ -4,9 +4,23 @@ use crate::dex::{FollowUp, ResolvedMove, StatusMoveEffect};
 use crate::ids::PokemonId;
 use crate::state::VolatileConditionKind;
 
-use crate::engine::{BattleContext, EffectSource, MoveFailReason, TraceEvent};
+use crate::engine::{BattleContext, EffectSource, MoveFailReason};
 
 use super::{HitOutcome, MovePipeline};
+
+/// How Showdown reports a status primary that did nothing to a target (R-M11-294): the reason,
+/// whether a line says so, and the Pokémon it names. The batch pushes it — from Gen 4 a move's
+/// targets share one `-fail`.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct StatusFailLine {
+    pub(super) reason: MoveFailReason,
+    pub(super) shown: bool,
+    pub(super) named: PokemonId,
+    /// The target's own line, not the move's failure: a heal's at full HP, one naming the
+    /// target, `setStatus`'s for a status held already. A spread move's targets each say theirs;
+    /// the move's own `-fail` is one for them all (Gen 4+).
+    pub(super) own: bool,
+}
 
 impl<'a> MovePipeline<'a> {
     /// Status-move primary for one target that passed the hit gate. Every branch goes through
@@ -24,7 +38,7 @@ impl<'a> MovePipeline<'a> {
         target: PokemonId,
         move_def: &ResolvedMove,
         effect: &StatusMoveEffect,
-    ) -> (HitOutcome, bool) {
+    ) -> (HitOutcome, bool, Option<StatusFailLine>) {
         let source = EffectSource::Move {
             pokemon: actor,
             move_id: move_def.id,
@@ -72,7 +86,22 @@ impl<'a> MovePipeline<'a> {
                 .pokemon(target)
                 .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Substitute));
         let failed_stages_end_the_move = self.rules.stats.failed_stages_end_the_move;
+        // What the target held before, which says how a failure here is reported (R-M11-294).
+        let status_before = self
+            .state
+            .pokemon(target)
+            .and_then(|p| p.status.map(|status| status.kind));
+        let user_status_before = self
+            .state
+            .pokemon(actor)
+            .and_then(|p| p.status.map(|status| status.kind));
+        let full_hp_before = self.state.pokemon(target).is_some_and(|p| p.hp >= p.max_hp);
         let mut restarted = false;
+        // A refusal that said why on its own line and returned `null` (an ability's, Safeguard's,
+        // a terrain's): the move writes no `-fail` of its own.
+        let mut refused_quietly = false;
+        // Whether a `StagesThen`'s stages moved.
+        let mut stages_moved = true;
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace).with_dex(self.dex);
         let applied = match effect {
             // Gen 1 Roar / Whirlwind: the move goes through and does nothing (no `-fail`).
@@ -114,6 +143,7 @@ impl<'a> MovePipeline<'a> {
                     crate::engine::StatChangeCause::Move,
                     stages.iter().copied(),
                 );
+                stages_moved = changed;
                 let followed = match follow_up {
                     // Gen 1: stages that changed nothing fail the move before what follows them
                     // (`StatRules::failed_stages_end_the_move`, R-M11-106).
@@ -125,7 +155,10 @@ impl<'a> MovePipeline<'a> {
                         crate::engine::StatusApplyResult::Applied { .. }
                     ),
                     FollowUp::Volatile(VolatileConditionKind::Confusion) if !follow_up_dropped => {
-                        let confused = ctx.try_set_confusion_by_status_move(target, actor).is_ok();
+                        let result = ctx.try_set_confusion_by_status_move(target, actor);
+                        refused_quietly |=
+                            result == Err(crate::engine::ConditionApplyError::Immune);
+                        let confused = result.is_ok();
                         ctx.confusion_move_hit(target);
                         confused || changed
                     }
@@ -149,7 +182,9 @@ impl<'a> MovePipeline<'a> {
                 followed
             }
             StatusMoveEffect::Volatile(VolatileConditionKind::Confusion) => {
-                let confused = ctx.try_set_confusion_by_status_move(target, actor).is_ok();
+                let result = ctx.try_set_confusion_by_status_move(target, actor);
+                refused_quietly |= result == Err(crate::engine::ConditionApplyError::Immune);
+                let confused = result.is_ok();
                 ctx.confusion_move_hit(target);
                 confused
             }
@@ -175,26 +210,26 @@ impl<'a> MovePipeline<'a> {
             }
             StatusMoveEffect::Volatile(kind @ VolatileConditionKind::Taunt) => {
                 let result = ctx.set_taunt(target);
-                set_or_refused(&mut ctx, target, *kind, result)
+                set_or_refused(&mut ctx, target, *kind, result, &mut refused_quietly)
             }
             StatusMoveEffect::Volatile(kind @ VolatileConditionKind::Torment) => {
                 let result = ctx.set_torment(target);
-                set_or_refused(&mut ctx, target, *kind, result)
+                set_or_refused(&mut ctx, target, *kind, result, &mut refused_quietly)
             }
             StatusMoveEffect::Volatile(VolatileConditionKind::Imprison) => ctx
                 .set_imprison(target, move_def.behavior.imprison_needs_shared_move)
                 .is_ok(),
             StatusMoveEffect::Volatile(kind @ VolatileConditionKind::Encore) => {
                 let result = ctx.set_encore(target, last_move_fails_encore);
-                set_or_refused(&mut ctx, target, *kind, result)
+                set_or_refused(&mut ctx, target, *kind, result, &mut refused_quietly)
             }
             StatusMoveEffect::Volatile(kind @ VolatileConditionKind::Attract) => {
                 let result = ctx.set_attract(target, actor);
-                set_or_refused(&mut ctx, target, *kind, result)
+                set_or_refused(&mut ctx, target, *kind, result, &mut refused_quietly)
             }
             StatusMoveEffect::Volatile(kind @ VolatileConditionKind::Yawn) => {
                 let result = ctx.set_yawn(target, actor);
-                set_or_refused(&mut ctx, target, *kind, result)
+                set_or_refused(&mut ctx, target, *kind, result, &mut refused_quietly)
             }
             StatusMoveEffect::Volatile(VolatileConditionKind::Nightmare) => {
                 ctx.set_nightmare(target).is_ok()
@@ -217,6 +252,7 @@ impl<'a> MovePipeline<'a> {
                 }
                 Err(crate::engine::ConditionApplyError::Immune) => {
                     ctx.announce_volatile_refusal(target, VolatileConditionKind::HealBlock);
+                    refused_quietly = true;
                     false
                 }
                 Err(_) => false,
@@ -322,28 +358,142 @@ impl<'a> MovePipeline<'a> {
             }
         };
         if applied {
-            (HitOutcome::Effect { target }, true)
+            (HitOutcome::Effect { target }, true, None)
         } else {
-            self.trace.push(TraceEvent::MoveFailed {
-                actor,
-                move_id: move_def.id,
-                reason: MoveFailReason::NoEffect,
-            });
-            (HitOutcome::NoEffect { target }, restarted)
+            // Showdown's line for it (R-M11-294): Gen 1-2's `moveHit` names the target, later
+            // ones the user. A heal at full HP is the target's `-fail|target|heal` (Gen 1-2 a
+            // bare `-fail|target`); stages that did not move are Gen 2+'s `-boost|p|stat|0`; a
+            // status or volatile refused says why on its own line (`setStatus`'s `-fail|target|
+            // st`, `-immune`, an ability's, Safeguard's — `null`), only a different status held
+            // already failing the move; a volatile held already fails it.
+            let early = self.rules.generation() <= crate::spec::Generation::Gen2;
+            let named = if early { target } else { actor };
+            let (reason, shown, named) = match effect {
+                // Gen 2-4's Moonlight and its kin heal in their own `onHit`, which says nothing.
+                StatusMoveEffect::WeatherHeal(_)
+                    if self.rules.generation() <= crate::spec::Generation::Gen4 =>
+                {
+                    (MoveFailReason::NoEffect, false, named)
+                }
+                // Gen 4-5's Heal Pulse heals in its own `onHit`, whose `false` is a bare
+                // `-fail|user` (the gen5 mod's; Gen 6+ write `-fail|target|heal`).
+                StatusMoveEffect::TargetHeal(_)
+                    if full_hp_before
+                        && self.rules.generation() <= crate::spec::Generation::Gen5 =>
+                {
+                    (MoveFailReason::NoEffect, true, actor)
+                }
+                StatusMoveEffect::Heal(_)
+                | StatusMoveEffect::WeatherHeal(_)
+                | StatusMoveEffect::TargetHeal(_)
+                    if full_hp_before && !early =>
+                {
+                    (MoveFailReason::FullHp, true, target)
+                }
+                StatusMoveEffect::Heal(_)
+                | StatusMoveEffect::WeatherHeal(_)
+                | StatusMoveEffect::TargetHeal(_) => (MoveFailReason::NoEffect, true, named),
+                StatusMoveEffect::StatStages(_) => (
+                    MoveFailReason::NoEffect,
+                    self.rules.generation() == crate::spec::Generation::Gen1,
+                    target,
+                ),
+                // A different status held: `setStatus`'s `-fail|user` from Gen 2 (Gen 1's
+                // `moveHit` names the target).
+                StatusMoveEffect::SetStatus(status) => (
+                    MoveFailReason::NoEffect,
+                    status_before.is_some_and(|held| held != *status),
+                    if self.rules.generation() == crate::spec::Generation::Gen1 {
+                        target
+                    } else {
+                        actor
+                    },
+                ),
+                // Heal Block on a target under one: `-fail|target|move: Heal Block`.
+                StatusMoveEffect::Volatile(VolatileConditionKind::HealBlock) => {
+                    (MoveFailReason::NoEffect, !refused_quietly, target)
+                }
+                // Psycho Shift: no status to pass on fails it (`onTryHit`'s `false`); one passed
+                // on is the move's own status (a different one held, `-fail`; else the target's
+                // line says why).
+                StatusMoveEffect::TransferStatus => (
+                    MoveFailReason::NoEffect,
+                    match user_status_before {
+                        None => true,
+                        Some(passed) => status_before.is_some_and(|held| held != passed),
+                    },
+                    named,
+                ),
+                // Stages that did not move and a volatile that did not take either (Tar Shot at -6
+                // on a target tarred already, Swagger at +6 on a confused one): the
+                // `-boost|p|stat|0`'s `null` and the volatile's `false` make Showdown's
+                // `didSomething` false, `-fail|user`. Defense Curl's and Minimize's restart is
+                // `null`, as is a refusal that said why.
+                StatusMoveEffect::StagesThen(
+                    _,
+                    FollowUp::Volatile(
+                        VolatileConditionKind::TarShot | VolatileConditionKind::Confusion,
+                    ),
+                ) if !stages_moved
+                    && !refused_quietly
+                    && !follow_up_dropped
+                    && self.rules.generation() != crate::spec::Generation::Gen1 =>
+                {
+                    (MoveFailReason::NoEffect, true, named)
+                }
+                // Stages that did not move, as a stat move's (Defense Curl at +6).
+                StatusMoveEffect::StagesThen(..) if !stages_moved => (
+                    MoveFailReason::NoEffect,
+                    self.rules.generation() == crate::spec::Generation::Gen1,
+                    target,
+                ),
+                // Toxic Thread: its status, as a status move's.
+                StatusMoveEffect::StagesThen(_, FollowUp::Status(status)) => (
+                    MoveFailReason::NoEffect,
+                    status_before.is_some_and(|held| held != *status),
+                    named,
+                ),
+                // Gen 1's `moveHit` says nothing of a volatile that did not take.
+                StatusMoveEffect::Volatile(_) | StatusMoveEffect::StagesThen(..) => (
+                    MoveFailReason::NoEffect,
+                    !refused_quietly && self.rules.generation() != crate::spec::Generation::Gen1,
+                    named,
+                ),
+                _ => (MoveFailReason::NoEffect, true, named),
+            };
+            (
+                HitOutcome::NoEffect { target },
+                restarted,
+                Some(StatusFailLine {
+                    reason,
+                    shown,
+                    named,
+                    own: reason == MoveFailReason::FullHp
+                        || named == target
+                        || matches!(
+                            effect,
+                            StatusMoveEffect::SetStatus(_)
+                                | StatusMoveEffect::StagesThen(_, FollowUp::Status(_))
+                        ),
+                }),
+            )
         }
     }
 }
 
 /// A volatile a status move sets (`result`): an ability's refusal says so
-/// (`BattleContext::announce_volatile_refusal`).
+/// (`BattleContext::announce_volatile_refusal`), and then the move does not. Yawn's Safeguard
+/// and Electric Terrain said so already (`BattleContext::set_yawn`).
 fn set_or_refused(
     ctx: &mut BattleContext<'_>,
     target: crate::ids::PokemonId,
     kind: VolatileConditionKind,
     result: Result<(), crate::engine::ConditionApplyError>,
+    refused_quietly: &mut bool,
 ) -> bool {
     if result == Err(crate::engine::ConditionApplyError::Immune) {
-        ctx.announce_volatile_refusal(target, kind);
+        *refused_quietly |=
+            ctx.announce_volatile_refusal(target, kind) || kind == VolatileConditionKind::Yawn;
     }
     result.is_ok()
 }

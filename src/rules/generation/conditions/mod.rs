@@ -936,6 +936,7 @@ pub(super) fn resolve(generation: Generation) -> ConditionRules {
             },
             mirror_tables: MirrorTables::default(),
             filters_gravity_and_heal_block: generation == Generation::Gen4,
+            copycat_idle_without_move: generation != Generation::Gen5,
             magic_coat_ends_on_reflection: matches!(
                 generation,
                 Generation::Gen3 | Generation::Gen4

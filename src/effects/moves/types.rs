@@ -44,21 +44,27 @@ fn become_type(
 }
 
 /// Soak: the target becomes pure Water. Gen 6+ fails on one that already is
-/// (`TypeRules::soak_fails_if_same`; the gen5 `onHit` asks only `setType`).
+/// (`TypeRules::soak_fails_if_same`; the gen5 `onHit` asks only `setType`). A failure is its own
+/// `-fail|target`, then `null`.
 pub fn soak(
     ctx: &mut BattleContext<'_>,
     user: PokemonId,
     targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
     let checks_same = ctx.rules().conditions().type_change.soak_fails_if_same;
-    become_type(
+    let result = become_type(
         ctx,
         user,
         targets,
         PokemonType::Water,
         MoveId::SOAK,
         checks_same,
-    )
+    );
+    if result == Err(ConditionApplyError::Immune) {
+        ctx.move_fail_said(user, MoveId::SOAK, target_of(targets)?);
+        ctx.fail_quietly();
+    }
+    result
 }
 
 /// Magic Powder: the target becomes pure Psychic, failing on one that already is.

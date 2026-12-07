@@ -36,7 +36,7 @@ pub(crate) fn noted(event: &TraceEvent) -> bool {
                 result: CanMoveResult::Blocked(_),
                 ..
             }
-            | TraceEvent::MoveFailed { .. }
+            | TraceEvent::MoveFailed { shown: true, .. }
             | TraceEvent::MovedWithoutPp { .. }
             | TraceEvent::ChargeStarted { .. }
             | TraceEvent::FutureAttackForeseen { .. }
@@ -227,7 +227,9 @@ impl Renderer<'_> {
                 actor,
                 move_id,
                 reason,
-            } => self.move_failed(eye, *actor, *move_id, *reason)?,
+                named,
+                ..
+            } => self.move_failed(eye, *actor, *move_id, *reason, *named)?,
             TraceEvent::MovedWithoutPp { actor, move_id } => BattleEvent::CantMove {
                 pokemon: id(actor),
                 reason: CantReason::NoPp,
@@ -1007,12 +1009,15 @@ impl Renderer<'_> {
         actor: PokemonId,
         move_id: MoveId,
         reason: MoveFailReason,
+        named: PokemonId,
     ) -> Option<BattleEvent> {
         let user = self.id(eye, actor);
+        let on = self.id(eye, named);
         let failed = |reason| BattleEvent::MoveFailed {
             user,
             move_id,
             reason,
+            on,
         };
         Some(match reason {
             // The `-fail` after a Choice lock's `move` line.
@@ -1033,6 +1038,7 @@ impl Renderer<'_> {
             },
             MoveFailReason::NoLegalTarget => failed(FailReason::NoTarget),
             MoveFailReason::NoEffect | MoveFailReason::Condition(_) => failed(FailReason::Failed),
+            MoveFailReason::FullHp => failed(FailReason::FullHp),
             MoveFailReason::Ability { holder, ability } => failed(FailReason::Ability {
                 holder: self.id(eye, holder),
                 ability,

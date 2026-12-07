@@ -9,6 +9,7 @@
 
 use crate::engine::{
     BattleContext, ConditionApplyError, EffectSource, HealRequest, StatusApplyResult,
+    StatusBlockReason,
 };
 use crate::ids::{AbilityId, MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
@@ -53,11 +54,18 @@ pub fn execute(
     let renewed = ctx.rules().conditions().rest_renews_sleep
         && ctx.status_of(user) == Some(NonVolatileStatus::Sleep);
     if !renewed
-        && !matches!(
-            ctx.replace_status(user, NonVolatileStatus::Sleep, source),
-            StatusApplyResult::Applied { .. }
-        )
+        && let StatusApplyResult::Blocked { reason, .. } =
+            ctx.replace_status(user, NonVolatileStatus::Sleep, source)
     {
+        // A veil or an uproar answers `null` after its own line (no `-fail`); a terrain, Leaf
+        // Guard, Purifying Salt … `false`, which the move says (`-fail|user`, R-M11-294).
+        if matches!(
+            reason,
+            StatusBlockReason::Uproar
+                | StatusBlockReason::Ability(AbilityId::SWEET_VEIL | AbilityId::FLOWER_VEIL)
+        ) {
+            ctx.fail_quietly();
+        }
         return Err(ConditionApplyError::Immune);
     }
     ctx.set_sleep_turns(user, ctx.rules().conditions().rest_sleep_turns);

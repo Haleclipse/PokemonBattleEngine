@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "gen1-a-disable-on-a-disabled-pokemon-says-nothing",
+  "notes": [
+    "Gen 1: Disable at a Pokémon disabled already; the gen1 moveHit says nothing of a volatile that did not take, where the engine said -fail|target (local sweep Nightly 20261207-192138, minimized; R-M11-294)",
+    "promoted from m8-gen1-singles-s101-013-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 1,
+    "mode": "singles",
+    "format": "gen1customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Raticate",
+        "species": "Raticate",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Disable",
+          "Poison Powder"
+        ]
+      }
+    ],
+    "p2": [
+      {
+        "label": "Charmander",
+        "species": "Charmander",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Leech Life",
+          "Poison Powder"
+        ]
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      44575,
+      6163,
+      23879,
+      22311
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Poison Powder",
+      "p2": "move Leech Life"
+    },
+    {
+      "p1": "move Disable",
+      "p2": "move Poison Powder"
+    },
+    {
+      "p1": "move Disable",
+      "p2": "move Poison Powder"
+    }
+  ]
+}

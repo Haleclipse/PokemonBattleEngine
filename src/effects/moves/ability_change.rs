@@ -146,7 +146,8 @@ pub fn worry_seed(
 
 /// Doodle (`onHit`): unless the target's ability is `failroleplay`, the user and each standing
 /// ally, slot by slot, take it — those with it already or one that cannot be suppressed aside.
-/// The move never fails (`NOT_FAIL`; Showdown shows `-fail` when nobody took it).
+/// The move never fails (`NOT_FAIL`); nobody taking it, none refused it either (Ability
+/// Shield's `null`), says `-fail|user`.
 pub fn doodle(
     ctx: &mut BattleContext<'_>,
     user: PokemonId,
@@ -158,6 +159,7 @@ pub fn doodle(
     };
     let rules = ctx.rules().conditions();
     if rules.fail_role_play.contains(&theirs) {
+        ctx.move_fail_said(user, crate::ids::MoveId::DOODLE, user);
         return Ok(());
     }
     let side = ctx.side_of(user);
@@ -166,6 +168,7 @@ pub fn doodle(
         .into_iter()
         .filter(|member| ctx.side_of(*member) == side && !ctx.is_fainted(*member))
         .collect();
+    let mut tried = false;
     for member in members {
         let Some(ability) = ctx.raw_ability_of(member) else {
             continue;
@@ -173,7 +176,11 @@ pub fn doodle(
         if ability == theirs || rules.cant_suppress.contains(&ability) {
             continue;
         }
+        tried = true;
         let _ = ctx.set_ability(member, theirs, None, None);
+    }
+    if !tried {
+        ctx.move_fail_said(user, crate::ids::MoveId::DOODLE, user);
     }
     Ok(())
 }

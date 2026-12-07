@@ -188,6 +188,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::NoEffect,
+                shown: true,
+                named: actor,
             });
             return Ok(ControlFlow::Break(MoveExecution {
                 actor,
@@ -221,6 +223,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::NoEffect,
+                shown: true,
+                named: actor,
             });
             return Ok(ControlFlow::Break(MoveExecution {
                 actor,
@@ -246,6 +250,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::Weather(weather),
+                shown: true,
+                named: actor,
             });
             self.self_damage_cancelled = true;
             return Ok(ControlFlow::Break(MoveExecution {
@@ -272,6 +278,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::Ability { holder, ability },
+                shown: true,
+                named: actor,
             });
             self.self_damage_cancelled = true;
             return Ok(ControlFlow::Break(MoveExecution {
@@ -304,6 +312,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::Ability { holder, ability },
+                shown: true,
+                named: actor,
             });
             self.self_damage_cancelled = true;
             return Ok(ControlFlow::Break(MoveExecution {
@@ -369,6 +379,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::BeforeMove(crate::engine::BeforeMoveBlockReason::HealBlock),
+                shown: true,
+                named: actor,
             });
             return Ok(ControlFlow::Break(MoveExecution {
                 actor,

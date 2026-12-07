@@ -62,7 +62,11 @@ pub fn swallow(
         HealResult::Applied { .. }
     );
     ctx.end_stockpile(user);
-    if healed || ctx.rules().conditions().swallow_nothing_not_fail {
+    if healed {
+        Ok(())
+    } else if ctx.rules().conditions().swallow_nothing_not_fail {
+        // `-fail|user|heal`, the move not failed (`NOT_FAIL`, R-M11-294).
+        ctx.heal_found_full(user, MoveId::SWALLOW);
         Ok(())
     } else {
         Err(ConditionApplyError::AlreadyActive)
