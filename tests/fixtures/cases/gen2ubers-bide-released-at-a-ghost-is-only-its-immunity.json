@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "gen2ubers-bide-released-at-a-ghost-is-only-its-immunity",
+  "notes": [
+    "Gen 2 Bide released at a Gastly: the release goes through the gen3 tryMoveHit, which stops at -immune; no -fail follows, as it does where the release is moveHit's (Gen 5+, R-M11-319)",
+    "promoted from m9-gen2ubers-s1097-011-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 2,
+    "mode": "singles",
+    "format": "gen2ubers"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Gastly",
+        "species": "Gastly",
+        "ability": "",
+        "moves": [
+          "Haze",
+          "Hidden Power Grass",
+          "Substitute",
+          "Destiny Bond"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      }
+    ],
+    "p2": [
+      {
+        "label": "Heracross",
+        "species": "Heracross",
+        "ability": "",
+        "moves": [
+          "Bide"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 514263",
+    "p2": "team 634521"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      44517,
+      1097,
+      1011,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move 2",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move 3",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move 4",
+      "p2": "move 1"
+    }
+  ]
+}

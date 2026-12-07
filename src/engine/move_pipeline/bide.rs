@@ -78,17 +78,20 @@ impl<'a> MovePipeline<'a> {
             return Some(stopped(Vec::new()));
         }
         let hits = self.release_bide(actor, bide);
-        // Nothing stored, or nobody it came from, or a Ghost type's `-immune`: `-fail|user`
-        // after the `-end` (R-M11-294).
-        let immune = hits.iter().any(|hit| {
-            matches!(
-                hit,
-                HitOutcome::Blocked {
-                    reason: crate::engine::HitBlockReason::TypeImmunity,
-                    ..
-                }
-            )
-        });
+        // Nothing stored, or nobody it came from: `-fail|user` after the `-end` (R-M11-294). A
+        // Ghost type's `-immune` too where the release is `moveHit`'s (Gen 5+: the move did
+        // nothing); Gen 2-3's `tryMoveHit` stops at the `-immune` (`release_hit_steps`,
+        // R-M11-319).
+        let immune = !rules.release_hit_steps
+            && hits.iter().any(|hit| {
+                matches!(
+                    hit,
+                    HitOutcome::Blocked {
+                        reason: crate::engine::HitBlockReason::TypeImmunity,
+                        ..
+                    }
+                )
+            });
         if bide.damage == 0 || (!rules.gen1 && bide.source.is_none()) || immune {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
