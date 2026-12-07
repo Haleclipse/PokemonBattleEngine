@@ -343,7 +343,9 @@ pub(crate) fn set_status(
         // speed: those a Pokémon holds — an uproar's `onAnySetStatus` (Gen 3-4: not for a
         // Soundproof target), the target's ability's `onSetStatus`, its own and its allies'
         // `onAllySetStatus` (Flower Veil, Sweet Veil), its item's; on one holder a condition, then
-        // an ability, then an item — before Safeguard (a side's) and the terrain (the field's).
+        // an ability, then an item — before the terrain (the field's) and Safeguard (a side's): a
+        // terrain's state names no field, so its sub-order is a plain condition's, before a side
+        // condition's (R-M11-304).
         // The first that refuses is the refusal the line names: an Alcremie's Sweet Veil keeps
         // its Rest off before Electric Terrain does (R-M10-42).
         let named = |holder, reason, shown| match reason {
@@ -419,24 +421,6 @@ pub(crate) fn set_status(
                     ..
                 }
             );
-        // Safeguard (`onSetStatus`): what someone else inflicts. Its line (`-activate|p|move:
-        // Safeguard`) for Synchronize's or a move with no secondary effect.
-        if super::protections::safeguard_refuses(
-            state,
-            target,
-            super::protections::Culprit::of(state, rules, source, target),
-        ) {
-            let shown_by = (ctx.carried() || plain_move)
-                .then_some(EffectSource::SideCondition(SideConditionKind::Safeguard));
-            return blocked_shown(
-                trace,
-                target,
-                status,
-                source,
-                StatusBlockReason::Safeguard,
-                shown_by,
-            );
-        }
         // Its line (`-activate|p|move: X Terrain`, R-M11-286): Misty Terrain's for the status the
         // effect carries or Yawn's sleep; Electric Terrain's for Yawn's sleep or a move with no
         // secondary effect.
@@ -453,6 +437,24 @@ pub(crate) fn set_status(
                 source,
                 StatusBlockReason::Terrain(terrain),
                 shown.then_some(EffectSource::Terrain(terrain)),
+            );
+        }
+        // Safeguard (`onSetStatus`): what someone else inflicts. Its line (`-activate|p|move:
+        // Safeguard`) for Synchronize's or a move with no secondary effect.
+        if super::protections::safeguard_refuses(
+            state,
+            target,
+            super::protections::Culprit::of(state, rules, source, target),
+        ) {
+            let shown_by = (ctx.carried() || plain_move)
+                .then_some(EffectSource::SideCondition(SideConditionKind::Safeguard));
+            return blocked_shown(
+                trace,
+                target,
+                status,
+                source,
+                StatusBlockReason::Safeguard,
+                shown_by,
             );
         }
         if let Some(reason) = clause_refuses(state, rules, target, status, inflicted_by) {

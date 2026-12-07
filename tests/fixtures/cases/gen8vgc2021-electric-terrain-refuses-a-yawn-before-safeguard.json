@@ -1,0 +1,377 @@
+{
+  "schema": 1,
+  "id": "gen8vgc2021-electric-terrain-refuses-a-yawn-before-safeguard",
+  "notes": [
+    "Gen 8 VGC 2021: Yawn at a grounded Urshifu under both Electric Terrain and its side's Safeguard; the terrain's onTryAddVolatile runs first (its state names no field: a plain condition's sub-order, 2, before a side condition's 4) and says -activate|p|move: Electric Terrain, where the engine asked Safeguard first (local sweep Nightly 20261207-192138, minimized; R-M11-304)",
+    "promoted from m9-gen8vgc2021-s101-005-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "doubles",
+    "format": "gen8vgc2021"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Dracozolt",
+        "species": "Dracozolt",
+        "ability": "Volt Absorb",
+        "moves": [
+          "Outrage",
+          "Bolt Beak",
+          "Round"
+        ],
+        "nature": "Impish",
+        "gender": "",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 112,
+          "atk": 32,
+          "def": 92,
+          "spa": 8,
+          "spd": 40,
+          "spe": 184
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Sobble",
+        "species": "Sobble",
+        "ability": "Sniper",
+        "moves": [
+          "Safeguard",
+          "Water Gun",
+          "Rain Dance",
+          "Baton Pass"
+        ],
+        "nature": "Rash",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 136,
+          "atk": 0,
+          "def": 164,
+          "spa": 0,
+          "spd": 24,
+          "spe": 184
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 222
+      },
+      {
+        "label": "Basculin",
+        "species": "Basculin",
+        "ability": "Reckless",
+        "moves": [
+          "Swift"
+        ],
+        "nature": "Naive",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 116,
+          "spa": 32,
+          "spd": 204,
+          "spe": 156
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 3,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Vanillish",
+        "species": "Vanillish",
+        "ability": "Ice Body",
+        "moves": [
+          "Rain Dance"
+        ],
+        "nature": "Modest",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 12,
+          "atk": 32,
+          "def": 72,
+          "spa": 108,
+          "spd": 192,
+          "spe": 92
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 1,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Urshifu",
+        "species": "Urshifu",
+        "ability": "Unseen Fist",
+        "moves": [
+          "False Swipe"
+        ],
+        "nature": "Docile",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 104,
+          "atk": 196,
+          "def": 80,
+          "spa": 0,
+          "spd": 76,
+          "spe": 52
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      }
+    ],
+    "p2": [
+      {
+        "label": "Jellicent",
+        "species": "Jellicent",
+        "ability": "Damp",
+        "moves": [
+          "Protect"
+        ],
+        "nature": "Careful",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 80,
+          "spd": 252,
+          "spe": 176
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 17,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Azelf",
+        "species": "Azelf",
+        "ability": "Levitate",
+        "moves": [
+          "Play Rough"
+        ],
+        "nature": "Jolly",
+        "gender": "",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 16,
+          "atk": 96,
+          "def": 128,
+          "spa": 80,
+          "spd": 36,
+          "spe": 152
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Raboot",
+        "species": "Raboot",
+        "ability": "Blaze",
+        "moves": [
+          "Flare Blitz",
+          "Substitute",
+          "Double Kick"
+        ],
+        "nature": "Serious",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 0,
+          "atk": 32,
+          "def": 76,
+          "spa": 40,
+          "spd": 120,
+          "spe": 240
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 28,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 240
+      },
+      {
+        "label": "Politoed",
+        "species": "Politoed",
+        "ability": "Damp",
+        "moves": [
+          "Ice Beam"
+        ],
+        "nature": "Bashful",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 232,
+          "atk": 0,
+          "def": 112,
+          "spa": 56,
+          "spd": 108,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Slowking",
+        "species": "Slowking-Galar",
+        "ability": "Curious Medicine",
+        "moves": [
+          "Muddy Water",
+          "Nasty Plot",
+          "Iron Defense",
+          "Yawn"
+        ],
+        "nature": "Relaxed",
+        "gender": "F",
+        "shiny": true,
+        "level": 50,
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 44,
+          "spa": 220,
+          "spd": 212,
+          "spe": 32
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 169
+      },
+      {
+        "label": "Doublade",
+        "species": "Doublade",
+        "ability": "No Guard",
+        "moves": [
+          "Substitute"
+        ],
+        "nature": "Lonely",
+        "gender": "F",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 236,
+          "atk": 0,
+          "def": 20,
+          "spa": 0,
+          "spd": 0,
+          "spe": 252
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 30,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 125463",
+    "p2": "team 532614"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      29609,
+      101,
+      1005,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move 1 1 dynamax, move Safeguard",
+      "p2": "move 1 1 dynamax, move Flare Blitz 2"
+    },
+    {
+      "p1": "move Outrage 2, move Water Gun 1",
+      "p2": "move Nasty Plot, move Substitute"
+    },
+    {
+      "p1": "move Bolt Beak 2, move Rain Dance",
+      "p2": "move Iron Defense, move Double Kick 1"
+    },
+    {
+      "p2": "pass, switch 3"
+    },
+    {
+      "p1": "move Round 1, move Baton Pass",
+      "p2": "move Yawn 2, move Play Rough 1"
+    },
+    {
+      "p1": "pass, switch 3"
+    }
+  ]
+}

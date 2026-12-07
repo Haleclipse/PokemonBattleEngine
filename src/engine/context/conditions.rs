@@ -433,16 +433,6 @@ impl<'a> BattleContext<'a> {
         if self.ability_blocks_volatile(target, VolatileConditionKind::Confusion) {
             return Err(ConditionApplyError::Immune);
         }
-        // Safeguard (`onTryAddVolatile`), before the duration is drawn: someone else's doing.
-        if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
-            if by_status_move {
-                self.trace.push(TraceEvent::SideConditionActivated {
-                    pokemon: target,
-                    kind: crate::state::SideConditionKind::Safeguard,
-                });
-            }
-            return Err(ConditionApplyError::Immune);
-        }
         // Misty Terrain (Gen 7+ `onTryAddVolatile`): no confusion for a grounded Pokémon that
         // is not semi-invulnerable.
         if self.rules.conditions.terrain.misty_blocks_confusion
@@ -454,6 +444,16 @@ impl<'a> BattleContext<'a> {
                 self.trace.push(TraceEvent::TerrainActivated {
                     pokemon: target,
                     terrain: TerrainKind::Misty,
+                });
+            }
+            return Err(ConditionApplyError::Immune);
+        }
+        // Safeguard (`onTryAddVolatile`), before the duration is drawn: someone else's doing.
+        if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
+            if by_status_move {
+                self.trace.push(TraceEvent::SideConditionActivated {
+                    pokemon: target,
+                    kind: crate::state::SideConditionKind::Safeguard,
                 });
             }
             return Err(ConditionApplyError::Immune);
@@ -484,9 +484,9 @@ impl<'a> BattleContext<'a> {
     }
 
     /// Yawn (Showdown `addVolatile('yawn')`, `duration: 2`): refused when the target already
-    /// yawns, by Safeguard against someone else's move, and by Electric Terrain for a grounded
-    /// target not semi-invulnerable (`onTryAddVolatile`); the sleep comes when the residual
-    /// counts it out.
+    /// yawns, by Electric Terrain for a grounded target not semi-invulnerable, and by Safeguard
+    /// against someone else's move (`onTryAddVolatile`, the terrain's first, R-M11-304); the
+    /// sleep comes when the residual counts it out.
     pub fn set_yawn(
         &mut self,
         target: PokemonId,
@@ -503,14 +503,6 @@ impl<'a> BattleContext<'a> {
         }
         let culprit =
             crate::engine::protections::Culprit::by_move(self.state, self.rules, source, target);
-        // Yawn's own: Safeguard says so (`-activate|p|move: Safeguard`, R-M11-284).
-        if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
-            self.trace.push(TraceEvent::SideConditionActivated {
-                pokemon: target,
-                kind: crate::state::SideConditionKind::Safeguard,
-            });
-            return Err(ConditionApplyError::Immune);
-        }
         if self.state.field.terrain.map(|t| t.kind) == Some(TerrainKind::Electric)
             && self.terrain_covers(target)
         {
@@ -518,6 +510,14 @@ impl<'a> BattleContext<'a> {
             self.trace.push(TraceEvent::TerrainActivated {
                 pokemon: target,
                 terrain: TerrainKind::Electric,
+            });
+            return Err(ConditionApplyError::Immune);
+        }
+        // Yawn's own: Safeguard says so (`-activate|p|move: Safeguard`, R-M11-284).
+        if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
+            self.trace.push(TraceEvent::SideConditionActivated {
+                pokemon: target,
+                kind: crate::state::SideConditionKind::Safeguard,
             });
             return Err(ConditionApplyError::Immune);
         }
