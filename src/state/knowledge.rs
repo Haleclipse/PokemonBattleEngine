@@ -136,6 +136,10 @@ pub enum Disclosure {
     /// The turn's end is over (`upkeep`): the volatiles of the turn are seen gone
     /// (`VolatileVisibility::for_the_turn`).
     TurnEnded,
+    /// A line showed the Pokémon's HP (`-damage`, `-heal`, `-sethp`): one that has left the field
+    /// is seen so — a heal its ability's end brings it on its way out (Neutralizing Gas ending,
+    /// Hospitality), after what was seen as it left.
+    HpShown(PokemonId, u16),
 }
 
 /// Which volatiles the observers see start and go (DESIGN.md §47.0 item 13, R-M10-26), by
@@ -577,6 +581,15 @@ impl Knowledge {
             Disclosure::Acted(pokemon) => self
                 .volatiles
                 .retain(|(on, kind)| *on != pokemon || !visibility.until_it_acts.contains(*kind)),
+            // On the field, the HP is the state's; off it, the sighting's — under the Pokémon
+            // itself, as the event names one that has left (the render's `shown_id`).
+            Disclosure::HpShown(pokemon, hp) => {
+                if !self.is_on_field(pokemon)
+                    && let Some(seen) = self.sighting_mut(pokemon)
+                {
+                    seen.hp = hp;
+                }
+            }
             Disclosure::TurnEnded => self
                 .volatiles
                 .retain(|(_, kind)| !visibility.for_the_turn.contains(*kind)),

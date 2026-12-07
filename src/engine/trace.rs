@@ -1259,6 +1259,7 @@ impl TraceEvent {
                 | Self::ItemTaken { .. }
                 | Self::DamageApplied { .. }
                 | Self::HealApplied { .. }
+                | Self::HpSet { .. }
                 | Self::StatChanged { .. }
                 | Self::StatChangeBlocked {
                     shown_by: Some(_),
@@ -1523,32 +1524,55 @@ impl TraceEvent {
             // back unannounced through a contact move, R-M10-40).
             Self::DamageApplied {
                 target,
+                hp_after,
                 source:
                     EffectSource::Item {
                         pokemon,
                         item: item @ crate::ids::ItemId::STICKY_BARB,
                     },
                 ..
-            } if pokemon == target => one(Some(Disclosure::ItemShown(*target, *item))),
-            Self::DamageApplied { source, .. } => one(shown_by(*source, true)),
+            } if pokemon == target => [
+                Some(Disclosure::ItemShown(*target, *item)),
+                Some(Disclosure::HpShown(*target, *hp_after)),
+            ],
+            Self::DamageApplied {
+                target,
+                hp_after,
+                source,
+                ..
+            } => [
+                shown_by(*source, true),
+                Some(Disclosure::HpShown(*target, *hp_after)),
+            ],
             // A status an ability inflicts names it in its own event, where the line does
             // (`BattleContext::inflict_status_by_ability`); an item's (Toxic Orb) is at work.
             Self::StatusApplied {
                 source: source @ EffectSource::Item { .. },
                 ..
             } => one(shown_by(*source, true)),
-            Self::HealApplied { source, .. } => one(shown_by(
-                *source,
-                matches!(
-                    source,
-                    EffectSource::Item {
-                        item: crate::ids::ItemId::LEFTOVERS
-                            | crate::ids::ItemId::BLACK_SLUDGE
-                            | crate::ids::ItemId::SHELL_BELL,
-                        ..
-                    }
+            Self::HealApplied {
+                target,
+                hp_after,
+                source,
+                ..
+            } => [
+                shown_by(
+                    *source,
+                    matches!(
+                        source,
+                        EffectSource::Item {
+                            item: crate::ids::ItemId::LEFTOVERS
+                                | crate::ids::ItemId::BLACK_SLUDGE
+                                | crate::ids::ItemId::SHELL_BELL,
+                            ..
+                        }
+                    ),
                 ),
-            )),
+                Some(Disclosure::HpShown(*target, *hp_after)),
+            ],
+            Self::HpSet {
+                target, hp_after, ..
+            } => one(Some(Disclosure::HpShown(*target, *hp_after))),
             Self::StatChanged { source, .. } | Self::TypesChanged { source, .. } => {
                 one(shown_by(*source, false))
             }

@@ -1,0 +1,277 @@
+{
+  "schema": 1,
+  "id": "gen9doubles-hospitality-healing-a-neutralizing-gas-holder-on-its-way-out-is-seen",
+  "notes": [
+    "A Neutralizing Gas holder leaving by Chilly Reception: its gas ending restarts its ally's Hospitality, which heals it in sight on its way out; the observers see it leave with that HP, not the one before (R-M11-313)",
+    "promoted from m8-gen9-doubles-s2539-013-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 9,
+    "mode": "doubles",
+    "format": "gen9doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Magmortar",
+        "species": "Magmortar",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fling",
+          "Dragon Cheer",
+          "Gigaton Hammer",
+          "Chilly Reception"
+        ],
+        "ability": "Neutralizing Gas",
+        "gender": "M"
+      },
+      {
+        "label": "Yanmega",
+        "species": "Yanmega",
+        "level": 48,
+        "nature": "Hardy",
+        "moves": [
+          "Pay Day",
+          "Dragon Cheer",
+          "Order Up",
+          "Chilly Reception"
+        ],
+        "ability": "Hospitality",
+        "gender": "M"
+      },
+      {
+        "label": "Hoopa",
+        "species": "Hoopa",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Present",
+          "Dragon Cheer",
+          "Rock Throw",
+          "Chilly Reception"
+        ],
+        "ability": "Run Away"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Reshiram",
+        "species": "Reshiram",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Floral Healing",
+          "Dragon Cheer",
+          "Heal Pulse",
+          "Chilly Reception"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Staraptor",
+        "species": "Staraptor",
+        "level": 46,
+        "nature": "Hardy",
+        "moves": [
+          "Baton Pass",
+          "Dragon Cheer",
+          "Ally Switch",
+          "Chilly Reception"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Gloom",
+        "species": "Gloom",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Roost",
+          "Dragon Cheer",
+          "Defense Curl",
+          "Chilly Reception"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Salandit",
+        "species": "Salandit",
+        "level": 54,
+        "nature": "Hardy",
+        "moves": [
+          "Pain Split",
+          "Dragon Cheer",
+          "Spite",
+          "Chilly Reception"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      22216,
+      28378,
+      22289,
+      640
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Fling 1, move Pay Day 2",
+      "p2": "move Floral Healing 1, move Baton Pass"
+    },
+    {
+      "p2": "pass, switch 3"
+    },
+    {
+      "p1": "move Gigaton Hammer 1, move Order Up 2",
+      "p2": "move Heal Pulse 2, move Defense Curl"
+    },
+    {
+      "p1": "move Fling 1, move Chilly Reception",
+      "p2": "move Chilly Reception, move Chilly Reception"
+    },
+    {
+      "p1": "pass, switch 3"
+    },
+    {
+      "p2": "switch 3, pass"
+    },
+    {
+      "p2": "pass, switch 3"
+    },
+    {
+      "p1": "move Fling 2, move Present 1",
+      "p2": "move Baton Pass, move Floral Healing 1"
+    },
+    {
+      "p2": "switch 3, pass"
+    },
+    {
+      "p1": "move Dragon Cheer -2, move Dragon Cheer -1",
+      "p2": "move Dragon Cheer -2, move Dragon Cheer -1"
+    },
+    {
+      "p1": "switch 3, move Rock Throw 2",
+      "p2": "switch 3, move Heal Pulse 2"
+    },
+    {
+      "p1": "move Order Up 1, move Chilly Reception",
+      "p2": "move Ally Switch, move Chilly Reception"
+    },
+    {
+      "p2": "switch 3, pass"
+    },
+    {
+      "p1": "pass, switch 3"
+    },
+    {
+      "p1": "move 4, move 1 2",
+      "p2": "move 4, move 1"
+    },
+    {
+      "p2": "pass, switch 3"
+    },
+    {
+      "p1": "switch 3, pass"
+    },
+    {
+      "p2": "switch 3, pass"
+    },
+    {
+      "p1": "move Present 1, move Dragon Cheer -1",
+      "p2": "move Baton Pass, move Dragon Cheer -1"
+    },
+    {
+      "p2": "switch 3, pass"
+    },
+    {
+      "p1": "move Rock Throw 1, move Chilly Reception",
+      "p2": "move Defense Curl, move Chilly Reception"
+    },
+    {
+      "p2": "pass, switch 3"
+    },
+    {
+      "p1": "pass, switch 3"
+    },
+    {
+      "p1": "move Chilly Reception, move Pay Day 2",
+      "p2": "move Chilly Reception, move Baton Pass"
+    },
+    {
+      "p2": "pass, switch 3"
+    },
+    {
+      "p1": "switch 3, pass"
+    },
+    {
+      "p2": "switch 3, pass"
+    },
+    {
+      "p1": "switch 3, move Dragon Cheer -1",
+      "p2": "switch 3, move Dragon Cheer -1"
+    },
+    {
+      "p1": "move Present 1, move Order Up 2",
+      "p2": "move Roost, move Heal Pulse 2"
+    },
+    {
+      "p2": "switch 3, switch 4"
+    },
+    {
+      "p1": "move Dragon Cheer -2, move Chilly Reception",
+      "p2": "move Dragon Cheer -2, move Chilly Reception"
+    },
+    {
+      "p1": "pass, switch 3"
+    },
+    {
+      "p1": "move Rock Throw 1, move Fling 2",
+      "p2": "move Ally Switch, move Pain Split 1"
+    },
+    {
+      "p1": "move Chilly Reception, move Dragon Cheer -1",
+      "p2": "move Chilly Reception, move Dragon Cheer -1"
+    },
+    {
+      "p1": "switch 3, pass"
+    },
+    {
+      "p1": "move 1 1, move 3 2",
+      "p2": "move 1 2, move 3"
+    },
+    {
+      "p1": "move Dragon Cheer -2, move Dragon Cheer -1",
+      "p2": "move Dragon Cheer -2, move Chilly Reception"
+    },
+    {
+      "p1": "switch 3, move Fling 1",
+      "p2": "move Ally Switch, move Pain Split 1"
+    },
+    {
+      "p1": "move Rock Throw 2, move Dragon Cheer -1",
+      "p2": "move Chilly Reception, move Dragon Cheer -1"
+    },
+    {
+      "p1": "move 4, move 3 1",
+      "p2": "move 1 2, move 3"
+    },
+    {
+      "p1": "switch 3, pass"
+    },
+    {
+      "p1": "move Pay Day 2, move Chilly Reception",
+      "p2": "pass, move Chilly Reception"
+    },
+    {
+      "p1": "pass, switch 3"
+    }
+  ]
+}
