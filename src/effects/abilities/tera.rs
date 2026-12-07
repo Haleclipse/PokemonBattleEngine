@@ -64,3 +64,68 @@ pub fn ogerpon_tera_forme(species: SpeciesId) -> Option<SpeciesId> {
         _ => return None,
     })
 }
+
+/// Embody Aspect's four variants (the `-Tera` forme's own ability, `onStart`): the stat each
+/// raises, once.
+pub(super) fn embody_aspect_teal(
+    ctx: &mut crate::engine::BattleContext<'_>,
+    holder: crate::ids::PokemonId,
+) {
+    embody_aspect(
+        ctx,
+        holder,
+        crate::ids::SpeciesId::OGERPON_TEAL_TERA,
+        crate::state::Stat::Speed,
+    );
+}
+
+pub(super) fn embody_aspect_wellspring(
+    ctx: &mut crate::engine::BattleContext<'_>,
+    holder: crate::ids::PokemonId,
+) {
+    embody_aspect(
+        ctx,
+        holder,
+        crate::ids::SpeciesId::OGERPON_WELLSPRING_TERA,
+        crate::state::Stat::SpecialDefense,
+    );
+}
+
+pub(super) fn embody_aspect_hearthflame(
+    ctx: &mut crate::engine::BattleContext<'_>,
+    holder: crate::ids::PokemonId,
+) {
+    embody_aspect(
+        ctx,
+        holder,
+        crate::ids::SpeciesId::OGERPON_HEARTHFLAME_TERA,
+        crate::state::Stat::Attack,
+    );
+}
+
+pub(super) fn embody_aspect_cornerstone(
+    ctx: &mut crate::engine::BattleContext<'_>,
+    holder: crate::ids::PokemonId,
+) {
+    embody_aspect(
+        ctx,
+        holder,
+        crate::ids::SpeciesId::OGERPON_CORNERSTONE_TERA,
+        crate::state::Stat::Defense,
+    );
+}
+
+/// Teraform Zero's `onAfterTerastallization`: for Terapagos-Stellar, the weather and the terrain
+/// go (announced only when either was up).
+pub(super) fn teraform_zero(ctx: &mut BattleContext<'_>, holder: PokemonId) {
+    let stellar = ctx.is_species(holder, crate::ids::SpeciesId::TERAPAGOS_STELLAR);
+    if !stellar {
+        return;
+    }
+    if ctx.field_weather().is_none() && ctx.terrain().is_none() {
+        return;
+    }
+    ctx.ability_activated(holder, AbilityId::TERAFORM_ZERO);
+    ctx.clear_weather();
+    ctx.clear_terrain();
+}

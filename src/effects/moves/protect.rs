@@ -178,5 +178,18 @@ pub fn endure_damage(
     if request.kind != crate::engine::DamageKind::Move {
         return crate::engine::DamageDecision::Allow;
     }
-    super::leave_one_hp(ctx, request)
+    leave_one_hp(ctx, request)
+}
+
+/// False Swipe / Hold Back's `onDamage`: `damage >= target.hp` becomes `target.hp - 1`.
+pub fn leave_one_hp(
+    ctx: &mut BattleContext<'_>,
+    request: &crate::engine::DamageRequest,
+) -> crate::engine::DamageDecision {
+    match ctx.hp(request.target) {
+        Some(hp) if request.amount.0 >= hp => {
+            crate::engine::DamageDecision::Reduce(crate::engine::DamageAmount(hp.saturating_sub(1)))
+        }
+        _ => crate::engine::DamageDecision::Allow,
+    }
 }
