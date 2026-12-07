@@ -1,0 +1,390 @@
+{
+  "schema": 1,
+  "id": "gen6-doubles-a-fissure-that-breaks-a-substitute-is-a-one-hit-ko",
+  "notes": [
+    "Gen 6 VGC: Wormadam's Fissure breaks Bidoof's Substitute; Showdown writes -ohko as the doll breaks (Substitute's onTryPrimaryHit: Gen 5+ as it breaks, Gen 3-4 on the hit, the move's damage the target's max HP), which E5c's rule (Gen 3+: as the target falls) missed (local Nightly 20261207-101529, minimized; R-M11-285)",
+    "promoted from m9-gen6vgc2015-s1090-009-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 6,
+    "mode": "doubles",
+    "format": "gen6vgc2015"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Nick48",
+        "species": "Mime Jr.",
+        "ability": "Soundproof",
+        "moves": [
+          "Substitute"
+        ],
+        "nature": "Lax",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 96,
+          "atk": 56,
+          "def": 0,
+          "spa": 232,
+          "spd": 96,
+          "spe": 28
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 182
+      },
+      {
+        "label": "Scolipede",
+        "species": "Scolipede",
+        "ability": "Poison Point",
+        "moves": [
+          "Toxic",
+          "Rock Smash",
+          "Substitute",
+          "Steamroller"
+        ],
+        "nature": "Modest",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 128,
+          "atk": 76,
+          "def": 64,
+          "spa": 84,
+          "spd": 0,
+          "spe": 156
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Nick62",
+        "species": "Ninetales",
+        "ability": "Drought",
+        "moves": [
+          "Hex"
+        ],
+        "nature": "Gentle",
+        "gender": "F",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 0,
+          "atk": 132,
+          "def": 0,
+          "spa": 104,
+          "spd": 232,
+          "spe": 40
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Bidoof",
+        "species": "Bidoof",
+        "item": "Quick Claw",
+        "ability": "Unaware",
+        "moves": [
+          "Shock Wave",
+          "Substitute",
+          "Double Team",
+          "Super Fang"
+        ],
+        "nature": "Bold",
+        "gender": "F",
+        "shiny": true,
+        "level": 50,
+        "evs": {
+          "hp": 92,
+          "atk": 0,
+          "def": 52,
+          "spa": 112,
+          "spd": 252,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Froakie",
+        "species": "Froakie",
+        "ability": "Protean",
+        "moves": [
+          "Growl"
+        ],
+        "nature": "Serious",
+        "gender": "F",
+        "shiny": true,
+        "level": 50,
+        "evs": {
+          "hp": 8,
+          "atk": 164,
+          "def": 80,
+          "spa": 0,
+          "spd": 64,
+          "spe": 192
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 194
+      },
+      {
+        "label": "Galvantula",
+        "species": "Galvantula",
+        "ability": "Compound Eyes",
+        "moves": [
+          "Facade"
+        ],
+        "nature": "Impish",
+        "gender": "F",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 72,
+          "atk": 100,
+          "def": 32,
+          "spa": 64,
+          "spd": 196,
+          "spe": 44
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      }
+    ],
+    "p2": [
+      {
+        "label": "Wormadam",
+        "species": "Wormadam-Sandy",
+        "ability": "Anticipation",
+        "moves": [
+          "Double Team",
+          "Captivate",
+          "Tackle",
+          "Fissure"
+        ],
+        "nature": "Gentle",
+        "gender": "",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 4,
+          "atk": 64,
+          "def": 184,
+          "spa": 0,
+          "spd": 104,
+          "spe": 152
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 17
+        }
+      },
+      {
+        "label": "Nick16",
+        "species": "Pancham",
+        "ability": "Iron Fist",
+        "moves": [
+          "Work Up"
+        ],
+        "nature": "Naive",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 0,
+          "atk": 124,
+          "def": 20,
+          "spa": 252,
+          "spd": 0,
+          "spe": 112
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 14
+        }
+      },
+      {
+        "label": "Larvesta",
+        "species": "Larvesta",
+        "ability": "Swarm",
+        "moves": [
+          "Sunny Day"
+        ],
+        "nature": "Quiet",
+        "gender": "F",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 252,
+          "atk": 36,
+          "def": 84,
+          "spa": 16,
+          "spd": 0,
+          "spe": 120
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 123
+      },
+      {
+        "label": "Pignite",
+        "species": "Pignite",
+        "ability": "Blaze",
+        "moves": [
+          "Echoed Voice",
+          "Return",
+          "Thrash"
+        ],
+        "nature": "Sassy",
+        "gender": "M",
+        "shiny": false,
+        "level": 50,
+        "evs": {
+          "hp": 96,
+          "atk": 24,
+          "def": 0,
+          "spa": 40,
+          "spd": 180,
+          "spe": 168
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 24,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        }
+      },
+      {
+        "label": "Foongus",
+        "species": "Foongus",
+        "ability": "Effect Spore",
+        "moves": [
+          "Rage Powder",
+          "Bide"
+        ],
+        "nature": "Gentle",
+        "gender": "F",
+        "shiny": true,
+        "level": 50,
+        "evs": {
+          "hp": 28,
+          "atk": 104,
+          "def": 12,
+          "spa": 172,
+          "spd": 184,
+          "spe": 8
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "happiness": 142
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 426531",
+    "p2": "team 145236"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      57891,
+      1090,
+      1009,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Shock Wave 1, move Toxic 2",
+      "p2": "move Double Team, move Echoed Voice 1"
+    },
+    {
+      "p1": "move Substitute, move Rock Smash 1",
+      "p2": "move Captivate, move Return 2"
+    },
+    {
+      "p1": "move Double Team, move Substitute",
+      "p2": "move Tackle 1, move Thrash"
+    },
+    {
+      "p1": "move 4 2, move 4 1",
+      "p2": "move 4 2, move 1"
+    },
+    {
+      "p1": "move Shock Wave 2, move Toxic 1",
+      "p2": "move Double Team, move Echoed Voice 1"
+    },
+    {
+      "p2": "pass, switch 3"
+    },
+    {
+      "p1": "move Substitute, move Rock Smash 2",
+      "p2": "move Captivate, move Bide"
+    },
+    {
+      "p1": "move 4 1, move 4 2",
+      "p2": "move 4 1, move 1"
+    }
+  ]
+}

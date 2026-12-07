@@ -246,7 +246,9 @@ pub enum HitStepOrder {
 
 /// When a one-hit KO move says so: Gen 1-2 on every hit that lands, a Substitute's too (the gen1 /
 /// gen2 `tryMoveHit`, pokered's "One-hit KO!" after the hit); Gen 3+ as the target falls
-/// (`if (move.ohko && !target.hp)`).
+/// (`if (move.ohko && !target.hp)`) or its Substitute does — the move's damage, the target's max
+/// HP, always breaks it (Substitute's `onTryPrimaryHit`: Gen 3-4 on the hit, Gen 5+ as it
+/// breaks; R-M11-285).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OhkoLine {
     EveryHit,

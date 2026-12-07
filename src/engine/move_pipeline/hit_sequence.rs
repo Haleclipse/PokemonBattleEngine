@@ -432,6 +432,7 @@ impl<'a> MovePipeline<'a> {
                     HitOutcome::Damaged { .. } | HitOutcome::SubstituteDamaged { .. }
                 )
                 && (self.rules.hits.ohko_line == crate::rules::OhkoLine::EveryHit
+                    || matches!(outcome, HitOutcome::SubstituteDamaged { broken: true, .. })
                     || self.state.pokemon(target).is_none_or(|p| p.is_fainted()))
             {
                 self.trace
