@@ -6,6 +6,10 @@ cd "$(dirname "$0")/.."
 echo "== rustfmt"
 cargo fmt --all --check
 cargo fmt --manifest-path stable-api/Cargo.toml --check
+# How far the code is from `.claude/rules/rust-code-organization.md` §1-2 (mod.rs with
+# definitions, files over the soft cap, glob imports): reported, not failed.
+echo "== organization (report only)"
+python3 tools/org-report.py
 echo "== clippy (zero warnings)"
 cargo clippy --all-targets --all-features -- -D warnings
 # The stable API alone (DESIGN.md §47.5): the default build, whose lints refuse a type the API
