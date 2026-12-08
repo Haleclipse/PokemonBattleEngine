@@ -355,6 +355,18 @@ impl<'a> BattleContext<'a> {
             .is_some_and(|pokemon| environment::grounded(self.state, self.rules, pokemon))
     }
 
+    /// Whether a Ground effect reaches `pokemon` (Showdown `runImmunity('Ground')`: Rototiller's
+    /// check): grounded as `isGrounded(negateImmunity)` reads it, a Ring Target's
+    /// `NegateImmunity` holding a Flying type to the ground — not a Levitate, an Air Balloon,
+    /// Magnet Rise or Telekinesis.
+    pub fn reached_by_ground(&self, pokemon: PokemonId) -> bool {
+        self.state.pokemon(pokemon).is_some_and(|state| {
+            let negates =
+                engine::item_handler(self.state, self.rules, pokemon, |b| b.negates_type_immunity);
+            environment::grounded_negating(self.state, self.rules, state, negates)
+        })
+    }
+
     /// Whether a terrain's guard covers `pokemon` (Misty and Electric Terrain's `onSetStatus`
     /// / `onTryAddVolatile`: `isGrounded() && !isSemiInvulnerable()`).
     pub fn terrain_covers(&self, pokemon: PokemonId) -> bool {

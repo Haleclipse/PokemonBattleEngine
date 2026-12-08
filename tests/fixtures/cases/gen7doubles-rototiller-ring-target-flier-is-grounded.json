@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "gen7doubles-rototiller-ring-target-flier-is-grounded",
+  "notes": [
+    "Rototiller beside a Hawlucha holding a Ring Target: Showdown's runImmunity('Ground') lets the item's NegateImmunity hold the Flying type to the ground, so no -immune for it (R-M11-338)",
+    "promoted from m8-gen7-doubles-s117900-018-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 7,
+    "mode": "doubles",
+    "format": "gen7doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Bulbasaur",
+        "species": "Bulbasaur",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Rototiller"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Cascoon",
+        "species": "Cascoon",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Rototiller"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Hawlucha",
+        "species": "Hawlucha",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Rototiller"
+        ],
+        "ability": "Run Away",
+        "item": "Ring Target",
+        "gender": "F"
+      },
+      {
+        "label": "Entei",
+        "species": "Entei",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Rototiller"
+        ],
+        "ability": "Run Away"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      23936,
+      43390,
+      63936,
+      59818
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Rototiller, move Rototiller",
+      "p2": "move Rototiller, move Rototiller"
+    }
+  ]
+}

@@ -79,7 +79,8 @@ pub fn flower_shield(
 
 /// Rototiller: +1 Attack and Special Attack to every grounded Grass type on the field; an
 /// airborne Pokémon is immune (`-immune`). It fails only when there is neither a grounded
-/// Grass type nor an airborne Pokémon — the boosts themselves may change nothing.
+/// Grass type nor an airborne Pokémon — the boosts themselves may change nothing. Grounded is
+/// `runImmunity('Ground')`'s: a Flying type holding a Ring Target is on the ground for it.
 pub fn rototiller(
     ctx: &mut BattleContext<'_>,
     user: PokemonId,
@@ -91,7 +92,7 @@ pub fn rototiller(
         if ctx.is_fainted(pokemon) {
             continue;
         }
-        if !ctx.is_grounded(pokemon) {
+        if !ctx.reached_by_ground(pokemon) {
             airborne = true;
             ctx.move_passes_over(user, pokemon, MoveId::ROTOTILLER, HitBlockReason::Airborne);
         } else if ctx.has_type(pokemon, PokemonType::Grass) {
