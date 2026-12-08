@@ -30,14 +30,12 @@ pub fn execute(
         return ctx.curse(user, target);
     }
     // Gen 2 (the cartridge, `CurseRules`): with Attack and Defense both at +6 it fails.
-    if ctx
+    let gen2 = ctx
         .rules()
         .conditions()
         .curse
-        .fails_when_attack_and_defense_maxed
-        && ctx.stage(user, Stat::Attack) >= 6
-        && ctx.stage(user, Stat::Defense) >= 6
-    {
+        .fails_when_attack_and_defense_maxed;
+    if gen2 && ctx.stage(user, Stat::Attack) >= 6 && ctx.stage(user, Stat::Defense) >= 6 {
         return Err(ConditionApplyError::AlreadyActive);
     }
     let source = EffectSource::Move {
@@ -56,7 +54,11 @@ pub fn execute(
             });
             matches!(result, StatChangeResult::Applied { .. }) || any
         });
-    if changed {
+    // Gen 3+ fails when none of the three changed (issues.md I224). Gen 2 fails only as above:
+    // three changes that each come to nothing (Speed at −6, Attack at +6, a Defense that reads
+    // 999 below +6, the gen2 `boostBy`) say so each, and the move goes on — pokecrystal
+    // `BattleCommand_Curse` checks the two stages alone; Showdown prints no `-fail`.
+    if changed || gen2 {
         Ok(())
     } else {
         Err(ConditionApplyError::AlreadyActive)

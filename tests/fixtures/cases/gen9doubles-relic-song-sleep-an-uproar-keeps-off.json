@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "id": "gen9doubles-relic-song-sleep-an-uproar-keeps-off",
+  "notes": [
+    "Relic Song's sleep on Phanpy during Lugia's Uproar: drawn, and kept off with -fail|p|slp|[from] Uproar — the log reader reads it as the secondary landing (R-M11-339)",
+    "promoted from m8-gen9-doubles-s118001-009-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 9,
+    "mode": "doubles",
+    "format": "gen9doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Granbull",
+        "species": "Granbull",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Esper Wing",
+          "Belly Drum",
+          "Psycho Cut"
+        ],
+        "ability": "Run Away",
+        "item": "Starf Berry",
+        "gender": "F"
+      },
+      {
+        "label": "Zangoose",
+        "species": "Zangoose",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Cross Chop",
+          "Belly Drum",
+          "Spacial Rend",
+          "Relic Song"
+        ],
+        "ability": "Static",
+        "gender": "M"
+      },
+      {
+        "label": "Sneasel",
+        "species": "Sneasel",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Aqua Cutter"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Typhlosion",
+        "species": "Typhlosion",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Shadow Claw"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Cranidos",
+        "species": "Cranidos",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Ivy Cudgel",
+          "Belly Drum",
+          "Rest"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Lugia",
+        "species": "Lugia",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Outrage",
+          "Uproar"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Phanpy",
+        "species": "Phanpy",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Petal Dance"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      33784,
+      30292,
+      10903,
+      33100
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Esper Wing 1, move Cross Chop 2",
+      "p2": "move Ivy Cudgel 1, move Outrage"
+    },
+    {
+      "p1": "move 2, move 2",
+      "p2": "move 2, move 1"
+    },
+    {
+      "p1": "move Psycho Cut 1, move Spacial Rend 2",
+      "p2": "move Rest, move Uproar"
+    },
+    {
+      "p1": "switch Sneasel, pass"
+    },
+    {
+      "p1": "switch Typhlosion, move 4",
+      "p2": "switch Phanpy, move 1"
+    }
+  ]
+}

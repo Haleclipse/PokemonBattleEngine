@@ -57,6 +57,22 @@ impl<'a> DecisionReader<'a> {
         {
             action.contact_sleep_blocked.push(action.crits.len());
         }
+        // On a target the move hit: its secondary's sleep was drawn, and an uproar kept it off
+        // (Relic Song's 10% during Lugia's Uproar), as Sweet Veil's block does (`on_block`).
+        if event["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.starts_with("slp|[from] Uproar"))
+            && let (Some(action), Some(target)) = (out.last_mut(), who(&event["pokemon"]))
+            && target != action.user
+            && action.move_name.is_some()
+            && action.damages.iter().any(|(hit, _)| *hit == target)
+        {
+            action.secondary_applied = true;
+            let hits = action.crits.len();
+            action
+                .secondary_on
+                .push((target, "status:slp".to_string(), hits));
+        }
         // `-fail|user|unboost|[from] ability: Clear Body`: a stat drop on the user was
         // refused (the Intimidate of a Pokémon its Dragon Tail dragged in), not its move.
         let stat_change_refused = event["detail"]

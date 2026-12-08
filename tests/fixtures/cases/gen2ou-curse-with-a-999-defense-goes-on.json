@@ -1,0 +1,286 @@
+{
+  "schema": 1,
+  "id": "gen2ou-curse-with-a-999-defense-goes-on",
+  "notes": [
+    "Gen 2 Curse with Speed at -6, Attack at +6 and a Defense that reads 999 at +5: each change comes to nothing and says so, the move does not fail (pokecrystal BattleCommand_Curse checks the two stages alone; R-M11-339)",
+    "promoted from m9-gen2ou-s118000-017-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 2,
+    "mode": "singles",
+    "format": "gen2ou"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Feraligatr",
+        "species": "Feraligatr",
+        "ability": "",
+        "moves": [
+          "Blizzard",
+          "Iron Tail",
+          "Fury Cutter",
+          "Razor Wind"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Nick33",
+        "species": "Mantine",
+        "ability": "",
+        "moves": [
+          "Curse",
+          "Return",
+          "Sleep Talk",
+          "Wing Attack"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 80
+      },
+      {
+        "label": "Octillery",
+        "species": "Octillery",
+        "ability": "",
+        "moves": [
+          "Whirlpool"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 26
+      }
+    ],
+    "p2": [
+      {
+        "label": "Suicune",
+        "species": "Suicune",
+        "ability": "",
+        "moves": [
+          "Dig",
+          "Bubble Beam",
+          "Curse"
+        ],
+        "nature": "",
+        "gender": "",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Metapod",
+        "species": "Metapod",
+        "ability": "",
+        "moves": [
+          "Harden",
+          "Tackle",
+          "String Shot"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 100
+      },
+      {
+        "label": "Primeape",
+        "species": "Primeape",
+        "ability": "",
+        "moves": [
+          "Hyper Beam",
+          "Take Down",
+          "Snore"
+        ],
+        "nature": "",
+        "gender": "M",
+        "shiny": false,
+        "level": 61
+      }
+    ]
+  },
+  "preview": {
+    "p1": "team 165342",
+    "p2": "team 346215"
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      11822,
+      118000,
+      1017,
+      31
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Blizzard",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Iron Tail",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Fury Cutter",
+      "p2": "move Bubble Beam"
+    },
+    {
+      "p1": "move Razor Wind",
+      "p2": "move Curse"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move Iron Tail",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Fury Cutter",
+      "p2": "move Bubble Beam"
+    },
+    {
+      "p1": "switch Nick33",
+      "p2": "switch Metapod"
+    },
+    {
+      "p1": "move Wing Attack",
+      "p2": "move Tackle"
+    },
+    {
+      "p1": "move Curse",
+      "p2": "move String Shot"
+    },
+    {
+      "p1": "move Return",
+      "p2": "move Harden"
+    },
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Tackle"
+    },
+    {
+      "p1": "move Wing Attack",
+      "p2": "move String Shot"
+    },
+    {
+      "p1": "move Curse",
+      "p2": "move Harden"
+    },
+    {
+      "p1": "move Return",
+      "p2": "move Tackle"
+    },
+    {
+      "p2": "switch Suicune"
+    },
+    {
+      "p1": "switch Feraligatr",
+      "p2": "switch Primeape"
+    },
+    {
+      "p1": "move Fury Cutter",
+      "p2": "move Take Down"
+    },
+    {
+      "p1": "move Razor Wind",
+      "p2": "move Snore"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move 2",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move Fury Cutter",
+      "p2": "move Take Down"
+    },
+    {
+      "p2": "switch Suicune"
+    },
+    {
+      "p1": "move Razor Wind",
+      "p2": "move Curse"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    },
+    {
+      "p1": "switch Nick33",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Curse"
+    },
+    {
+      "p1": "move Wing Attack",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Curse",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Curse"
+    },
+    {
+      "p1": "move Wing Attack",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "switch Feraligatr",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Blizzard",
+      "p2": "move Bubble Beam"
+    },
+    {
+      "p1": "switch Nick33"
+    },
+    {
+      "p1": "move Return",
+      "p2": "move Curse"
+    },
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Wing Attack",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "move Return",
+      "p2": "move Curse"
+    },
+    {
+      "p1": "move Sleep Talk",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "switch Octillery",
+      "p2": "move Dig"
+    },
+    {
+      "p1": "switch Nick33"
+    },
+    {
+      "p1": "move Curse",
+      "p2": "move Curse"
+    },
+    {
+      "p1": "move Curse",
+      "p2": "move Curse"
+    }
+  ]
+}
