@@ -1,37 +1,14 @@
 //! Searching the rolls that reproduce Showdown's HP outcome (`search_rolls`), and the replay's
 //! steps.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use pokemon_battle_engine::dex::{
-    DexResolver, FollowUp, MoveCategory, MultiHit, Nature, PokemonSet, PrimaryEffect, ResolvedDex,
-    ResolvedMove, SecondaryEffect, SecondaryTarget, SecondaryTrigger, StatSpread, StatusMoveEffect,
-    build_pokemon,
-};
-use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, BattleSnapshot, EffectSource, EngineStep, ForcedReplacement,
-    ForcedSwitchChoice, MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice,
-    SideChoice, SlotChoice, TraceEvent, two_turn,
-};
+use pokemon_battle_engine::dex::ResolvedDex;
+use pokemon_battle_engine::engine::{BattleSnapshot, EffectSource, TraceEvent};
 use pokemon_battle_engine::events::EventRecord;
-use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
-use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{
-    DamageAlgorithm, DeclaredTarget, HitStepOrder, ResidualKind, ResolvedRules, RulesResolver,
-    TargetPattern,
-};
-use pokemon_battle_engine::session::{OpenTeamSheets, SessionFormat, TeamChoice, TeamSlot};
-use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
-use pokemon_battle_engine::state::{
-    ActiveMove, BattleRng, BattleState, Gender, NonVolatileStatus, RandomOverride,
-    RandomRequestKind, SideState, VolatileCondition, VolatileConditionKind,
-};
+use pokemon_battle_engine::ids::PokemonId;
+use pokemon_battle_engine::rules::DamageAlgorithm;
+use pokemon_battle_engine::state::{RandomOverride, RandomRequestKind};
 use pokemon_battle_engine::{BattleEngine, engine};
-use serde::Deserialize;
 use serde_json::Value;
-
-use crate::support::{capture, compare_json};
 
 use super::model::{Compiled, Scenario};
 use super::plan::restore_with_tape;

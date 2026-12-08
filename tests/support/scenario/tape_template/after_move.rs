@@ -107,8 +107,6 @@ pub(super) fn plan_after_move(
     }
 }
 
-/// The decision a berry's eating draws: a confusion berry's duration (as `confusion` finds it),
-/// Starf Berry's stat.
 /// The berries eaten at the `Update` after the action's drag (`berry_draws_at_drag`): a Roar
 /// that dragged out the foe whose Unnerve held a confusion berry back (R-M11-60). Showdown drags
 /// at the action's end, then runs `Update`: these come after the drag's RandomTarget.
@@ -145,6 +143,8 @@ pub(in crate::support::scenario) fn berry_draws_after_drag(
     tape
 }
 
+/// The decision a berry's eating draws: a confusion berry's duration (as `confusion` finds it),
+/// Starf Berry's stat.
 pub(in crate::support::scenario) fn berry_decision(
     draw: BerryDraw,
     confusion: impl FnOnce() -> Option<u16>,

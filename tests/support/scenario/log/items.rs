@@ -19,7 +19,6 @@ impl<'a> DecisionReader<'a> {
             .map(|(eater, _)| eater);
     }
 
-    /// A Focus Sash that held (no `[from]`: one taken by Knock Off or a thief says so).
     /// An item used up whose stat change follows (Weakness Policy, Throat Spray …) — not
     /// a Micle Berry's: its `-enditem` is the eaten berry's accuracy boost spent as a move
     /// checks it, and a stage change after it is the move's (Acupressure's, R-M11-244).
@@ -28,7 +27,7 @@ impl<'a> DecisionReader<'a> {
         *item_stat_change = event["args"].get(0).and_then(who_from_text);
     }
 
-    /// A Focus Sash that held.
+    /// A Focus Sash that held (no `[from]`: one taken by Knock Off or a thief says so).
     pub(super) fn on_focus_sash_held(&mut self, event: &Value) {
         let out = &mut self.out;
         if let (Some(action), Some(holder)) =

@@ -2,37 +2,18 @@
 //! hit's accuracy draws, a frame's members.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
-use pokemon_battle_engine::dex::{
-    DexResolver, FollowUp, MoveCategory, MultiHit, Nature, PokemonSet, PrimaryEffect, ResolvedDex,
-    ResolvedMove, SecondaryEffect, SecondaryTarget, SecondaryTrigger, SelfDestruct, StatSpread,
-    StatusMoveEffect, build_pokemon,
-};
+use pokemon_battle_engine::dex::{ResolvedDex, ResolvedMove, SelfDestruct};
 use pokemon_battle_engine::effects::moves;
-use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, BattleSnapshot, EngineStep, ForcedReplacement, ForcedSwitchChoice,
-    MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice, SideChoice, SlotChoice,
-    TraceEvent, two_turn,
-};
+use pokemon_battle_engine::engine::{BattleSnapshot, PriorityChance};
 use pokemon_battle_engine::events::EventMode;
-use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
-use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{
-    DeclaredTarget, HitStepOrder, ResidualKind, ResolvedRules, RulesResolver, SelfDestructTiming,
-    TargetPattern,
-};
-use pokemon_battle_engine::session::{OpenTeamSheets, SessionFormat, TeamChoice, TeamSlot};
-use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
+use pokemon_battle_engine::ids::{MoveId, PokemonId, SideId};
+use pokemon_battle_engine::rules::{ResolvedRules, SelfDestructTiming};
 use pokemon_battle_engine::state::{
-    ActiveMove, BattleRng, BattleState, Gender, NonVolatileStatus, PokemonTypes, RandomOverride,
-    RandomRequestKind, SideState, VolatileCondition, VolatileConditionKind,
+    ActiveMove, BattleRng, BattleState, PokemonTypes, RandomOverride, RandomRequestKind,
 };
 use pokemon_battle_engine::{BattleEngine, engine};
-use serde::Deserialize;
 use serde_json::Value;
-
-use crate::support::{capture, compare_json};
 
 use super::model::{ActionOracle, Compiled, Who};
 
@@ -281,15 +262,6 @@ impl StagedTape {
     }
 }
 
-/// Whether the move's own callbacks roll the stall counter (Showdown `runEvent('StallMove')`)
-/// when its user has one: the stalling moves (`stallingMove`) whose `onPrepareHit` is the roll
-/// (Protect and its variants, Endure) and, where the generation has it, Wide Guard / Quick
-/// Guard's `onTry` (`ConditionRules::guards_roll_stall`). Mat Block is a stalling move without a
-/// roll.
-/// The engine's accuracy chance as the hit gate computes it, with the move under way
-/// (`BattleState::active_move`): a move that ignores abilities (Mold Breaker's, Moongeist Beam)
-/// leaves the target's breakable evasion abilities (Tangled Feet, Sand Veil …) out. The driver's
-/// state is the one before the action, with no move under way.
 /// Whether `actor`'s move draws an accuracy decision against `target` on `state` (no target:
 /// the move's own accuracy decides).
 pub(super) fn accuracy_draws(
@@ -308,6 +280,10 @@ pub(super) fn accuracy_draws(
     }
 }
 
+/// The engine's accuracy chance as the hit gate computes it, with the move under way
+/// (`BattleState::active_move`): a move that ignores abilities (Mold Breaker's, Moongeist Beam)
+/// leaves the target's breakable evasion abilities (Tangled Feet, Sand Veil …) out. The driver's
+/// state is the one before the action, with no move under way.
 pub(super) fn accuracy_in_move(
     state: &BattleState,
     rules: &ResolvedRules,
@@ -363,6 +339,11 @@ pub(super) fn move_under_way(
     state
 }
 
+/// Whether the move's own callbacks roll the stall counter (Showdown `runEvent('StallMove')`)
+/// when its user has one: the stalling moves (`stallingMove`) whose `onPrepareHit` is the roll
+/// (Protect and its variants, Endure) and, where the generation has it, Wide Guard / Quick
+/// Guard's `onTry` (`ConditionRules::guards_roll_stall`). Mat Block is a stalling move without a
+/// roll.
 pub(super) fn rolls_stall(rules: &ResolvedRules, move_def: &ResolvedMove) -> bool {
     move_def.flags.stalling
         && moves::custom(move_def.id).is_some_and(|primary| {

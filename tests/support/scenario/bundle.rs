@@ -1,34 +1,6 @@
 //! The failure bundle a diverging replay leaves for a reproduction.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{
-    DexResolver, FollowUp, MoveCategory, MultiHit, Nature, PokemonSet, PrimaryEffect, ResolvedDex,
-    ResolvedMove, SecondaryEffect, SecondaryTarget, SecondaryTrigger, StatSpread, StatusMoveEffect,
-    build_pokemon,
-};
-use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, BattleSnapshot, EngineStep, ForcedReplacement, ForcedSwitchChoice,
-    MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice, SideChoice, SlotChoice,
-    TraceEvent, two_turn,
-};
-use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
-use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{
-    DeclaredTarget, HitStepOrder, ResidualKind, ResolvedRules, RulesResolver, TargetPattern,
-};
-use pokemon_battle_engine::session::{OpenTeamSheets, SessionFormat, TeamChoice, TeamSlot};
-use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
-use pokemon_battle_engine::state::{
-    ActiveMove, BattleRng, BattleState, Gender, NonVolatileStatus, RandomOverride,
-    RandomRequestKind, SideState, VolatileCondition, VolatileConditionKind,
-};
-use serde::Deserialize;
 use serde_json::Value;
-
-use crate::support::{capture, compare_json};
 
 use super::plan::ReplayReport;
 

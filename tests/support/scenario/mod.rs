@@ -17,11 +17,12 @@ mod search;
 mod tape_template;
 mod tapes;
 
+// Each test binary uses part of the scenario's API (`support/mod.rs`).
+#[allow(unused_imports)]
 pub use bundle::*;
 pub use log::*;
 pub use model::*;
 pub use plan::*;
 pub use replay::*;
-pub use search::*;
-pub use tape_template::*;
-pub use tapes::*;
+pub(crate) use tape_template::*;
+pub(in crate::support::scenario) use tapes::*;

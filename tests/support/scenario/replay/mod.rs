@@ -8,4 +8,6 @@ mod drive;
 mod pinned;
 
 pub use drive::REPLAY_CONTEXT;
+// Some test binaries replay against the oracle (`support/mod.rs`).
+#[allow(unused_imports)]
 pub use pinned::replay_against_oracle;
