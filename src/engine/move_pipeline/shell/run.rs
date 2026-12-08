@@ -100,13 +100,14 @@ impl MovePipeline<'_> {
         // called by Metronome, Copycat or Assist, §42.1) is the action's move whatever slot it
         // named — Showdown's request offers `getLockedMove` alone — and from Gen 4 an Encore
         // overrides it as any action's (`onOverrideAction` at `runAction`; Gen 3 keeps the lock,
-        // `CallRules::encore_overrides_a_called_lock`, R-M8-137).
+        // `CallRules::encore_overrides_a_called_lock`, R-M8-137). So is a Gen 1-2 Bide Mirror
+        // Move or Metronome called: `chooseMove` takes `getLockedMove() || getSemiLockedMove()`,
+        // whatever the move the choice named (R-M11-340).
         let locked_elsewhere = self
             .state
             .pokemon(actor)
-            .and_then(|p| p.hard_lock())
-            .filter(|lock| p_has_no_slot(self.state, actor, lock.move_id))
-            .map(|lock| lock.move_id);
+            .and_then(|p| p.locked_move().or_else(|| p.semi_locked_move()))
+            .filter(|&locked| p_has_no_slot(self.state, actor, locked));
         // A Z-Move's or a Max Move's action is never overridden (`runMove` asks `OverrideAction`
         // only when `!zMove && !maxMove`): an Encore that landed earlier in the turn leaves it
         // alone (R-M9-31).
@@ -600,7 +601,6 @@ impl MovePipeline<'_> {
     }
 }
 
-/// Whether a hit reached a body or a Substitute (Showdown: some target's damage is not `false`).
 /// Whether the Pokémon's own move slots lack `move_id` (a locked move a caller brought in).
 fn p_has_no_slot(state: &BattleState, pokemon: PokemonId, move_id: MoveId) -> bool {
     state.pokemon(pokemon).is_some_and(|pokemon| {

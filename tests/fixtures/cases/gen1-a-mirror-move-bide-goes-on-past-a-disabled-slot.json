@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "gen1-a-mirror-move-bide-goes-on-past-a-disabled-slot",
+  "notes": [
+    "Gen 1: a Bide Mirror Move called is the action's move on the next turn, whatever the slot the choice names — here a Barrage Disable holds (Showdown chooseMove: getLockedMove() || getSemiLockedMove(), R-M11-340)",
+    "promoted from m8-gen1-singles-s118200-003-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 1,
+    "mode": "singles",
+    "format": "gen1customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Wigglytuff",
+        "species": "Wigglytuff",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Barrage",
+          "Disable",
+          "Bonemerang",
+          "Mirror Move"
+        ]
+      }
+    ],
+    "p2": [
+      {
+        "label": "Aerodactyl",
+        "species": "Aerodactyl",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Substitute",
+          "Disable",
+          "Bide"
+        ]
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      75,
+      32633,
+      59453,
+      44070
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Barrage",
+      "p2": "move Substitute"
+    },
+    {
+      "p1": "move Disable",
+      "p2": "move Disable"
+    },
+    {
+      "p1": "move Bonemerang",
+      "p2": "move Bide"
+    },
+    {
+      "p1": "move 4",
+      "p2": "move 1"
+    },
+    {
+      "p1": "move 1",
+      "p2": "move 1"
+    }
+  ]
+}
