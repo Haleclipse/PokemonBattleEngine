@@ -6,7 +6,7 @@ use crate::effects::moves::{BasePower, DrawnPower, PowerFormula, ROLLING_MAX_HIT
 use crate::engine::damage::{chain_modifiers, fraction_4096, showdown_modify};
 use crate::engine::{
     BasePowerContext, BattleContext, ModifierSource, ModifierStage, MoveUse, TraceEvent,
-    environment, two_turn,
+    environment, pledges, two_turn,
 };
 use crate::ids::{AbilityId, ItemId, PokemonId, SideId};
 use crate::rules::{DamageBonusStage, Fraction, MeFirstBoost, TypeItemStage};
@@ -80,6 +80,18 @@ impl<'a> MovePipeline<'a> {
             Some(DrawnPower::Power(power)) => power,
             _ => move_def.base_power,
         });
+        // A combined Pledge's `basePowerCallback` says so (`-combine`) as its damage is
+        // calculated, not before: one that misses says nothing (R-M11-341). Its 150 power was
+        // set at PrepareHit.
+        if move_def.behavior.pledge_combo
+            && let Some(by) = self.prioritized_by
+            && pledges::combo(by, move_def.id).is_some()
+        {
+            self.trace.push(TraceEvent::PledgeCombined {
+                users: (actor, by),
+                move_id: move_def.id,
+            });
+        }
         // The move's own formula (Showdown `basePowerCallback`, §22.7) sets the starting value.
         if let Some(formula) = move_def.behavior.power_formula {
             // Fury Cutter counts this use first (§15.18) — its first hit (Showdown `move.hit ===

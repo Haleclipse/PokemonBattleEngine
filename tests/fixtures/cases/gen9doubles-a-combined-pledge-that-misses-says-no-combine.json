@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "id": "gen9doubles-a-combined-pledge-that-misses-says-no-combine",
+  "notes": [
+    "A combined Grass Pledge that misses writes no -combine: Showdown says it in basePowerCallback, at the damage calculation (R-M11-341)",
+    "promoted from m8-gen9-doubles-s118500-009-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 9,
+    "mode": "doubles",
+    "format": "gen9doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Galvantula",
+        "species": "Galvantula",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fake Tears",
+          "Spicy Extract",
+          "No Retreat"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Regigigas",
+        "species": "Regigigas",
+        "level": 55,
+        "nature": "Hardy",
+        "moves": [
+          "Sand Attack",
+          "Fairy Lock",
+          "Shift Gear",
+          "No Retreat"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Weepinbell",
+        "species": "Weepinbell",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fairy Lock",
+          "Coil",
+          "No Retreat"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Jangmo-o",
+        "species": "Jangmo-o",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Hyperspace Hole",
+          "Fairy Lock",
+          "Tera Blast",
+          "No Retreat"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Dragapult",
+        "species": "Dragapult",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Revelation Dance",
+          "Power Gem",
+          "No Retreat"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Kleavor",
+        "species": "Kleavor",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Grass Pledge"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Klefki",
+        "species": "Klefki",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Blood Moon",
+          "Fairy Lock",
+          "Fire Pledge",
+          "No Retreat"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      7489,
+      51263,
+      39853,
+      53175
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Fake Tears 1, move Sand Attack 2",
+      "p2": "move Revelation Dance 1, move Grass Pledge 2"
+    },
+    {
+      "p1": "move Spicy Extract 1, move Shift Gear",
+      "p2": "move Power Gem 2, move Grass Pledge 1"
+    },
+    {
+      "p1": "move No Retreat, move No Retreat",
+      "p2": "move No Retreat, move Grass Pledge 2"
+    },
+    {
+      "p1": "move Fake Tears 2, move Sand Attack 1",
+      "p2": "move Revelation Dance 1, move Grass Pledge 2"
+    },
+    {
+      "p1": "switch Weepinbell, pass"
+    },
+    {
+      "p1": "move Fairy Lock, move Fairy Lock",
+      "p2": "switch Klefki, move Grass Pledge 1"
+    },
+    {
+      "p1": "move Coil, move Shift Gear",
+      "p2": "move Fairy Lock, move Grass Pledge 2"
+    },
+    {
+      "p1": "move No Retreat, move No Retreat",
+      "p2": "move Fire Pledge 1, move Grass Pledge 2"
+    },
+    {
+      "p1": "switch Jangmo-o, pass"
+    },
+    {
+      "p1": "move Hyperspace Hole 2, move Sand Attack 1",
+      "p2": "move No Retreat, move Grass Pledge 1"
+    },
+    {
+      "p1": "move Fairy Lock, move Fairy Lock",
+      "p2": "move Blood Moon 2, move Grass Pledge 1"
+    },
+    {
+      "p1": "move Tera Blast 2, move Shift Gear",
+      "p2": "move Fairy Lock, move Grass Pledge 2"
+    },
+    {
+      "p1": "move No Retreat, pass",
+      "p2": "move Fire Pledge 1, move Grass Pledge 1"
+    }
+  ]
+}

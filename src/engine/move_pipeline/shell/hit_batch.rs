@@ -6,14 +6,14 @@
 use crate::dex::{
     MoveCategory, MultiHit, PrimaryEffect, ResolvedMove, SelfDestruct, StatusMoveEffect,
 };
+use crate::effects;
 use crate::engine::{
     BattleContext, BattleError, ConditionApplyError, HitOutcome, MoveFailReason, MovePipeline,
     TraceEvent, two_turn,
 };
-use crate::ids::{ItemId, MoveId, PokemonId};
+use crate::ids::{MoveId, PokemonId};
 use crate::rules::{Fraction, HitStepOrder, ResolvedTarget, ResolvedTargets, TargetPattern};
 use crate::spec::Generation;
-use crate::{effects, engine};
 
 /// What the hits did (`hit_batch`): each hit's outcome, whether any landed, whether a
 /// whole-move operation changed nothing, whether a custom primary went through on a Pokémon.
@@ -379,30 +379,12 @@ impl MovePipeline<'_> {
                     } else {
                         actor
                     };
-                    // A failure the primary's own line said (`BattleContext::fail_quietly`);
-                    // an Ability Shield's `-block` on the target or the user (Role Play, Skill
-                    // Swap) of an ability-changing move; Gen 1's Leech Seed, Mist and Disable, whose
-                    // `moveHit` says nothing of a volatile that did not take (R-M11-294).
+                    // A failure the primary's own line said (`BattleContext::fail_quietly`: an
+                    // Ability Shield's `-block` of the ability change, not a refusal before it,
+                    // R-M11-341); Gen 1's Leech Seed, Mist and Disable, whose `moveHit` says
+                    // nothing of a volatile that did not take (R-M11-294).
                     use crate::ids::MoveId as M;
-                    let shield = |pokemon| {
-                        engine::held_item_id(self.state, self.rules, pokemon)
-                            == Some(ItemId::ABILITY_SHIELD)
-                    };
-                    let shielded = shield(actor)
-                        || custom_targets.iter().any(|target| {
-                            matches!(target, ResolvedTarget::Pokemon(pokemon) if shield(*pokemon))
-                        });
                     let quiet = failure_said
-                        || (error == ConditionApplyError::Immune
-                            && shielded
-                            && matches!(
-                                move_id,
-                                M::ENTRAINMENT
-                                    | M::SKILL_SWAP
-                                    | M::ROLE_PLAY
-                                    | M::WORRY_SEED
-                                    | M::SIMPLE_BEAM
-                            ))
                         || (matches!(move_id, M::LEECH_SEED | M::MIST | M::DISABLE)
                             && self.rules.generation() == Generation::Gen1);
                     // Swallow's heal at full HP says so (`-fail|user|heal`).

@@ -8,9 +8,7 @@ use crate::rules::{BINDING_LOCK_TURNS, BINDING_LOCK_WEIGHTS, GEN1_PARTIALLY_TRAP
 use crate::state::{RandomRequestKind, Stat, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::{
-    ConditionApplyError, EffectSource, StatChangeCause, StatChangeRequest, TraceEvent,
-};
+use crate::engine::{ConditionApplyError, EffectSource, StatChangeCause, TraceEvent};
 
 impl<'a> BattleContext<'a> {
     /// Showdown `target.addVolatile('trapped', source, move, 'trapper')`: both must be on the
@@ -133,7 +131,8 @@ impl<'a> BattleContext<'a> {
 
     /// Octolock's residual (`onResidualOrder` 14): gone quietly once its source is off the field,
     /// down or new to it (`!source.activeTurns`); otherwise the holder's Defense and Special
-    /// Defense −1, by the source's Octolock (Clear Body, Mirror Armor … apply).
+    /// Defense −1, by the source's Octolock (Clear Body, Mirror Armor … apply), as one `boost()`:
+    /// Mist says it once for both (R-M11-341).
     pub(crate) fn octolock_residual(&mut self, holder: PokemonId) {
         let Some(source) = self
             .state
@@ -146,18 +145,15 @@ impl<'a> BattleContext<'a> {
             self.end_volatile(holder, VolatileConditionKind::Octolock);
             return;
         }
-        for stat in [Stat::Defense, Stat::SpecialDefense] {
-            self.try_change_stat_stage(StatChangeRequest {
-                target: holder,
-                stat,
-                stages: -1,
-                source: EffectSource::Move {
-                    pokemon: source,
-                    move_id: MoveId::OCTOLOCK,
-                },
-                cause: StatChangeCause::Move,
-            });
-        }
+        self.try_change_stat_stages(
+            holder,
+            EffectSource::Move {
+                pokemon: source,
+                move_id: MoveId::OCTOLOCK,
+            },
+            StatChangeCause::Move,
+            [(Stat::Defense, -1), (Stat::SpecialDefense, -1)],
+        );
     }
 
     /// Gen 1 `partiallytrapped` on `target` by `source` (`duration: 2`; `onRestart` sets it to 2

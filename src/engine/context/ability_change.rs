@@ -164,7 +164,8 @@ impl BattleContext<'_> {
     /// Showdown's `SetAbility` event: the item that refuses an ability change (`onSetAbility`:
     /// Ability Shield, Gen 4 Griseous Orb). Ability Shield says so (`-block|p|item: Ability
     /// Shield`), after the ability making the change where one does (`-ability|holder|Mummy`;
-    /// Trace's not, R-M10-46); Griseous Orb's `onSetAbility: false` says nothing.
+    /// Trace's not, R-M10-46), and its `null` leaves the move that asked no `-fail` of its own
+    /// (`fail_quietly`, R-M11-341); Griseous Orb's `onSetAbility: false` says nothing.
     fn refuses_ability_change(
         &mut self,
         pokemon: PokemonId,
@@ -187,6 +188,7 @@ impl BattleContext<'_> {
                 self.ability_activated(holder, ability);
             }
             self.item_activated(pokemon, item);
+            self.fail_quietly();
         }
         true
     }

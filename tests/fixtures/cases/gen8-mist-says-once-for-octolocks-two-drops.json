@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "gen8-mist-says-once-for-octolocks-two-drops",
+  "notes": [
+    "Mist refuses Octolock's end-of-turn Defense and Special Defense drops with one -activate: the drops are one boost() (Showdown octolock onResidual, R-M11-341)",
+    "promoted from m8-gen8-singles-s118500-005-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 8,
+    "mode": "singles",
+    "format": "gen8customgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Wigglytuff",
+        "species": "Wigglytuff",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Cut",
+          "Octolock"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Ponyta",
+        "species": "Ponyta",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Mist",
+          "Electrify"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      30452,
+      31468,
+      33712,
+      53207
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Cut",
+      "p2": "move Mist"
+    },
+    {
+      "p1": "move Octolock",
+      "p2": "move Electrify"
+    }
+  ]
+}

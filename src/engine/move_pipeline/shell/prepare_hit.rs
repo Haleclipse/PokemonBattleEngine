@@ -217,7 +217,8 @@ impl MovePipeline<'_> {
         }
         // The combined move (Showdown's `basePowerCallback` and `onModifyMove` with a
         // `sourceEffect` of another Pledge): 150 power and the pair's side condition — its type
-        // and `forceSTAB` were set as the move started.
+        // and `forceSTAB` were set as the move started. Its `-combine` waits for the damage
+        // calculation (`formula_base_power`).
         let mut pledge_condition: Option<PledgeCombo> = None;
         if move_def.behavior.pledge_combo
             && let Some(by) = self.prioritized_by
@@ -225,10 +226,6 @@ impl MovePipeline<'_> {
         {
             move_def.base_power = 150;
             pledge_condition = Some(combined);
-            self.trace.push(TraceEvent::PledgeCombined {
-                users: (actor, by),
-                move_id,
-            });
         }
 
         // The `PrepareHit` event's handlers, after the move's own: Protean, Libero — which leave

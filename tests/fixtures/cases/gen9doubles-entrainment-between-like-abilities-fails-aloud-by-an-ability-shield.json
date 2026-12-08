@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "id": "gen9doubles-entrainment-between-like-abilities-fails-aloud-by-an-ability-shield",
+  "notes": [
+    "Entrainment between two Run Away holders fails at onTryHit (-fail|user) whether the user or the target holds an Ability Shield: only the shield's own block of the change is quiet (R-M11-341)",
+    "promoted from m8-gen9-doubles-s118500-011-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 9,
+    "mode": "doubles",
+    "format": "gen9doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Shroodle",
+        "species": "Shroodle",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Fairy Wind",
+          "Entrainment"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Snom",
+        "species": "Snom",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Raging Bull"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Aipom",
+        "species": "Aipom",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Entrainment"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Clauncher",
+        "species": "Clauncher",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Strength",
+          "Entrainment"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Sliggoo",
+        "species": "Sliggoo",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Behemoth Blade",
+          "Entrainment"
+        ],
+        "ability": "Run Away",
+        "item": "Ability Shield",
+        "gender": "F"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      58165,
+      8995,
+      16293,
+      45088
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Fairy Wind 1, move Raging Bull 2",
+      "p2": "move Strength 1, move Behemoth Blade 2"
+    },
+    {
+      "p1": "pass, switch Aipom"
+    },
+    {
+      "p1": "move Entrainment 1, move Entrainment 2",
+      "p2": "move Entrainment 1, move Entrainment 2"
+    }
+  ]
+}
