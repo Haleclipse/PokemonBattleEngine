@@ -1,6 +1,8 @@
 //! A generation's stat stages and stat items (`StatRules`).
 
+use crate::ids::{ItemId, SpeciesId};
 use crate::spec::Generation;
+use crate::state::Stat;
 
 use super::fraction::Fraction;
 
@@ -65,10 +67,10 @@ pub struct StatRules {
 /// One species item of `StatRules::species_item_stats`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpeciesItemStat {
-    pub item: crate::ids::ItemId,
+    pub item: ItemId,
     /// The holder's species (by national dex number).
-    pub species: &'static [crate::ids::SpeciesId],
-    pub stats: &'static [crate::state::Stat],
+    pub species: &'static [SpeciesId],
+    pub stats: &'static [Stat],
     /// Floored.
     pub multiplier: Fraction,
 }
@@ -77,27 +79,21 @@ pub struct SpeciesItemStat {
 /// Special Attack, Metal Powder gives Ditto ×1.5 (floored) Defense and Special Defense.
 const GEN2_SPECIES_ITEM_STATS: &[SpeciesItemStat] = &[
     SpeciesItemStat {
-        item: crate::ids::ItemId::THICK_CLUB,
-        species: &[
-            crate::ids::SpeciesId::CUBONE,
-            crate::ids::SpeciesId::MAROWAK,
-        ],
-        stats: &[crate::state::Stat::Attack],
+        item: ItemId::THICK_CLUB,
+        species: &[SpeciesId::CUBONE, SpeciesId::MAROWAK],
+        stats: &[Stat::Attack],
         multiplier: Fraction::new(2, 1),
     },
     SpeciesItemStat {
-        item: crate::ids::ItemId::LIGHT_BALL,
-        species: &[crate::ids::SpeciesId::PIKACHU],
-        stats: &[crate::state::Stat::SpecialAttack],
+        item: ItemId::LIGHT_BALL,
+        species: &[SpeciesId::PIKACHU],
+        stats: &[Stat::SpecialAttack],
         multiplier: Fraction::new(2, 1),
     },
     SpeciesItemStat {
-        item: crate::ids::ItemId::METAL_POWDER,
-        species: &[crate::ids::SpeciesId::DITTO],
-        stats: &[
-            crate::state::Stat::Defense,
-            crate::state::Stat::SpecialDefense,
-        ],
+        item: ItemId::METAL_POWDER,
+        species: &[SpeciesId::DITTO],
+        stats: &[Stat::Defense, Stat::SpecialDefense],
         multiplier: Fraction::new(3, 2),
     },
 ];

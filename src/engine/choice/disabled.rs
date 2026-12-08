@@ -29,10 +29,10 @@ pub(super) fn item_disables(
     move_def: &ResolvedMove,
 ) -> Option<ItemId> {
     let (item, behavior) =
-        crate::engine::held_item_with(state, rules, pokemon.id(), |b| b.disables_status_moves)?;
+        engine::held_item_with(state, rules, pokemon.id(), |b| b.disables_status_moves)?;
     (behavior.disables_status_moves
         && move_def.category == MoveCategory::Status
-        && move_def.id != crate::ids::MoveId::ME_FIRST)
+        && move_def.id != MoveId::ME_FIRST)
         .then_some(item)
 }
 
@@ -50,9 +50,10 @@ pub(super) fn disables_itself(
     move_def: &ResolvedMove,
 ) -> bool {
     move_def.behavior.self_disables
-        && move_def.behavior.try_use.is_some_and(|try_use| {
-            !crate::engine::try_use_holds(state, rules, actor, None, try_use)
-        })
+        && move_def
+            .behavior
+            .try_use
+            .is_some_and(|try_use| !engine::try_use_holds(state, rules, actor, None, try_use))
 }
 
 /// Showdown's `onDisableMove` handlers: which condition, if any, keeps `move_def` off the

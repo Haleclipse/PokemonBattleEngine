@@ -5,7 +5,8 @@
 
 use crate::dex::PokemonType;
 use crate::engine::{
-    BattleContext, EffectSource, HealRequest, HitBlockReason, TryHitContext, TryHitResult,
+    BattleContext, EffectSource, HealRequest, HealResult, HitBlockReason, TryHitContext,
+    TryHitResult,
 };
 use crate::ids::{AbilityId, MoveId, PokemonId};
 
@@ -47,5 +48,5 @@ pub fn heal_quarter(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool {
         },
         direct: false,
     });
-    matches!(healed, crate::engine::HealResult::Applied { .. })
+    matches!(healed, HealResult::Applied { .. })
 }

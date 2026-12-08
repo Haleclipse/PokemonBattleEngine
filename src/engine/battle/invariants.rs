@@ -1,7 +1,8 @@
 //! The checks a battle's state and a snapshot must pass before the engine takes them
 //! (`validate_battle_invariants`, `validate_snapshot_integrity`).
 
-use crate::dex::ResolvedDex;
+use crate::dex::{PokemonType, ResolvedDex};
+use crate::engine;
 use crate::engine::error::BattleInitError;
 use crate::engine::execution::{BattleSnapshot, PendingExecution};
 use crate::ids::SideId;
@@ -40,9 +41,8 @@ pub(super) fn validate_battle_invariants(
     for pokemon in state.all_pokemon() {
         // `???` is no generation's type to choose, but a battle makes it (Gen 4 Roost on a pure
         // Flying type, Burn Up), so a restored state may hold it.
-        for pokemon_type in crate::engine::types_of(state, rules, pokemon).iter() {
-            if pokemon_type != crate::dex::PokemonType::Typeless
-                && !rules.type_chart.is_available(pokemon_type)
+        for pokemon_type in engine::types_of(state, rules, pokemon).iter() {
+            if pokemon_type != PokemonType::Typeless && !rules.type_chart.is_available(pokemon_type)
             {
                 return Err(BattleInitError::UnavailablePokemonType {
                     pokemon: pokemon.id(),

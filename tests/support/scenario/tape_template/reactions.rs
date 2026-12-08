@@ -2,6 +2,9 @@
 //! Body, Poison Touch …
 
 use pokemon_battle_engine::dex::ResolvedMove;
+use pokemon_battle_engine::effects::moves::HitOrSubEffect;
+use pokemon_battle_engine::engine;
+use pokemon_battle_engine::engine::EFFECT_SPORE_SAMPLE;
 use pokemon_battle_engine::ids::PokemonId;
 use pokemon_battle_engine::rules::ResolvedRules;
 use pokemon_battle_engine::state::{
@@ -71,7 +74,7 @@ pub(in crate::support::scenario) fn chance_reactions(
             },
         );
     };
-    let mut reactors = pokemon_battle_engine::engine::chance_reactors(state, rules, actor, target);
+    let mut reactors = engine::chance_reactors(state, rules, actor, target);
     // Core Enforcer's `onHit` runs before the hit's `DamagingHit` (`runMoveEffects`): an
     // ability it suppresses reacts to nothing — but not on a holder the hit knocked out, whose
     // `gastroacid` `addVolatile` refuses at 0 HP (Cursed Body still rolls, R-M11-231).
@@ -81,15 +84,12 @@ pub(in crate::support::scenario) fn chance_reactions(
         .any(|(who, hp)| *hp == 0 && who_to_id(state, who) == Some(target));
     if !behind_substitute
         && !knocked_out
-        && move_def.behavior.hit_or_sub
-            == Some(pokemon_battle_engine::effects::moves::HitOrSubEffect::SuppressAbilityOfMoved)
-        && pokemon_battle_engine::engine::core_enforcer_suppresses(state, rules, target)
+        && move_def.behavior.hit_or_sub == Some(HitOrSubEffect::SuppressAbilityOfMoved)
+        && engine::core_enforcer_suppresses(state, rules, target)
     {
         reactors.holder = None;
     }
-    if let Some(roll) = pokemon_battle_engine::engine::effect_spore_roll(
-        state, rules, reactors, actor, move_def, dealt,
-    ) {
+    if let Some(roll) = engine::effect_spore_roll(state, rules, reactors, actor, move_def, dealt) {
         let shown = oracle
             .contact_status
             .as_deref()
@@ -127,7 +127,7 @@ pub(in crate::support::scenario) fn chance_reactions(
                     RandomOverride::bool(RandomRequestKind::HitReaction, drawn.is_some()),
                 );
                 if let Some(status) = drawn {
-                    let index = pokemon_battle_engine::engine::EFFECT_SPORE_SAMPLE
+                    let index = EFFECT_SPORE_SAMPLE
                         .iter()
                         .position(|s| *s == status)
                         .unwrap_or(0);
@@ -139,7 +139,7 @@ pub(in crate::support::scenario) fn chance_reactions(
             }
             EffectSporeRoll::Percent => {
                 let value = (0..100)
-                    .find(|roll| pokemon_battle_engine::engine::effect_spore_status(*roll) == drawn)
+                    .find(|roll| engine::effect_spore_status(*roll) == drawn)
                     .unwrap_or(99);
                 push(
                     staged,
@@ -156,9 +156,7 @@ pub(in crate::support::scenario) fn chance_reactions(
             );
         }
     }
-    if !*cursed_body_done
-        && pokemon_battle_engine::engine::cursed_body_rolls(state, reactors, actor, move_def)
-    {
+    if !*cursed_body_done && engine::cursed_body_rolls(state, reactors, actor, move_def) {
         let took = !behind_substitute
             && oracle
                 .cursed_body
@@ -176,9 +174,7 @@ pub(in crate::support::scenario) fn chance_reactions(
                 .last()
                 .is_some_and(|(after, _)| reported_after(*after));
     }
-    if pokemon_battle_engine::engine::cute_charm_rolls(
-        state, rules, reactors, actor, move_def, dealt,
-    ) {
+    if engine::cute_charm_rolls(state, rules, reactors, actor, move_def, dealt) {
         let took = !behind_substitute
             && oracle.cute_charm.as_ref().is_some_and(|(_, of)| {
                 named(of, target)
@@ -193,8 +189,7 @@ pub(in crate::support::scenario) fn chance_reactions(
         );
     }
     if user_keeps_ability
-        && pokemon_battle_engine::engine::dealt_hit_status(state, rules, reactors, target, move_def)
-            .is_some()
+        && engine::dealt_hit_status(state, rules, reactors, target, move_def).is_some()
     {
         let took = !behind_substitute
             && oracle.dealt_status.iter().any(|(who, after)| {

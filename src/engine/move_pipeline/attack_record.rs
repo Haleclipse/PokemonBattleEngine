@@ -1,6 +1,8 @@
 //! What a move's hits leave on the target they reached: its attack record and Rage Fist's
 //! count (Showdown `gotAttacked`, `timesAttacked`).
 
+use crate::dex::{MoveCategory, ResolvedMove};
+use crate::effects::moves::Announcement;
 use crate::engine::{HitOutcome, MovePipeline};
 use crate::ids::PokemonId;
 use crate::state::AttackRecord;
@@ -18,7 +20,7 @@ impl MovePipeline<'_> {
         &mut self,
         actor: PokemonId,
         target: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
+        move_def: &ResolvedMove,
         outcomes: &[HitOutcome],
     ) {
         let move_id = move_def.id;
@@ -45,8 +47,7 @@ impl MovePipeline<'_> {
         // base move's category into the ActiveMove (`getActiveMaxMove` / `getActiveZMove`;
         // the dex has the Max Moves Physical): a Max Overgrowth from Giga Drain is special to
         // Counter (R-M9-40).
-        let category = if move_def.behavior.announcement
-            == Some(crate::effects::moves::Announcement::Category)
+        let category = if move_def.behavior.announcement == Some(Announcement::Category)
             || move_def.behavior.category_by_stats
             || move_def.behavior.tera_blast
             || self.z_powered
@@ -55,7 +56,7 @@ impl MovePipeline<'_> {
         } else {
             self.dex
                 .move_by_id(move_id)
-                .map_or(crate::dex::MoveCategory::Status, |m| m.category)
+                .map_or(MoveCategory::Status, |m| m.category)
         };
         if let Some(pokemon) = self.state.pokemon_mut(target) {
             pokemon

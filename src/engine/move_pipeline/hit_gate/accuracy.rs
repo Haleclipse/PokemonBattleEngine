@@ -1,12 +1,15 @@
 //! The accuracy check: the chance, the roll and the miss it says or not.
 
 use crate::dex::ResolvedMove;
+use crate::effects::items::hit_items;
+use crate::engine;
 use crate::engine::context::BattleContext;
 use crate::engine::move_pipeline::outcome::HitOutcome;
 use crate::engine::move_pipeline::pipeline::MovePipeline;
 use crate::engine::trace::TraceEvent;
 use crate::ids::PokemonId;
-use crate::state::RandomRequestKind;
+use crate::rules::ChanceScale;
+use crate::state::{RandomRequestKind, VolatileConditionKind};
 
 use super::sequence::MissLine;
 
@@ -24,7 +27,7 @@ impl MovePipeline<'_> {
         let checked = self.accuracy_step(actor, target, move_def, miss);
         if checked.is_err() && move_def.ohko.is_none() {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-            crate::effects::items::hit_items::use_blunder_policy(&mut ctx, actor, move_def.id);
+            hit_items::use_blunder_policy(&mut ctx, actor, move_def.id);
         }
         checked
     }
@@ -36,19 +39,18 @@ impl MovePipeline<'_> {
         target: PokemonId,
         move_def: &ResolvedMove,
     ) {
-        let spent =
-            crate::engine::spend_accuracy_check(self.state, self.rules, actor, target, move_def);
+        let spent = engine::spend_accuracy_check(self.state, self.rules, actor, target, move_def);
         if spent.micle_berry {
             self.trace.push(TraceEvent::VolatileEnded {
                 target: actor,
-                kind: crate::state::VolatileConditionKind::MicleBerry,
+                kind: VolatileConditionKind::MicleBerry,
                 seen: true,
             });
         }
         if spent.locked_on {
             self.trace.push(TraceEvent::VolatileEnded {
                 target,
-                kind: crate::state::VolatileConditionKind::LockedOn,
+                kind: VolatileConditionKind::LockedOn,
                 seen: true,
             });
         }
@@ -62,7 +64,7 @@ impl MovePipeline<'_> {
         miss: MissLine,
     ) -> Result<(), HitOutcome> {
         let move_id = move_def.id;
-        let roll = crate::engine::accuracy_roll(self.state, self.rules, actor, target, move_def);
+        let roll = engine::accuracy_roll(self.state, self.rules, actor, target, move_def);
         self.accuracy_event(actor, target, move_def);
         let final_basis_points = roll.map_or(10_000, |(numerator, denominator)| {
             (u32::from(numerator) * 10_000 / u32::from(denominator)) as u16
@@ -76,7 +78,7 @@ impl MovePipeline<'_> {
         });
         // Gen 1 Thrash's lock keeps the byte this check used (`lockedmove.accuracy`, §15.12),
         // and so does Rage's (`rage.accuracy`, §15.19).
-        if self.rules.hits.chance_scale == crate::rules::ChanceScale::ByteAlwaysRolls
+        if self.rules.hits.chance_scale == ChanceScale::ByteAlwaysRolls
             && let Some((numerator, 256)) = roll
             && let Some(pokemon) = self.state.pokemon_mut(actor)
         {

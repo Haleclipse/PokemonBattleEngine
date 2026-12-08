@@ -1,5 +1,6 @@
 //! A resolved rule table (Showdown `RuleTable`): every rule and ban in effect, with where it came
 //! from, in the order Showdown's `Map` keeps them, plus the values and numbers resolved from them.
+use crate::digest;
 
 /// A ban on a combination (Showdown `complexBans` / `complexTeamBans`): `bans` together on one
 /// Pokémon (or across the team), more than `limit` of them. `None` is no limit (an unban, `+`).
@@ -148,10 +149,7 @@ impl RuleTable {
             given(adjust_level_down),
             given(ev_limit),
         ));
-        format!(
-            "format:{}",
-            crate::digest::sha256_hex(lines.join("\n").as_bytes())
-        )
+        format!("format:{}", digest::sha256_hex(lines.join("\n").as_bytes()))
     }
 
     /// Showdown `isBannedSpecies`: the species' own ban or unban first, then its base

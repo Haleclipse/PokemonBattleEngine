@@ -1,10 +1,13 @@
 //! A side's choice checked against the battle (`validate_side_choice`): each action, its
 //! move, its target, its mechanic.
 
-use crate::dex::{MoveCategory, PrimaryEffect, ResolvedDex, ResolvedMove};
-use crate::ids::{MoveId, MoveSlot, PokemonId, SideId};
-use crate::rules::{DeclaredTarget, ResolvedRules, TargetError};
-use crate::state::{BattleState, MechanicUsage, PokemonState, VolatileConditionKind};
+use crate::dex::{MoveCategory, PokemonType, PrimaryEffect, ResolvedDex, ResolvedMove};
+use crate::ids::{MoveId, MoveSlot, PokemonId, SideId, SpeciesId};
+use crate::rules::{DeclaredTarget, ResolvedRules, TargetError, TargetPattern};
+use crate::state::{
+    BattleState, MechanicUsage, NonVolatileStatus, PokemonState, VolatileConditionKind,
+};
+use crate::{dex, engine};
 
 use super::error::ChoiceError;
 use super::legal::LegalActions;
@@ -197,7 +200,7 @@ pub(super) fn validate_move_action(
         // Dynamax: the Pokémon must be able to (44.5's conditions) — a forme the
         // dex forbids, a Z-Crystal held or a Mega Evolution available refuse it,
         // and so does one that has Dynamaxed already.
-        if mechanic == MechanicChoice::Dynamax && !crate::engine::can_dynamax(state, dex, actor) {
+        if mechanic == MechanicChoice::Dynamax && !engine::can_dynamax(state, dex, actor) {
             return Err(ChoiceError::MechanicNotApplicable { actor, mechanic });
         }
         if mechanic == MechanicChoice::ZMove {
@@ -206,7 +209,7 @@ pub(super) fn validate_move_action(
                 .and_then(|pokemon| pokemon.move_slot(slot))
                 .filter(|slot_state| slot_state.pp > 0)
                 .and_then(|slot_state| dex.move_by_id(slot_state.move_id))
-                .and_then(|base| crate::engine::z_move_execution(state, rules, dex, actor, base))
+                .and_then(|base| engine::z_move_execution(state, rules, dex, actor, base))
                 .is_some();
             if !convertible {
                 return Err(ChoiceError::MechanicNotApplicable { actor, mechanic });
@@ -291,8 +294,8 @@ fn gen1_fight_only(state: &BattleState, rules: &ResolvedRules, actor: PokemonId)
     bound
         || (rules.action_order.sleeping_frozen_act_with_last_selected
             && state.pokemon(actor).is_some_and(|pokemon| {
-                pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
-                    || pokemon.has_status(crate::state::NonVolatileStatus::Freeze)
+                pokemon.has_status(NonVolatileStatus::Sleep)
+                    || pokemon.has_status(NonVolatileStatus::Freeze)
             }))
 }
 
@@ -325,7 +328,7 @@ pub(super) fn usable_move(
     actor: PokemonId,
     slot: MoveSlot,
     mechanic: Option<MechanicChoice>,
-) -> Result<Option<crate::rules::TargetPattern>, ChoiceError> {
+) -> Result<Option<TargetPattern>, ChoiceError> {
     let dynamax = mechanic == Some(MechanicChoice::Dynamax);
     let move_slot = state
         .pokemon(actor)
@@ -450,20 +453,20 @@ pub fn choice_target(
     dex: &ResolvedDex,
     actor: PokemonId,
     move_def: &ResolvedMove,
-    slot_target: Option<crate::rules::TargetPattern>,
+    slot_target: Option<TargetPattern>,
     mechanic: Option<MechanicChoice>,
-) -> crate::rules::TargetPattern {
+) -> TargetPattern {
     let dynamaxed = mechanic == Some(MechanicChoice::Dynamax)
         || state
             .pokemon(actor)
             .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Dynamax));
     let max_target = dynamaxed
-        .then(|| crate::dex::max_move_for(dex, move_def))
+        .then(|| dex::max_move_for(dex, move_def))
         .flatten()
         .and_then(|max_move| dex.move_by_id(max_move))
         .map(|max_move| max_move.target);
     let z_target = (mechanic == Some(MechanicChoice::ZMove))
-        .then(|| crate::engine::z_move_execution(state, rules, dex, actor, move_def))
+        .then(|| engine::z_move_execution(state, rules, dex, actor, move_def))
         .flatten()
         .map(|z| z.move_def.target);
     match max_target.or(z_target) {
@@ -485,22 +488,22 @@ pub fn request_target(
     rules: &ResolvedRules,
     pokemon: &PokemonState,
     move_def: &ResolvedMove,
-    slot_target: Option<crate::rules::TargetPattern>,
-) -> crate::rules::TargetPattern {
+    slot_target: Option<TargetPattern>,
+) -> TargetPattern {
     if move_def.behavior.ally_heal.is_some()
         && pokemon.volatiles.contains(VolatileConditionKind::HealBlock)
     {
-        return crate::rules::TargetPattern::SelectedAdjacentFoe;
+        return TargetPattern::SelectedAdjacentFoe;
     }
     if let Some(pattern) = move_def.non_ghost_target
-        && !crate::engine::has_type(state, rules, pokemon, crate::dex::PokemonType::Ghost)
+        && !engine::has_type(state, rules, pokemon, PokemonType::Ghost)
     {
         return pattern;
     }
     if move_def.behavior.tera_starstorm
-        && crate::engine::species_of(pokemon) == Some(crate::ids::SpeciesId::TERAPAGOS_STELLAR)
+        && engine::species_of(pokemon) == Some(SpeciesId::TERAPAGOS_STELLAR)
     {
-        return crate::rules::TargetPattern::AllAdjacentFoes;
+        return TargetPattern::AllAdjacentFoes;
     }
     slot_target.unwrap_or(move_def.target)
 }
@@ -512,7 +515,7 @@ pub(super) fn target_valid(
     state: &BattleState,
     rules: &ResolvedRules,
     actor: PokemonId,
-    pattern: crate::rules::TargetPattern,
+    pattern: TargetPattern,
     target: Option<DeclaredTarget>,
 ) -> Result<(), ChoiceError> {
     // Showdown `chooseMove`: a move whose target is not chosen (`targetTypeChoices`) refuses
@@ -532,7 +535,7 @@ pub(super) fn target_valid(
         // Showdown `randomNormal` / `scripted` (Counter, Metal Burst): no target is chosen;
         // the Shell draws a random adjacent foe as the move starts.
         Err(TargetError::TargetRequired)
-            if pattern == crate::rules::TargetPattern::RandomAdjacentFoe && target.is_none() =>
+            if pattern == TargetPattern::RandomAdjacentFoe && target.is_none() =>
         {
             Ok(())
         }
@@ -621,9 +624,8 @@ fn max_move_disabled(
 ) -> bool {
     pp == 0
         || (move_def.category == MoveCategory::Status
-            && (crate::engine::item_handler(state, rules, pokemon.id(), |b| {
-                b.disables_status_moves
-            }) || pokemon.volatiles.contains(VolatileConditionKind::Taunt)))
+            && (engine::item_handler(state, rules, pokemon.id(), |b| b.disables_status_moves)
+                || pokemon.volatiles.contains(VolatileConditionKind::Taunt)))
 }
 
 /// Taunt's refusal (`onDisableMove`, `onBeforeMove`): a status move, but Me First from Gen 5.

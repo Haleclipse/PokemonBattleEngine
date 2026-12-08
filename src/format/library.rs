@@ -18,6 +18,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crate::digest;
+
 use super::data::FormatData;
 use super::learnset::{LearnsetTable, Learnsets, PokemonGoTable};
 use super::legality::{Aliases, LegalityData};
@@ -219,14 +221,11 @@ impl FormatLibrary {
                     .iter()
                     .map(|file| {
                         let digest = std::fs::read(self.root.join(file))
-                            .map_or("-".to_string(), |bytes| crate::digest::sha256_hex(&bytes));
+                            .map_or("-".to_string(), |bytes| digest::sha256_hex(&bytes));
                         format!("{file} {digest}")
                     })
                     .collect();
-                format!(
-                    "data:{}",
-                    crate::digest::sha256_hex(lines.join("\n").as_bytes())
-                )
+                format!("data:{}", digest::sha256_hex(lines.join("\n").as_bytes()))
             })
         }
     );

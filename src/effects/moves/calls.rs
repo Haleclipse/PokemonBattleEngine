@@ -3,6 +3,7 @@
 //! the Shell for it through `BattleContext::call_move`; what the called move then does — the
 //! hit gate, the secondaries, the faints — is the Shell's usual work.
 
+use crate::engine;
 use crate::engine::{BattleContext, ConditionApplyError};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
@@ -18,7 +19,7 @@ pub fn metronome(
 ) -> Result<(), ConditionApplyError> {
     let dex = ctx.dex().ok_or(ConditionApplyError::NothingToDo)?;
     let candidates =
-        crate::engine::metronome_candidates(ctx.battle_state(), ctx.battle_rules(), dex, user);
+        engine::metronome_candidates(ctx.battle_state(), ctx.battle_rules(), dex, user);
     if candidates.is_empty() {
         return Err(ConditionApplyError::NothingToDo);
     }
@@ -41,8 +42,7 @@ pub fn assist(
     _targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
     let dex = ctx.dex().ok_or(ConditionApplyError::NothingToDo)?;
-    let candidates =
-        crate::engine::assist_candidates(ctx.battle_state(), ctx.battle_rules(), dex, user);
+    let candidates = engine::assist_candidates(ctx.battle_state(), ctx.battle_rules(), dex, user);
     if candidates.is_empty() {
         return Err(ConditionApplyError::NothingToDo);
     }
@@ -68,7 +68,7 @@ pub fn sleep_talk(
     let Some(user_pokemon) = ctx.battle_state().pokemon(user) else {
         return Err(ConditionApplyError::InvalidTarget);
     };
-    let candidates = crate::engine::sleep_talk_candidates(dex, user_pokemon);
+    let candidates = engine::sleep_talk_candidates(dex, user_pokemon);
     if candidates.is_empty() {
         return Err(ConditionApplyError::NothingToDo);
     }
@@ -125,7 +125,7 @@ pub fn copycat(
     _targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
     let dex = ctx.dex().ok_or(ConditionApplyError::NothingToDo)?;
-    let Some(move_id) = crate::engine::copycat_move(ctx.battle_state(), dex) else {
+    let Some(move_id) = engine::copycat_move(ctx.battle_state(), dex) else {
         // With no move used yet, `onHit` returns `undefined` but in Gen 5: no `-fail`.
         if ctx
             .battle_rules()
@@ -143,7 +143,7 @@ pub fn copycat(
         .conditions
         .calls
         .filters_gravity_and_heal_block
-        && crate::engine::blocked_by_the_user(
+        && engine::blocked_by_the_user(
             ctx.battle_state(),
             ctx.battle_rules(),
             user,
@@ -181,13 +181,12 @@ pub fn nature_power(
         .conditions
         .calls
         .nature_power
-        .unwrap_or_else(|| crate::engine::nature_power_move(ctx.battle_state()));
-    let target =
-        if crate::engine::called_move_aims_at_random(ctx.battle_rules(), MoveId::NATURE_POWER) {
-            CallTarget::Random
-        } else {
-            CallTarget::Pokemon(target)
-        };
+        .unwrap_or_else(|| engine::nature_power_move(ctx.battle_state()));
+    let target = if engine::called_move_aims_at_random(ctx.battle_rules(), MoveId::NATURE_POWER) {
+        CallTarget::Random
+    } else {
+        CallTarget::Pokemon(target)
+    };
     ctx.call_move(
         user,
         move_id,
@@ -211,7 +210,7 @@ pub fn mirror_move(
         _ => None,
     });
     let Some((move_id, _)) =
-        crate::engine::mirror_move_from(ctx.battle_state(), ctx.battle_rules(), dex, user, target)
+        engine::mirror_move_from(ctx.battle_state(), ctx.battle_rules(), dex, user, target)
     else {
         return Err(ConditionApplyError::NothingToDo);
     };
@@ -219,12 +218,12 @@ pub fn mirror_move(
     // foe, not the one that used it — pokeemerald's `GetMoveTarget`, pokeplatinum's
     // `BattleSystem_Defender(…, randomize)` draw one too, DESIGN.md R-M8-80); Gen 5+ take it at
     // the Pokémon the move was aimed at.
-    let call_target =
-        if crate::engine::called_move_aims_at_random(ctx.battle_rules(), MoveId::MIRROR_MOVE) {
-            CallTarget::Random
-        } else {
-            CallTarget::Pokemon(target.ok_or(ConditionApplyError::InvalidTarget)?)
-        };
+    let call_target = if engine::called_move_aims_at_random(ctx.battle_rules(), MoveId::MIRROR_MOVE)
+    {
+        CallTarget::Random
+    } else {
+        CallTarget::Pokemon(target.ok_or(ConditionApplyError::InvalidTarget)?)
+    };
     ctx.select_the_called_move(user, move_id);
     ctx.call_move(
         user,

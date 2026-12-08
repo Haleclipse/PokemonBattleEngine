@@ -2,9 +2,10 @@
 //! wakes, and what the turn's move does to it.
 
 use crate::dex::ResolvedMove;
-use crate::engine::{BattleContext, BeforeMoveBlockReason, HitBlockReason};
+use crate::effects::moves::ROLLING_MAX_HITS;
+use crate::engine::{BattleContext, BeforeMoveBlockReason, HitBlockReason, TraceEvent};
 use crate::ids::{MoveId, PokemonId};
-use crate::rules::UproarWake;
+use crate::rules::{FuryCutterModel, UproarWake};
 use crate::state::VolatileConditionKind;
 
 use super::{HitOutcome, MoveExecution, MovePipeline};
@@ -127,7 +128,7 @@ impl<'a> MovePipeline<'a> {
         }) else {
             return;
         };
-        self.trace.push(crate::engine::TraceEvent::PpSpent {
+        self.trace.push(TraceEvent::PpSpent {
             actor,
             move_id: execution.move_id,
             remaining,
@@ -140,7 +141,7 @@ impl<'a> MovePipeline<'a> {
         if execution.move_id != MoveId::FURY_CUTTER
             || !matches!(
                 self.rules.conditions.fury_cutter.model,
-                crate::rules::FuryCutterModel::Count { .. }
+                FuryCutterModel::Count { .. }
             )
             || execution.aborted
         {
@@ -174,12 +175,12 @@ impl<'a> MovePipeline<'a> {
             return;
         };
         if let Some((_, hits, _)) = pokemon.volatiles.rolling()
-            && hits == crate::effects::moves::ROLLING_MAX_HITS
+            && hits == ROLLING_MAX_HITS
             && let Some(doublings) = pokemon.volatiles.rolling_doublings()
             && doublings < hits
         {
             pokemon.volatiles.store_rollout(doublings);
-            self.trace.push(crate::engine::TraceEvent::VolatileStarted {
+            self.trace.push(TraceEvent::VolatileStarted {
                 target: actor,
                 kind: VolatileConditionKind::RolloutStorage,
             });

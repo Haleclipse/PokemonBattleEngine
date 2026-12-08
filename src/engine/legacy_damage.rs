@@ -8,13 +8,18 @@
 
 use crate::dex::PokemonType;
 use crate::effects::moves::BasePower;
-use crate::ids::{ItemId, PokemonId};
+use crate::engine;
+use crate::ids::{ItemId, MoveId, PokemonId};
 use crate::rules::{DamageAlgorithm, DamageModifierKind, Fraction, ResolvedRules, StatRules};
-use crate::state::{BattleState, NonVolatileStatus, PokemonState, RandomRequestKind, Stat};
+use crate::state::{
+    BattleState, NonVolatileStatus, PokemonState, RandomRequestKind, Stat, VolatileConditionKind,
+};
 
 use super::damage::base_damage;
 use super::stats::stage_value;
-use super::{BattleTrace, DefensiveStat, ModifierSource, ModifierStage, OffensiveStat, TraceEvent};
+use super::{
+    BattleTrace, DefensiveStat, ModifierSource, ModifierStage, OffensiveStat, TraceEvent, TypeSet,
+};
 
 /// Which stat pair a hit reads (Showdown `atk`/`def` or `spa`/`spd`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +58,7 @@ pub(crate) struct LegacyHit {
     /// (`BattleCommand_RageDamage`, §15.19): the damage multiplied by this after the type
     /// matchups, before the random factor (at most 65535) — the move's doublings, the rage
     /// count + 1.
-    pub multiplier: Option<(crate::ids::MoveId, u32)>,
+    pub multiplier: Option<(MoveId, u32)>,
 }
 
 /// The cartridge's internal index of a type (Gen 2), as Showdown's gen2 `getDamage` lists it
@@ -209,10 +214,10 @@ pub(crate) fn gen2_damage(
     // Present's glitch: Attack 10, the attacker's last type's index for the Defense and the
     // defender's for the level.
     if hit.type_index_damage {
-        let last = |types: crate::engine::TypeSet| types.secondary.unwrap_or(types.primary);
+        let last = |types: TypeSet| types.secondary.unwrap_or(types.primary);
         offense = 10;
-        defense = gen2_type_index(last(crate::engine::types_of(state, rules, attacker)));
-        level = gen2_type_index(last(crate::engine::types_of(state, rules, defender))) as u8;
+        defense = gen2_type_index(last(engine::types_of(state, rules, attacker)));
+        level = gen2_type_index(last(engine::types_of(state, rules, defender))) as u8;
     }
     // Either stat at 256 or more: both are divided by 4 and taken modulo 256 (the rollover).
     if offense >= 256 || defense >= 256 {
@@ -222,7 +227,7 @@ pub(crate) fn gen2_damage(
     if hit.halves_defense && hit.pair == StatPair::Physical {
         defense = (defense / 2).max(1);
     }
-    let attacker_types = crate::engine::types_of(state, rules, attacker);
+    let attacker_types = engine::types_of(state, rules, attacker);
     let base = base_damage(
         DamageAlgorithm::Gen2,
         level,
@@ -318,7 +323,7 @@ pub(crate) fn gen2_damage(
         damage = (damage * 2).min(u32::from(u16::MAX));
         trace.push(TraceEvent::ModifierApplied {
             stage: ModifierStage::FinalDamage,
-            source: ModifierSource::Volatile(crate::state::VolatileConditionKind::Minimize),
+            source: ModifierSource::Volatile(VolatileConditionKind::Minimize),
             priority: 0,
             from,
             to: damage,
@@ -364,7 +369,7 @@ pub(crate) fn gen1_damage(
     };
     // Showdown `getStat(stat, unmodified)`: the modified stat, or the stored one — and for a
     // critical hit the Pokémon's own (`baseStoredStats`), not Transform's copy.
-    let read = |pokemon: &crate::state::PokemonState, stat: Stat| -> u32 {
+    let read = |pokemon: &PokemonState, stat: Stat| -> u32 {
         let stored = pokemon.battle_stats().get(stat).unwrap_or(1);
         let value = if hit.critical {
             pokemon.own_stats().get(stat).unwrap_or(1)
@@ -402,8 +407,8 @@ pub(crate) fn gen1_damage(
     } else {
         attacker.level
     };
-    let attacker_types = crate::engine::types_of(state, rules, attacker);
-    let defender_types = crate::engine::types_of(state, rules, defender);
+    let attacker_types = engine::types_of(state, rules, attacker);
+    let defender_types = engine::types_of(state, rules, defender);
     let base = base_damage(
         DamageAlgorithm::Gen1Legacy,
         level,

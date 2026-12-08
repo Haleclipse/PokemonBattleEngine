@@ -4,7 +4,8 @@
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::ResolvedMove;
 use pokemon_battle_engine::engine::{BattleSnapshot, EngineStep, TraceEvent};
-use pokemon_battle_engine::ids::{PokemonId, SideId};
+use pokemon_battle_engine::ids::{AbilityId, PokemonId, SideId};
+use pokemon_battle_engine::rules::ForeseenRoll;
 use pokemon_battle_engine::state::{RandomOverride, RandomRequestKind};
 use serde_json::Value;
 
@@ -274,7 +275,7 @@ pub(super) fn open_foreseen_roll(
     let foresight = compiled.rules.conditions().future_attack;
     if let Some(move_def) = move_def.as_ref()
         && move_def.behavior.future_attack
-        && foresight.damage_at_use == Some(pokemon_battle_engine::rules::ForeseenRoll::AtUse)
+        && foresight.damage_at_use == Some(ForeseenRoll::AtUse)
         && let Some((_, _, tape)) = &search.chosen
         && let Some(roll_at) = tape
             .iter()
@@ -363,7 +364,7 @@ pub(super) fn open_doll_roll(
     // The roll on the doll is the one that moves its HP: a spread move rolls once a target
     // (an Incinerate on the doll and its partner, R-M11-40). Gen 4's strike deals what it
     // stored at use, which `substitute_hint` adds.
-    if foresight.damage_at_use != Some(pokemon_battle_engine::rules::ForeseenRoll::AtUse)
+    if foresight.damage_at_use != Some(ForeseenRoll::AtUse)
         && let Some((_, _, tape)) = &search.chosen
         && let [(holder, false)] = &decision.substitute_struck[..]
         && residual_substitute_strike(oracle_frame, holder)
@@ -427,7 +428,7 @@ pub(super) fn with_lookers(
         }
         for event in events {
             if let TraceEvent::AbilityChanged { pokemon, from, .. } = event
-                && *from == pokemon_battle_engine::ids::AbilityId::TRACE
+                && *from == AbilityId::TRACE
                 && !lookers.contains(pokemon)
             {
                 lookers.push(*pokemon);

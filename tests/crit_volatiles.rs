@@ -4,6 +4,7 @@
 //! it never tries a switch No Retreat forbids.
 
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::engine::{CriticalRoll, critical_roll};
 use pokemon_battle_engine::ids::{PokemonId, SideId};
 use pokemon_battle_engine::rules::{CriticalTable, RulesResolver};
@@ -201,14 +202,11 @@ fn no_retreat_traps_its_holder() {
         BattleState::new(vec![a, b.clone()], [side(A), side(B)], 1)
     };
     let free = state_with(a.clone());
-    assert_eq!(
-        pokemon_battle_engine::engine::trapped_by(&free, &rules, A),
-        None
-    );
+    assert_eq!(engine::trapped_by(&free, &rules, A), None);
     a.volatiles.set_marker(VolatileConditionKind::NoRetreat);
     let held = state_with(a);
     assert_eq!(
-        pokemon_battle_engine::engine::trapped_by(&held, &rules, A),
+        engine::trapped_by(&held, &rules, A),
         Some(VolatileConditionKind::NoRetreat)
     );
 }

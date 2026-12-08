@@ -4,7 +4,7 @@
 
 use crate::engine::trace::TraceEvent;
 use crate::ids::{MoveId, PokemonId};
-use crate::state::{CallSource, CallTarget, MoveCall, QueueRequest};
+use crate::state::{CallSource, CallTarget, MoveCall, QueueRequest, VolatileConditionKind};
 
 use super::battle_context::BattleContext;
 use super::error::ConditionApplyError;
@@ -72,8 +72,8 @@ impl BattleContext<'_> {
         // lands, as the chosen move would have had it since the turn began (issues.md I180, the
         // oracle patch's `addVolatile`; DESIGN.md R-M9-32). It lasts to the turn's end.
         let kind = match move_id {
-            MoveId::COUNTER => Some(crate::state::VolatileConditionKind::Counter),
-            MoveId::MIRROR_COAT => Some(crate::state::VolatileConditionKind::MirrorCoat),
+            MoveId::COUNTER => Some(VolatileConditionKind::Counter),
+            MoveId::MIRROR_COAT => Some(VolatileConditionKind::MirrorCoat),
             _ => None,
         };
         if let Some(kind) = kind

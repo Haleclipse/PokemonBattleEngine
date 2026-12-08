@@ -1,13 +1,16 @@
 //! The switch-in stage (Showdown `runSwitch`): each entrant's steps, the `SwitchIn` event, the
 //! newcomer's ability and item, Gen 1-2's status and Metronome glitch on entry.
 
+use crate::effects::SwitchHandler;
+use crate::engine;
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::context::{BattleContext, PendingFaints};
 use crate::engine::execution::PendingExecution;
 use crate::engine::trace::TraceEvent;
-use crate::ids::{PokemonId, SideId};
-use crate::rules::{StatusResidualTiming, SwitchInOrder, ToxicModel};
-use crate::state::{NonVolatileStatus, VolatileConditionKind};
+use crate::engine::{ActionChoice, EffectSource, stats};
+use crate::ids::{MoveId, MoveSlot, PokemonId, SideId};
+use crate::rules::{AnySwitchInReach, StatusResidualTiming, SwitchInOrder, ToxicModel};
+use crate::state::{NonVolatileStatus, SelectedMove, VolatileConditionKind};
 
 impl BattleEngine {
     internal!(
@@ -135,14 +138,10 @@ impl BattleEngine {
         let mut steps: Vec<(i8, usize, u8, Step)> = Vec::new();
         for (index, &pokemon) in entrants.iter().enumerate() {
             let ability_priority = self.state.pokemon(pokemon).map_or(0, |p| {
-                crate::engine::ability_handler(&self.state, &self.rules, p, |b| {
-                    b.switch_in_priority
-                })
+                engine::ability_handler(&self.state, &self.rules, p, |b| b.switch_in_priority)
             });
             let item_priority =
-                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| {
-                    b.switch_in_priority
-                });
+                engine::item_handler(&self.state, &self.rules, pokemon, |b| b.switch_in_priority);
             steps.extend([
                 (0, index, 0, Step::Status),
                 (0, index, 3, Step::SlotHeal),
@@ -158,13 +157,13 @@ impl BattleEngine {
             .active_pokemon()
             .into_iter()
             .filter_map(|pokemon| {
-                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_switch_in)
+                engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_switch_in)
             })
             .map(|(priority, _)| priority)
             .collect();
         any.extend(self.active_pokemon().into_iter().filter_map(|pokemon| {
             let p = self.state.pokemon(pokemon)?;
-            crate::engine::ability_handler(&self.state, &self.rules, p, |b| b.any_switch_in)
+            engine::ability_handler(&self.state, &self.rules, p, |b| b.any_switch_in)
                 .map(|(priority, _)| priority)
         }));
         any.sort_unstable();
@@ -235,24 +234,23 @@ impl BattleEngine {
                 self.state
                     .pokemon_at_position(position, &self.rules.topology)
             });
-        let mut holders: Vec<(PokemonId, u32, u8, crate::effects::SwitchHandler)> = Vec::new();
+        let mut holders: Vec<(PokemonId, u32, u8, SwitchHandler)> = Vec::new();
         for pokemon in self.active_pokemon() {
-            let speed = crate::engine::stats::handler_speed(&self.state, pokemon);
+            let speed = stats::handler_speed(&self.state, pokemon);
             if let Some((own, handler)) = self.state.pokemon(pokemon).and_then(|p| {
-                crate::engine::ability_handler(&self.state, &self.rules, p, |b| b.any_switch_in)
+                engine::ability_handler(&self.state, &self.rules, p, |b| b.any_switch_in)
             }) && (priority == i8::MIN || own == priority)
             {
                 holders.push((pokemon, speed, 0, handler));
             }
-            if !(self.rules.conditions.any_switch_in_reach
-                == crate::rules::AnySwitchInReach::Everyone
+            if !(self.rules.conditions.any_switch_in_reach == AnySwitchInReach::Everyone
                 || entrants.contains(&pokemon)
                 || Some(pokemon) == first_slot)
             {
                 continue;
             }
             if let Some((own, handler)) =
-                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_switch_in)
+                engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_switch_in)
                 && (priority == i8::MIN || own == priority)
             {
                 holders.push((pokemon, speed, 1, handler));
@@ -306,12 +304,12 @@ impl BattleEngine {
     /// which an item Klutz, Embargo or Magic Room suppresses misses (`engine::held_item`).
     fn run_switch_in_item(&mut self, source: PokemonId, as_switch_in: bool) {
         let behavior = if as_switch_in {
-            crate::engine::held_item(&self.state, &self.rules, source).map(|(_, behavior)| behavior)
+            engine::held_item(&self.state, &self.rules, source).map(|(_, behavior)| behavior)
         } else {
             self.state
                 .pokemon(source)
                 .and_then(|pokemon| pokemon.held_item)
-                .map(|item| crate::engine::item_behavior(&self.rules, item))
+                .map(|item| engine::item_behavior(&self.rules, item))
         };
         let Some(handler) = behavior.and_then(|behavior| behavior.switch_in) else {
             return;
@@ -339,7 +337,7 @@ impl BattleEngine {
             self.trace.push(TraceEvent::StatusApplied {
                 target: pokemon_id,
                 status: NonVolatileStatus::Poison,
-                source: crate::engine::EffectSource::Rule,
+                source: EffectSource::Rule,
             });
         }
         let Some(side) = self.state.pokemon(pokemon_id).map(|p| p.side) else {
@@ -384,25 +382,23 @@ impl BattleEngine {
                     && pokemon
                         .move_slots()
                         .get(slot)
-                        .is_some_and(|m| m.move_id == crate::ids::MoveId::METRONOME)
+                        .is_some_and(|m| m.move_id == MoveId::METRONOME)
             });
             if !glitched {
                 continue;
             }
-            self.state.side_mut(side).last_selected_move = Some(crate::state::SelectedMove::Move(
-                crate::ids::MoveId::METRONOME,
-            ));
+            self.state.side_mut(side).last_selected_move =
+                Some(SelectedMove::Move(MoveId::METRONOME));
             let PendingExecution::Turn { actions, .. } = &mut self.pending else {
                 continue;
             };
             let Some(action) = actions.iter_mut().find(|action| {
-                action.actor == foe
-                    && matches!(action.choice, crate::engine::ActionChoice::Move { .. })
+                action.actor == foe && matches!(action.choice, ActionChoice::Move { .. })
             }) else {
                 continue;
             };
-            if let crate::engine::ActionChoice::Move { slot: queued, .. } = &mut action.choice
-                && let Some(metronome) = crate::ids::MoveSlot::new(slot as u8)
+            if let ActionChoice::Move { slot: queued, .. } = &mut action.choice
+                && let Some(metronome) = MoveSlot::new(slot as u8)
             {
                 *queued = metronome;
             }

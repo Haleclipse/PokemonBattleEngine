@@ -2,12 +2,15 @@
 //! stage, and the user's Emergency Exit after it.
 
 use crate::dex::{ResolvedMove, SecondaryTrigger};
+use crate::engine;
 use crate::engine::context::{BattleContext, EffectSource, PendingFaints};
 use crate::engine::damage::{DamageAmount, DamageApplication};
 use crate::engine::move_pipeline::rage::RageHit;
 use crate::engine::move_pipeline::{HitOutcome, MovePipeline};
+use crate::engine::{CureReason, DamageBreakdown, DamageFlags, DamageKind, DamageRequest};
 use crate::ids::PokemonId;
 use crate::rules::{Fraction, RecoilTiming};
+use crate::state::VolatileConditionKind;
 
 use super::damage;
 
@@ -40,12 +43,12 @@ impl MovePipeline<'_> {
             pipeline.roll_focus_band(target);
             let amount = pipeline.focus_item_holds(target, amount, move_def);
             let mut ctx = BattleContext::new(pipeline.state, pipeline.rules, pipeline.trace);
-            ctx.apply_damage(crate::engine::DamageRequest {
+            ctx.apply_damage(DamageRequest {
                 target,
                 amount,
-                kind: crate::engine::DamageKind::Move,
+                kind: DamageKind::Move,
                 source,
-                flags: crate::engine::DamageFlags {
+                flags: DamageFlags {
                     bypass_substitute: move_def.flags.bypass_substitute,
                     spare_one_hp: move_def.behavior.spares_target,
                     instafaint: false,
@@ -56,10 +59,10 @@ impl MovePipeline<'_> {
         };
         let behind_substitute = |pipeline: &Self, target: PokemonId| {
             !move_def.flags.bypass_substitute
-                && pipeline.state.pokemon(target).is_some_and(|p| {
-                    p.volatiles
-                        .contains(crate::state::VolatileConditionKind::Substitute)
-                })
+                && pipeline
+                    .state
+                    .pokemon(target)
+                    .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Substitute))
         };
         let mut outcomes: Vec<Option<HitOutcome>> = vec![None; targets.len()];
 
@@ -100,7 +103,7 @@ impl MovePipeline<'_> {
         }
 
         // 1. Every other target's damage (`getSpreadDamage`), before any of it lands.
-        let damages: Vec<Option<crate::engine::DamageBreakdown>> = targets
+        let damages: Vec<Option<DamageBreakdown>> = targets
             .iter()
             .enumerate()
             .map(|(index, &(target, effectiveness))| {
@@ -207,8 +210,8 @@ impl MovePipeline<'_> {
             let Some(HitOutcome::Damaged { amount, .. }) = outcomes[index] else {
                 continue;
             };
-            if crate::engine::thaws_target_on_hit(self.rules, move_def, picked[index]) {
-                self.thaw(target, crate::engine::CureReason::Thawed);
+            if engine::thaws_target_on_hit(self.rules, move_def, picked[index]) {
+                self.thaw(target, CureReason::Thawed);
             }
             self.run_damaging_hit_reactions(actor, target, move_def, (amount.0, 0), effectiveness);
         }

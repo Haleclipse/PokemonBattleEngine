@@ -4,11 +4,14 @@
 //! Tailwind) — and a move aimed at its user's own side (`runEvent('TryHitSide')`: the partners'
 //! `onAllyTryHitSide`, Sap Sipper).
 
+use crate::dex::ResolvedMove;
+use crate::effects::abilities::{AllyTryHitSideHandler, SideConditionStartHandler};
+use crate::engine;
+use crate::engine::TraceEvent;
 use crate::ids::{PokemonId, SideId};
 use crate::state::SideConditionKind;
 
 use super::BattleContext;
-use crate::engine::TraceEvent;
 
 impl<'a> BattleContext<'a> {
     /// Whether `kind` is up on `side`.
@@ -32,15 +35,11 @@ impl<'a> BattleContext<'a> {
     /// (Aromatherapy): the `AbilityBehavior::ally_try_hit_side` of each standing Pokémon there —
     /// the user's own too (`alliesAndSelf`): Soundproof names a user's own (R-M10-53), Sap
     /// Sipper leaves it out itself (`source === effectState.target`).
-    pub(crate) fn ally_try_hit_side(
-        &mut self,
-        user: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
-    ) {
+    pub(crate) fn ally_try_hit_side(&mut self, user: PokemonId, move_def: &ResolvedMove) {
         let Some(side) = self.side_of(user) else {
             return;
         };
-        let listeners: Vec<(PokemonId, crate::effects::abilities::AllyTryHitSideHandler)> = self
+        let listeners: Vec<(PokemonId, AllyTryHitSideHandler)> = self
             .state
             .side(side)
             .active
@@ -50,7 +49,7 @@ impl<'a> BattleContext<'a> {
             .filter(|pokemon| !self.is_fainted(*pokemon))
             .filter_map(|pokemon| {
                 let ability = self.running_ability(pokemon)?;
-                crate::engine::ability_behavior(self.rules, ability)
+                engine::ability_behavior(self.rules, ability)
                     .ally_try_hit_side
                     .map(|handler| (pokemon, handler))
             })
@@ -66,10 +65,7 @@ impl<'a> BattleContext<'a> {
     pub(crate) fn side_condition_started(&mut self, side: SideId, kind: SideConditionKind) {
         self.trace
             .push(TraceEvent::SideConditionStarted { side, kind });
-        let listeners: Vec<(
-            PokemonId,
-            crate::effects::abilities::SideConditionStartHandler,
-        )> = self
+        let listeners: Vec<(PokemonId, SideConditionStartHandler)> = self
             .state
             .side(side)
             .active
@@ -79,7 +75,7 @@ impl<'a> BattleContext<'a> {
             .filter(|pokemon| !self.is_fainted(*pokemon))
             .filter_map(|pokemon| {
                 let ability = self.running_ability(pokemon)?;
-                crate::engine::ability_behavior(self.rules, ability)
+                engine::ability_behavior(self.rules, ability)
                     .side_condition_start
                     .map(|handler| (pokemon, handler))
             })

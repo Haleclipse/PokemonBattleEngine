@@ -2,8 +2,14 @@
 //! permanent change, the max HP and the forme's ability. The values of each forme come from the
 //! Pokémon's forme book (`PokemonState::formes`), resolved as its team was built.
 
+use crate::dex::{MoveCategory, PokemonType};
+use crate::effects::abilities::StanceChange;
+use crate::effects::items;
+use crate::engine;
+use crate::engine::AbilityChangeLine;
 use crate::engine::trace::TraceEvent;
-use crate::ids::{PokemonId, SpeciesId};
+use crate::ids::{AbilityId, MoveId, PokemonId, SpeciesId};
+use crate::state::{NonVolatileStatus, PokemonTypes, VolatileConditionKind};
 
 use super::ability_end::AbilityEndCause;
 use super::battle_context::BattleContext;
@@ -46,14 +52,14 @@ impl BattleContext<'_> {
         let Some(holder) = self.state.pokemon(pokemon) else {
             return false;
         };
-        if holder.transform.is_some() || crate::engine::species_of(holder) == Some(species) {
+        if holder.transform.is_some() || engine::species_of(holder) == Some(species) {
             return false;
         }
         let Some(forme) = holder.forme_of(species).copied() else {
             return false;
         };
         let own = holder.species.and_then(|own| holder.forme_of(own).copied());
-        let old_ability = crate::engine::raw_ability(holder);
+        let old_ability = engine::raw_ability(holder);
         let (hp_before, max_hp_before) = (holder.hp, holder.max_hp);
         let Some(holder) = self.state.pokemon_mut(pokemon) else {
             return false;
@@ -66,9 +72,7 @@ impl BattleContext<'_> {
         // `setSpecies` sets `weighthg` to the forme's: Gen 6+ Autotomize's lightening goes, as
         // the forme change shows (@pkmn/client drops it at `-formechange`).
         let lightening_gone = self.rules.conditions.forme.resets_autotomize
-            && holder
-                .volatiles
-                .contains(crate::state::VolatileConditionKind::Autotomize);
+            && holder.volatiles.contains(VolatileConditionKind::Autotomize);
         if lightening_gone {
             holder.volatiles.set_autotomize_count(0);
         }
@@ -82,7 +86,7 @@ impl BattleContext<'_> {
         if lightening_gone {
             self.trace.push(TraceEvent::VolatileEnded {
                 target: pokemon,
-                kind: crate::state::VolatileConditionKind::Autotomize,
+                kind: VolatileConditionKind::Autotomize,
                 seen: true,
             });
         }
@@ -136,7 +140,7 @@ impl BattleContext<'_> {
                 pokemon,
                 from: old_ability,
                 to: forme.first_ability,
-                line: crate::engine::AbilityChangeLine::Forme,
+                line: AbilityChangeLine::Forme,
             });
             self.start_ability(pokemon);
         }
@@ -173,7 +177,7 @@ impl BattleContext<'_> {
         }
         self.set_type(
             pokemon,
-            crate::state::PokemonTypes::mono(crate::dex::PokemonType::Normal),
+            PokemonTypes::mono(PokemonType::Normal),
             EffectSource::Rule,
         );
     }
@@ -191,16 +195,16 @@ impl BattleContext<'_> {
         };
         if !own.same_species(SpeciesId::ARCEUS)
             || self.has_transformed(pokemon)
-            || self.raw_ability(pokemon) != crate::ids::AbilityId::MULTITYPE
+            || self.raw_ability(pokemon) != AbilityId::MULTITYPE
         {
             return;
         }
         let Some(item) = self.raw_held_item(pokemon) else {
             return;
         };
-        let forme = crate::engine::item_behavior(self.rules, item)
+        let forme = engine::item_behavior(self.rules, item)
             .plate
-            .map_or(SpeciesId::ARCEUS, crate::effects::items::arceus_forme);
+            .map_or(SpeciesId::ARCEUS, items::arceus_forme);
         // Until it leaves the field (`formeChange(targetForme)`, not permanent): it goes back to
         // its own species on the bench (DESIGN.md R-M8-81).
         self.fix_own_forme(
@@ -214,13 +218,7 @@ impl BattleContext<'_> {
     /// The Rusted Sword's and Shield's Iron Head (`baseMoveSlots[ironHeadIndex]`): the slot's
     /// move becomes the crowned one, its PP the new move's with the slot's PP Ups (Showdown
     /// `calculatePP(move, pokemon.ppUps[i])`, three from the set).
-    pub fn swap_move(
-        &mut self,
-        pokemon: PokemonId,
-        from: crate::ids::MoveId,
-        to: crate::ids::MoveId,
-        max_pp: u8,
-    ) -> bool {
+    pub fn swap_move(&mut self, pokemon: PokemonId, from: MoveId, to: MoveId, max_pp: u8) -> bool {
         let Some(holder) = self.state.pokemon_mut(pokemon) else {
             return false;
         };
@@ -241,7 +239,7 @@ impl BattleContext<'_> {
     /// transformed) changes back to its Land Forme for good, with Natural Cure.
     pub fn freeze_sky_forme(&mut self, pokemon: PokemonId) {
         let sky = self.state.pokemon(pokemon).is_some_and(|holder| {
-            crate::engine::species_of(holder) == Some(SpeciesId::SHAYMIN_SKY)
+            engine::species_of(holder) == Some(SpeciesId::SHAYMIN_SKY)
                 && holder
                     .species
                     .is_some_and(|own| own.same_species(SpeciesId::SHAYMIN))
@@ -251,7 +249,7 @@ impl BattleContext<'_> {
                 pokemon,
                 SpeciesId::SHAYMIN,
                 FormeChangeKind::Permanent,
-                EffectSource::Status(crate::state::NonVolatileStatus::Freeze),
+                EffectSource::Status(NonVolatileStatus::Freeze),
             );
         }
     }
@@ -262,9 +260,9 @@ impl BattleContext<'_> {
     pub fn stance_change(
         &mut self,
         pokemon: PokemonId,
-        stance: crate::effects::abilities::StanceChange,
-        move_id: crate::ids::MoveId,
-        category: crate::dex::MoveCategory,
+        stance: StanceChange,
+        move_id: MoveId,
+        category: MoveCategory,
     ) {
         let Some(holder) = self.state.pokemon(pokemon) else {
             return;
@@ -274,7 +272,7 @@ impl BattleContext<'_> {
         if !holder
             .species
             .is_some_and(|own| own.same_species(stance.shield))
-            || (category == crate::dex::MoveCategory::Status && move_id != stance.shield_move)
+            || (category == MoveCategory::Status && move_id != stance.shield_move)
         {
             return;
         }
@@ -283,7 +281,7 @@ impl BattleContext<'_> {
         } else {
             stance.attack
         };
-        let ability = crate::engine::raw_ability(holder);
+        let ability = engine::raw_ability(holder);
         self.forme_change(
             pokemon,
             forme,
@@ -307,7 +305,7 @@ impl BattleContext<'_> {
         if !holder.species.is_some_and(|own| own.same_species(formes.0)) {
             return;
         }
-        let forme = if crate::engine::species_of(holder) == Some(formes.1) {
+        let forme = if engine::species_of(holder) == Some(formes.1) {
             formes.0
         } else {
             formes.1

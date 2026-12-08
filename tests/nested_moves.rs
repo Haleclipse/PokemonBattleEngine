@@ -9,15 +9,24 @@ mod support_choices;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
-use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
-use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{DeclaredTarget, QuashOrder, ResolvedRules, RulesResolver};
+use pokemon_battle_engine::dex::{
+    DexResolver, MoveCategory, PokemonSet, ResolvedDex, build_pokemon,
+};
+use pokemon_battle_engine::effects::FractionalPriority;
+use pokemon_battle_engine::engine::{
+    ActionChoice, BeforeMoveBlockReason, CanMoveResult, EffectSource, EngineStep, MoveFailReason,
+    PriorityChance, SideChoice, SlotChoice, TraceEvent,
+};
+use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::rules::{
+    DeclaredTarget, QuashOrder, ResolvedRules, RulesResolver, TargetPattern,
+};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
-    BattleState, NonVolatileStatus, PokemonState, SideState, StatusState,
+    BattleRng, BattleState, CallSource, NonVolatileStatus, PokemonState, QueueRequest,
+    RandomOverride, RandomRequestKind, SideState, StatusState, VolatileConditionKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const A: PokemonId = PokemonId(1);
 const B: PokemonId = PokemonId(2);
@@ -92,12 +101,12 @@ impl Arena {
         let actor = self.engine.state().side(side).active[0].unwrap();
         let move_id = self.engine.state().pokemon(actor).unwrap().moves[usize::from(slot)].move_id;
         let target = match self.dex.move_by_id(move_id).unwrap().target {
-            pokemon_battle_engine::rules::TargetPattern::SelectedAny
-            | pokemon_battle_engine::rules::TargetPattern::SelectedAdjacent
-            | pokemon_battle_engine::rules::TargetPattern::SelectedFoe
-            | pokemon_battle_engine::rules::TargetPattern::SelectedAdjacentFoe => Some(
-                DeclaredTarget(self.rules.topology().position(side.other(), 0).unwrap()),
-            ),
+            TargetPattern::SelectedAny
+            | TargetPattern::SelectedAdjacent
+            | TargetPattern::SelectedFoe
+            | TargetPattern::SelectedAdjacentFoe => Some(DeclaredTarget(
+                self.rules.topology().position(side.other(), 0).unwrap(),
+            )),
             _ => None,
         };
         SideChoice {
@@ -181,25 +190,14 @@ fn mycelium_might_delays_status_moves_and_ignores_abilities_there() {
         |_| {},
     );
     let pokemon = arena.engine.state().pokemon(A).unwrap();
-    let handlers = pokemon_battle_engine::engine::ability_handlers(
-        arena.engine.state(),
-        &arena.rules,
-        pokemon,
-    );
+    let handlers = engine::ability_handlers(arena.engine.state(), &arena.rules, pokemon);
     assert_eq!(
         handlers.fractional_priority,
-        Some(pokemon_battle_engine::effects::FractionalPriority::DelayStatus)
+        Some(FractionalPriority::DelayStatus)
     );
     let modified = |move_id: MoveId| {
         let def = arena.dex.move_by_id(move_id).unwrap();
-        pokemon_battle_engine::engine::modified_move(
-            arena.engine.state(),
-            &arena.rules,
-            A,
-            def,
-            false,
-        )
-        .0
+        engine::modified_move(arena.engine.state(), &arena.rules, A, def, false).0
     };
     assert!(modified(MoveId::SPORE).ignores_ability);
     assert!(!modified(MoveId::MUD_SHOT).ignores_ability);
@@ -298,7 +296,7 @@ fn after_you_needs_a_move_still_to_come() {
         event,
         TraceEvent::MoveFailed {
             actor,
-            reason: pokemon_battle_engine::engine::MoveFailReason::Condition(_),
+            reason: MoveFailReason::Condition(_),
             ..
         } if *actor == A
     )));
@@ -338,7 +336,7 @@ fn after_you_needs_a_move_still_to_come() {
     assert!(arena.events(start).iter().any(|event| matches!(
         event,
         TraceEvent::QueueChangeRequested {
-            request: pokemon_battle_engine::state::QueueRequest::Prioritize(actor),
+            request: QueueRequest::Prioritize(actor),
         } if *actor == C
     )));
 }
@@ -355,9 +353,9 @@ fn mycelium_might_keeps_quick_claw_quiet_for_status_moves() {
         set("Snorlax", &["Tackle"], "Thick Fat"),
         |_| {},
     );
-    type Ask = (PokemonId, pokemon_battle_engine::engine::PriorityChance);
+    type Ask = (PokemonId, PriorityChance);
     let asked: RefCell<Vec<Ask>> = RefCell::new(Vec::new());
-    let roll = |actor: PokemonId, chance: pokemon_battle_engine::engine::PriorityChance| {
+    let roll = |actor: PokemonId, chance: PriorityChance| {
         asked.borrow_mut().push((actor, chance));
         true
     };
@@ -367,7 +365,7 @@ fn mycelium_might_keeps_quick_claw_quiet_for_status_moves() {
         !asked
             .borrow()
             .iter()
-            .any(|(_, chance)| *chance == pokemon_battle_engine::engine::PriorityChance::QuickClaw),
+            .any(|(_, chance)| *chance == PriorityChance::QuickClaw),
         "a Mycelium Might status move asked for a Quick Claw roll"
     );
 
@@ -379,7 +377,7 @@ fn mycelium_might_keeps_quick_claw_quiet_for_status_moves() {
         asked
             .borrow()
             .iter()
-            .any(|(_, chance)| *chance == pokemon_battle_engine::engine::PriorityChance::QuickClaw)
+            .any(|(_, chance)| *chance == PriorityChance::QuickClaw)
     );
 }
 
@@ -402,7 +400,7 @@ fn queue_moves_fail_in_singles() {
                 event,
                 TraceEvent::MoveFailed {
                     actor,
-                    reason: pokemon_battle_engine::engine::MoveFailReason::Condition(_),
+                    reason: MoveFailReason::Condition(_),
                     ..
                 } if *actor == A
             )),
@@ -462,8 +460,8 @@ fn a_sleeping_pokemon_snores_through_its_before_move() {
             event,
             TraceEvent::BeforeMoveResolved {
                 actor,
-                result: pokemon_battle_engine::engine::CanMoveResult::Blocked(
-                    pokemon_battle_engine::engine::BeforeMoveBlockReason::Sleep
+                result: CanMoveResult::Blocked(
+                    BeforeMoveBlockReason::Sleep
                 ),
                 ..
             } if *actor == A
@@ -587,12 +585,8 @@ fn a_called_move_is_not_the_last_move() {
         );
         // Pin the draw: the place of Psychic in this generation's own candidate table — Swift
         // where the user knows Psychic and the generation leaves its own moves out (Gen 2).
-        let candidates = pokemon_battle_engine::engine::metronome_candidates(
-            arena.engine.state(),
-            &arena.rules,
-            &arena.dex,
-            A,
-        );
+        let candidates =
+            engine::metronome_candidates(arena.engine.state(), &arena.rules, &arena.dex, A);
         let (index, called) = [MoveId::PSYCHIC, MoveId::SWIFT]
             .into_iter()
             .find_map(|called| {
@@ -603,19 +597,12 @@ fn a_called_move_is_not_the_last_move() {
             })
             .expect("a plain metronome move");
         let mut snapshot = arena.engine.snapshot();
-        snapshot.state.rng = pokemon_battle_engine::state::BattleRng::with_semantic_tape(
+        snapshot.state.rng = BattleRng::with_semantic_tape(
             1,
-            vec![pokemon_battle_engine::state::RandomOverride::range(
-                pokemon_battle_engine::state::RandomRequestKind::Sample,
-                index,
-            )],
+            vec![RandomOverride::range(RandomRequestKind::Sample, index)],
         );
-        arena.engine = pokemon_battle_engine::BattleEngine::restore(
-            arena.rules.clone(),
-            arena.dex.clone(),
-            snapshot,
-        )
-        .unwrap();
+        arena.engine =
+            BattleEngine::restore(arena.rules.clone(), arena.dex.clone(), snapshot).unwrap();
         let start = arena.turn(0, 0);
         let used: Vec<MoveId> = arena
             .events(start)
@@ -653,23 +640,16 @@ fn an_encored_metronome_misses_its_user_in_the_air() {
             pokemon[0].volatiles.set_encore(MoveId::METRONOME, 3);
         },
     );
-    let candidates = pokemon_battle_engine::engine::metronome_candidates(
-        arena.engine.state(),
-        &arena.rules,
-        &arena.dex,
-        A,
-    );
+    let candidates =
+        engine::metronome_candidates(arena.engine.state(), &arena.rules, &arena.dex, A);
     let bounce = candidates
         .iter()
         .position(|id| *id == MoveId::BOUNCE)
         .expect("Bounce is a Metronome move") as u16;
     edit_state(&mut arena, |state| {
-        state.rng = pokemon_battle_engine::state::BattleRng::with_semantic_tape(
+        state.rng = BattleRng::with_semantic_tape(
             1,
-            vec![pokemon_battle_engine::state::RandomOverride::range(
-                pokemon_battle_engine::state::RandomRequestKind::Sample,
-                bounce,
-            )],
+            vec![RandomOverride::range(RandomRequestKind::Sample, bounce)],
         );
     });
     arena.turn(0, 0);
@@ -680,7 +660,7 @@ fn an_encored_metronome_misses_its_user_in_the_air() {
             .pokemon(A)
             .unwrap()
             .volatiles
-            .contains(pokemon_battle_engine::state::VolatileConditionKind::TwoTurnMove)
+            .contains(VolatileConditionKind::TwoTurnMove)
     );
     let start = arena.turn(0, 0);
     let used: Vec<MoveId> = arena
@@ -810,21 +790,13 @@ fn mirror_move_tables_follow_the_generation() {
         set("Snorlax", &["Chatter", "Tackle"], "Thick Fat"),
         |_| {},
     );
-    let chatter = record(
-        &arena,
-        MoveId::CHATTER,
-        pokemon_battle_engine::dex::MoveCategory::Special,
-    );
+    let chatter = record(&arena, MoveId::CHATTER, MoveCategory::Special);
     edit_state(&mut arena, |state| {
         state.pokemon_mut(A).unwrap().history.attacked_by = vec![chatter];
         state.pokemon_mut(B).unwrap().last_move = Some(MoveId::CHATTER);
     });
     assert_eq!(taken(&arena), None);
-    let tackled = record(
-        &arena,
-        MoveId::TACKLE,
-        pokemon_battle_engine::dex::MoveCategory::Physical,
-    );
+    let tackled = record(&arena, MoveId::TACKLE, MoveCategory::Physical);
     edit_state(&mut arena, |state| {
         state.pokemon_mut(A).unwrap().history.attacked_by = vec![tackled];
         state.pokemon_mut(B).unwrap().last_move = Some(MoveId::TACKLE);
@@ -906,7 +878,7 @@ fn magic_coat_reflects_once_and_ends_by_generation() {
             )),
             "{generation:?}: the Thunder Wave was not reflected"
         );
-        let used: Vec<(MoveId, Option<pokemon_battle_engine::state::CallSource>)> = arena
+        let used: Vec<(MoveId, Option<CallSource>)> = arena
             .events(start)
             .iter()
             .filter_map(|event| match event {
@@ -925,9 +897,7 @@ fn magic_coat_reflects_once_and_ends_by_generation() {
                 (MoveId::MAGIC_COAT, None),
                 (
                     MoveId::THUNDER_WAVE,
-                    Some(pokemon_battle_engine::state::CallSource::Move(
-                        MoveId::MAGIC_COAT
-                    ))
+                    Some(CallSource::Move(MoveId::MAGIC_COAT))
                 )
             ],
             "{generation:?}"
@@ -1008,7 +978,7 @@ fn magic_bounce_reflects_and_plain_moves_pass() {
             .pokemon(A)
             .unwrap()
             .volatiles
-            .contains(pokemon_battle_engine::state::VolatileConditionKind::GastroAcid)
+            .contains(VolatileConditionKind::GastroAcid)
     );
     let start = arena.turn(0, 1);
     assert!(
@@ -1104,7 +1074,7 @@ fn snatch_steals_a_flagged_move_once() {
         event,
         TraceEvent::MoveUsed {
             actor,
-            called_by: Some(pokemon_battle_engine::state::CallSource::Move(MoveId::SNATCH)),
+            called_by: Some(CallSource::Move(MoveId::SNATCH)),
             ..
         } if *actor == A
     )));
@@ -1296,7 +1266,7 @@ fn me_first_takes_the_queued_move_and_boosts_by_generation() {
         event,
         TraceEvent::MoveFailed {
             actor,
-            reason: pokemon_battle_engine::engine::MoveFailReason::Condition(_),
+            reason: MoveFailReason::Condition(_),
             ..
         } if *actor == A
     )));
@@ -1459,18 +1429,12 @@ fn gen1_mimic_draws_from_the_slots() {
     // Both harden (no accuracy roll); Clefable's Mimic then draws slot 0 (Tackle).
     let _ = arena.turn(1, 1);
     let mut snapshot = arena.engine.snapshot();
-    snapshot.state.rng = pokemon_battle_engine::state::BattleRng::with_semantic_tape(
+    snapshot.state.rng = BattleRng::with_semantic_tape(
         1,
         vec![
             // Gen 1's moves roll accuracy first (Harden hits), then Mimic draws slot 0.
-            pokemon_battle_engine::state::RandomOverride::bool(
-                pokemon_battle_engine::state::RandomRequestKind::Accuracy,
-                true,
-            ),
-            pokemon_battle_engine::state::RandomOverride::range(
-                pokemon_battle_engine::state::RandomRequestKind::Sample,
-                0,
-            ),
+            RandomOverride::bool(RandomRequestKind::Accuracy, true),
+            RandomOverride::range(RandomRequestKind::Sample, 0),
         ],
     );
     arena.engine = BattleEngine::restore(arena.rules.clone(), arena.dex.clone(), snapshot).unwrap();
@@ -1657,8 +1621,7 @@ fn the_pledge_side_conditions() {
         set("Snorlax", &["Harden", "Tackle"], "Thick Fat"),
         |_| {},
     );
-    let speed_before =
-        pokemon_battle_engine::engine::effective_speed(arena.engine.state(), &arena.rules, A);
+    let speed_before = engine::effective_speed(arena.engine.state(), &arena.rules, A);
     edit_state(&mut arena, |state| {
         state
             .side_mut(SideId::P1)
@@ -1669,8 +1632,7 @@ fn the_pledge_side_conditions() {
             .conditions
             .set_timed(S::FirePledge, 4);
     });
-    let speed_after =
-        pokemon_battle_engine::engine::effective_speed(arena.engine.state(), &arena.rules, A);
+    let speed_after = engine::effective_speed(arena.engine.state(), &arena.rules, A);
     assert!(
         speed_after * 4 <= speed_before,
         "Grass Pledge did not quarter the Speed ({speed_before} → {speed_after})"
@@ -1678,15 +1640,9 @@ fn the_pledge_side_conditions() {
     // Water Pledge doubles the side's secondary chances.
     let ice_beam = arena.dex.move_by_id(MoveId::ICE_BEAM).cloned().unwrap();
     let chance = |arena: &Arena| {
-        pokemon_battle_engine::engine::modified_move(
-            arena.engine.state(),
-            &arena.rules,
-            A,
-            &ice_beam,
-            false,
-        )
-        .0
-        .secondaries[0]
+        engine::modified_move(arena.engine.state(), &arena.rules, A, &ice_beam, false)
+            .0
+            .secondaries[0]
             .chance
             .basis_points()
     };
@@ -1776,7 +1732,7 @@ fn dancer_dances_along_after_a_dance() {
         TraceEvent::MoveUsed {
             actor,
             move_id: MoveId::QUIVER_DANCE,
-            called_by: Some(CallSource::Ability(pokemon_battle_engine::ids::AbilityId::DANCER)),
+            called_by: Some(CallSource::Ability(AbilityId::DANCER)),
             ..
         } if *actor == A
     )));
@@ -2031,38 +1987,18 @@ fn a_dancer_dances_at_the_same_foe() {
     // target would be a `RandomTarget` draw, a kind the tape has none of — the engine's own
     // request fails the plan assert (`rng.rs`), which is this test's signal.
     let mut snapshot = arena.engine.snapshot();
-    snapshot.state.rng = pokemon_battle_engine::state::BattleRng::with_semantic_tape(
+    snapshot.state.rng = BattleRng::with_semantic_tape(
         1,
         vec![
             // The order draws its speed ties first (marked optional: the engine may ask for
             // fewer); the plan's damage roll follows.
-            pokemon_battle_engine::state::RandomOverride::raw(
-                pokemon_battle_engine::state::RandomRequestKind::SpeedTie,
-                1,
-            )
-            .optional(),
-            pokemon_battle_engine::state::RandomOverride::raw(
-                pokemon_battle_engine::state::RandomRequestKind::SpeedTie,
-                1,
-            )
-            .optional(),
-            pokemon_battle_engine::state::RandomOverride::bool(
-                pokemon_battle_engine::state::RandomRequestKind::Critical,
-                false,
-            )
-            .optional(),
-            pokemon_battle_engine::state::RandomOverride::range(
-                pokemon_battle_engine::state::RandomRequestKind::DamageRoll,
-                100,
-            )
-            .optional(),
+            RandomOverride::raw(RandomRequestKind::SpeedTie, 1).optional(),
+            RandomOverride::raw(RandomRequestKind::SpeedTie, 1).optional(),
+            RandomOverride::bool(RandomRequestKind::Critical, false).optional(),
+            RandomOverride::range(RandomRequestKind::DamageRoll, 100).optional(),
             // A wrong implementation would draw a random target here (the first foe, Snorlax);
             // the engine that keeps the dance's target never asks.
-            pokemon_battle_engine::state::RandomOverride::range(
-                pokemon_battle_engine::state::RandomRequestKind::RandomTarget,
-                0,
-            )
-            .optional(),
+            RandomOverride::range(RandomRequestKind::RandomTarget, 0).optional(),
         ],
     );
     arena.engine = BattleEngine::restore(arena.rules.clone(), arena.dex.clone(), snapshot).unwrap();
@@ -2093,7 +2029,7 @@ fn a_dancer_dances_at_the_same_foe() {
         event,
         TraceEvent::DamageApplied {
             target,
-            source: pokemon_battle_engine::engine::EffectSource::Move { pokemon, move_id },
+            source: EffectSource::Move { pokemon, move_id },
             ..
         } if *target == D && *pokemon == A && *move_id == MoveId::REVELATION_DANCE
     )));
@@ -2101,7 +2037,7 @@ fn a_dancer_dances_at_the_same_foe() {
         event,
         TraceEvent::DamageApplied {
             target,
-            source: pokemon_battle_engine::engine::EffectSource::Move { pokemon, move_id },
+            source: EffectSource::Move { pokemon, move_id },
             ..
         } if *target == B && *pokemon == A && *move_id == MoveId::REVELATION_DANCE
     )));
@@ -2150,7 +2086,7 @@ fn a_dancer_falls_back_to_the_original_user() {
         event,
         TraceEvent::DamageApplied {
             target,
-            source: pokemon_battle_engine::engine::EffectSource::Move { pokemon, move_id },
+            source: EffectSource::Move { pokemon, move_id },
             ..
         } if *target == D && *pokemon == A && *move_id == MoveId::REVELATION_DANCE
     )));
@@ -2158,7 +2094,7 @@ fn a_dancer_falls_back_to_the_original_user() {
         event,
         TraceEvent::DamageApplied {
             target,
-            source: pokemon_battle_engine::engine::EffectSource::Move { pokemon, move_id },
+            source: EffectSource::Move { pokemon, move_id },
             ..
         } if *target == B && *pokemon == A && *move_id == MoveId::REVELATION_DANCE
     )));

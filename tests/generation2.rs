@@ -7,7 +7,9 @@
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
+use pokemon_battle_engine::dex::{
+    DexResolver, PokemonSet, ResolvedDex, ResolvedMove, build_pokemon,
+};
 use pokemon_battle_engine::engine::{
     ActionChoice, BattleRequest, EngineStep, SecondaryRoll, SideChoice, SlotChoice, TraceEvent,
     accuracy_roll, secondary_roll,
@@ -18,8 +20,8 @@ use pokemon_battle_engine::rules::{
 };
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
-    BattleRng, NonVolatileStatus, PokemonState, RandomOverride, RandomRequestKind, SideState,
-    StatusState, VolatileConditionKind,
+    BattleRng, BattleState, NonVolatileStatus, PokemonState, RandomOverride, RandomRequestKind,
+    SideState, StatusState, VolatileConditionKind,
 };
 
 const A: PokemonId = PokemonId(1);
@@ -66,11 +68,7 @@ fn singles(
         side.active[0] = Some(team[0]);
         side
     };
-    let state = pokemon_battle_engine::state::BattleState::new(
-        pokemon,
-        [side(vec![A, C]), side(vec![B, D])],
-        1,
-    );
+    let state = BattleState::new(pokemon, [side(vec![A, C]), side(vec![B, D])], 1);
     let mut engine = BattleEngine::try_new(rules.clone(), dex.clone(), state).unwrap();
     engine.run_lead_switch_ins();
     Arena { rules, dex, engine }
@@ -187,7 +185,7 @@ fn gen_2_chances_are_bytes_and_skip_some_secondaries() {
     // Body Slam's 30 % paralysis: 76 / 256; Dynamic Punch's declared 100 % confusion still
     // rolls (255 / 256); Ice Beam's freeze never rolls against an Ice type (Cloyster).
     let body_slam = move_def(0);
-    let secondary = |m: &pokemon_battle_engine::dex::ResolvedMove| m.secondaries[0];
+    let secondary = |m: &ResolvedMove| m.secondaries[0];
     assert_eq!(
         secondary_roll(state, rules, A, B, &body_slam, &secondary(&body_slam)),
         SecondaryRoll::Chance(76, 256)

@@ -1,7 +1,9 @@
 //! Rage (DESIGN.md §15.19): the user's flag and what the hits it takes build, as `RageRules`
 //! has them.
 
-use crate::engine::{EffectSource, StatChangeCause, StatChangeRequest, TraceEvent};
+use crate::engine::{
+    EffectSource, StatChangeCause, StatChangeRequest, StatChangeResult, TraceEvent,
+};
 use crate::ids::PokemonId;
 use crate::rules::RageEnd;
 use crate::state::{Stat, VolatileConditionKind};
@@ -61,7 +63,7 @@ impl<'a> BattleContext<'a> {
                 source: EffectSource::Volatile(VolatileConditionKind::Rage),
                 cause: StatChangeCause::Rule,
             }),
-            crate::engine::StatChangeResult::Applied { .. }
+            StatChangeResult::Applied { .. }
         )
     }
 

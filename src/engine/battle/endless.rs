@@ -2,6 +2,7 @@
 //! DESIGN.md §45.7): Gen 1's no-progress tie, the turn limit, and Endless Battle Clause.
 
 use crate::dex::PokemonType;
+use crate::engine;
 use crate::engine::context::RESTORATIVE_BERRIES;
 use crate::engine::{BattleEndRule, TraceEvent, trapped_at_turn_end};
 use crate::ids::{AbilityId, MoveId, SideId};
@@ -61,8 +62,7 @@ impl BattleEngine {
             let foes = self.party(side.other());
             let foes_all_ghosts = foes.iter().all(|foe| {
                 foe.is_fainted()
-                    || crate::engine::types_of(&self.state, &self.rules, foe)
-                        .contains(PokemonType::Ghost)
+                    || engine::types_of(&self.state, &self.rules, foe).contains(PokemonType::Ghost)
             });
             let foes_all_transform = foes
                 .iter()

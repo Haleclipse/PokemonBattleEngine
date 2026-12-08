@@ -1,10 +1,13 @@
 //! `BattleContext`'s side of a user fainting by its own move (DESIGN.md §30.4): the faint itself
 //! and Damp.
 
+use crate::engine;
+use crate::engine::{EffectSource, TraceEvent, stats};
 use crate::ids::{MoveId, PokemonId, SideId};
+use crate::rules::ResolvedRules;
+use crate::state::{BattleState, RandomRequestKind, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::{EffectSource, TraceEvent};
 
 impl<'a> BattleContext<'a> {
     /// Showdown `battle.faint(pokemon)` (a `selfdestruct` move, Final Gambit's
@@ -40,7 +43,7 @@ impl<'a> BattleContext<'a> {
         if started {
             self.trace.push(TraceEvent::VolatileStarted {
                 target: pokemon,
-                kind: crate::state::VolatileConditionKind::PerishSong,
+                kind: VolatileConditionKind::PerishSong,
             });
         }
         started
@@ -48,10 +51,9 @@ impl<'a> BattleContext<'a> {
 
     /// Whether `pokemon` is counting down to Perish Song.
     pub fn perishing(&self, pokemon: PokemonId) -> bool {
-        self.state.pokemon(pokemon).is_some_and(|p| {
-            p.volatiles
-                .contains(crate::state::VolatileConditionKind::PerishSong)
-        })
+        self.state
+            .pokemon(pokemon)
+            .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::PerishSong))
     }
 
     /// Whether an active Pokémon's Damp is in force (Showdown `onAny…` handlers: the active,
@@ -63,28 +65,22 @@ impl<'a> BattleContext<'a> {
 
 /// The active Pokémon whose Damp is in force, with their handler speed, in the field's order
 /// (Showdown's `onAny…` handlers: the active, not fainted Pokémon).
-pub fn damp_holders(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-) -> Vec<(PokemonId, u32)> {
+pub fn damp_holders(state: &BattleState, rules: &ResolvedRules) -> Vec<(PokemonId, u32)> {
     [SideId::P1, SideId::P2]
         .into_iter()
         .flat_map(|side| state.side(side).active.iter().flatten().copied())
         .filter(|id| {
             state.pokemon(*id).is_some_and(|p| {
-                !p.is_fainted() && crate::engine::ability_handler(state, rules, p, |b| b.damp)
+                !p.is_fainted() && engine::ability_handler(state, rules, p, |b| b.damp)
             })
         })
-        .map(|id| (id, crate::engine::stats::handler_speed(state, id)))
+        .map(|id| (id, stats::handler_speed(state, id)))
         .collect()
 }
 
 /// The fastest active Pokémon whose Damp is in force, if any (asking, not stopping a move: no
 /// draw).
-pub(crate) fn damp_holder(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-) -> Option<PokemonId> {
+pub(crate) fn damp_holder(state: &BattleState, rules: &ResolvedRules) -> Option<PokemonId> {
     damp_holders(state, rules)
         .into_iter()
         .min_by_key(|(_, speed)| std::cmp::Reverse(*speed))
@@ -96,18 +92,13 @@ pub(crate) fn damp_holder(
 /// names it — the user's own Damp too, after a faster one's (R-M11-35). Holders sharing a handler
 /// speed are shuffled: each draws a `SpeedTie`, in the field's order, as Snatch's do — a Ditto
 /// transformed into a Poliwhirl ties with it (R-M11-173).
-pub(crate) fn damp_stopper(
-    state: &mut crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-) -> Option<PokemonId> {
+pub(crate) fn damp_stopper(state: &mut BattleState, rules: &ResolvedRules) -> Option<PokemonId> {
     let holders = damp_holders(state, rules);
     let mut keyed: Vec<(PokemonId, u32, u64)> = holders
         .iter()
         .map(|&(id, speed)| {
             let tie = if holders.iter().filter(|(_, other)| *other == speed).count() > 1 {
-                state
-                    .rng
-                    .next_u64_for(crate::state::RandomRequestKind::SpeedTie)
+                state.rng.next_u64_for(RandomRequestKind::SpeedTie)
             } else {
                 0
             };

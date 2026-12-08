@@ -4,9 +4,11 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
+use pokemon_battle_engine::dex::{
+    DexResolver, MoveCategory, PokemonSet, ResolvedDex, build_pokemon,
+};
 use pokemon_battle_engine::engine::ability_running;
-use pokemon_battle_engine::ids::{AbilityId, PokemonId, SideId};
+use pokemon_battle_engine::ids::{AbilityId, MoveId, PokemonId, SideId};
 use pokemon_battle_engine::rules::{ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{ActiveMove, BattleState, SideState};
@@ -48,8 +50,8 @@ fn battle(
 fn ignoring(state: &mut BattleState) {
     state.active_move = Some(ActiveMove {
         user: USER,
-        move_id: pokemon_battle_engine::ids::MoveId::TACKLE,
-        category: pokemon_battle_engine::dex::MoveCategory::Physical,
+        move_id: MoveId::TACKLE,
+        category: MoveCategory::Physical,
         ignores_ability: true,
         stellar_boosted: false,
         z_powered: false,

@@ -1,12 +1,12 @@
 //! Lock-On and Mind Reader (Showdown `lockon`; DESIGN.md §15.14): the lock as the move sets it,
 //! and whose moves it lets through.
 
+use crate::engine::{ConditionApplyError, TraceEvent, two_turn};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::{LockOnModel, ResolvedRules, SemiInvulnerableKind};
 use crate::state::{BattleState, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::{ConditionApplyError, TraceEvent};
 
 /// Showdown `lockon`'s `duration`: the turn it is set and the next.
 pub(crate) const LOCK_ON_TURNS: u8 = 2;
@@ -54,7 +54,7 @@ pub(crate) fn lock_on_reaches(
     match rules.conditions.lock_on.model {
         LockOnModel::OnUser => true,
         LockOnModel::OnTarget => !state.pokemon(target).is_some_and(|p| {
-            crate::engine::two_turn::hiding(p) == Some(SemiInvulnerableKind::Flying)
+            two_turn::hiding(p) == Some(SemiInvulnerableKind::Flying)
                 && matches!(
                     move_id,
                     MoveId::EARTHQUAKE | MoveId::FISSURE | MoveId::MAGNITUDE

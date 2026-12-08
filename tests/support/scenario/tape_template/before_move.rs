@@ -2,9 +2,12 @@
 //! Snatch's ties, Bide's release, and the Focus Band roll of the user's own damage.
 
 use pokemon_battle_engine::dex::{ResolvedDex, ResolvedMove};
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::engine::two_turn;
-use pokemon_battle_engine::ids::{MoveId, PokemonId};
-use pokemon_battle_engine::rules::ResolvedRules;
+use pokemon_battle_engine::ids::{ItemId, MoveId, PokemonId};
+use pokemon_battle_engine::rules::{
+    DefrostUser, RechargeCheck, ResolvedRules, TargetPattern, ThawTiming,
+};
 use pokemon_battle_engine::spec::Generation;
 use pokemon_battle_engine::state::{
     BattleState, BideState, NonVolatileStatus, PokemonState, RandomOverride, RandomRequestKind,
@@ -39,8 +42,7 @@ pub(super) fn before_move_ends(
     //    11 over `frz`'s 10; Gen 1's freeze never thaws on its own): it asks nothing. Gen 3-4
     //    on the cartridge check it after sleep and freeze (issues.md I66): step 2.
     if cant == Some("recharge")
-        && rules.conditions().recharge_check
-            != pokemon_battle_engine::rules::RechargeCheck::AfterSleepAndFreeze
+        && rules.conditions().recharge_check != RechargeCheck::AfterSleepAndFreeze
     {
         return true;
     }
@@ -73,21 +75,15 @@ pub(super) fn before_move_ends(
                 // The engine says whether a thaw is rolled here (Gen 2: in the residual; a
                 // `defrost` move from Gen 5: no roll).
                 let rolls = match move_def {
-                    Some(m) => {
-                        pokemon_battle_engine::engine::freeze_thaw_rolls(state, rules, actor, m)
-                    }
-                    None => {
-                        rules.status().lifecycle.thaw_timing
-                            == pokemon_battle_engine::rules::ThawTiming::BeforeMove
-                    }
+                    Some(m) => engine::freeze_thaw_rolls(state, rules, actor, m),
+                    None => rules.status().lifecycle.thaw_timing == ThawTiming::BeforeMove,
                 };
                 if rolls {
                     tape.push(Some(RandomOverride::bool(RandomRequestKind::Thaw, thawed)));
                 }
-                let defrost_moves = move_def.is_some_and(|m| {
-                    pokemon_battle_engine::engine::defrost_move_for(state, rules, actor, m)
-                }) && rules.status().lifecycle.defrost_user
-                    != pokemon_battle_engine::rules::DefrostUser::Never;
+                let defrost_moves = move_def
+                    .is_some_and(|m| engine::defrost_move_for(state, rules, actor, m))
+                    && rules.status().lifecycle.defrost_user != DefrostUser::Never;
                 if !thawed && !defrost_moves {
                     return true;
                 }
@@ -162,7 +158,7 @@ pub(super) fn before_move_ends(
         }
     }
     // 4. Full paralysis.
-    if pokemon_battle_engine::engine::rolls_full_paralysis(state, rules, pokemon) {
+    if engine::rolls_full_paralysis(state, rules, pokemon) {
         let fully = cant == Some("par");
         tape.push(Some(RandomOverride::bool(
             RandomRequestKind::FullParalysis,
@@ -187,7 +183,7 @@ pub(super) fn before_move_ends(
     if oracle.failed
         && oracle.called.is_empty()
         && let Some(def) = move_def
-        && pokemon_battle_engine::engine::choice_lock_refuses(state, rules, actor, def.id)
+        && engine::choice_lock_refuses(state, rules, actor, def.id)
     {
         return true;
     }
@@ -208,7 +204,7 @@ pub(super) fn plan_called_target(
     }) && called_at_random(rules, dex, called.from.as_deref())
         && let Some(def) = move_def
         && let Some(user) = who_to_id(state, &called.user)
-        && let Some(candidates) = pokemon_battle_engine::engine::random_retarget_candidates(
+        && let Some(candidates) = engine::random_retarget_candidates(
             state,
             rules,
             user,
@@ -249,7 +245,7 @@ pub(super) fn stopped_at_try_move(
                 .as_ref()
                 .and_then(|who| who_to_id(state, who))
         {
-            let holders = pokemon_battle_engine::engine::damp_holders(state, rules);
+            let holders = engine::damp_holders(state, rules);
             for &(id, speed) in &holders {
                 if holders.iter().filter(|(_, other)| *other == speed).count() > 1 {
                     let rank = if id == named { 2 } else { 1 };
@@ -290,9 +286,7 @@ pub(super) fn plan_snatch(
                     && state
                         .active_position(pokemon.id(), rules.topology())
                         .is_some()
-                    && pokemon
-                        .volatiles
-                        .contains(pokemon_battle_engine::state::VolatileConditionKind::Snatch)
+                    && pokemon.volatiles.contains(VolatileConditionKind::Snatch)
             })
             .map(|pokemon| (pokemon.id(), state.handler_speed(pokemon.id())))
             .collect();
@@ -343,7 +337,7 @@ pub(super) fn plan_bide_release(
     let Some(mut release) = dex.move_by_id(MoveId::BIDE).cloned() else {
         return;
     };
-    release.target = pokemon_battle_engine::rules::TargetPattern::SelectedAdjacent;
+    release.target = TargetPattern::SelectedAdjacent;
     // Whom the release went at: the Pokémon it damaged, missed, or that was immune to it
     // (Wonder Guard on a Gen 3 target the random retarget drew, R-M8-105) — or whose
     // Substitute took it, no HP commit (R-M10-3).
@@ -363,10 +357,9 @@ pub(super) fn plan_bide_release(
     let target = match source {
         Some(source) => Some(source),
         None => {
-            let candidates = pokemon_battle_engine::engine::random_retarget_candidates(
-                state, rules, actor, &release, None,
-            )
-            .unwrap_or_default();
+            let candidates =
+                engine::random_retarget_candidates(state, rules, actor, &release, None)
+                    .unwrap_or_default();
             if candidates.len() > 1 {
                 let index = struck
                     .and_then(|target| candidates.iter().position(|c| *c == target))
@@ -406,9 +399,7 @@ pub(super) fn plan_bide_release(
         let mut staged = StagedTape::new(false);
         // Focus Band against the release, as against any hit (R196, I38): Gen 3-4 roll it
         // on the hit; elsewhere only a release that would knock the holder out does.
-        if pokemon_battle_engine::engine::held_item_id(state, rules, target)
-            == Some(pokemon_battle_engine::ids::ItemId::FOCUS_BAND)
-        {
+        if engine::held_item_id(state, rules, target) == Some(ItemId::FOCUS_BAND) {
             let held = oracle
                 .focus_band_held
                 .iter()
@@ -422,7 +413,7 @@ pub(super) fn plan_bide_release(
         }
         if release.flags.contact
             && state.pokemon(target).is_some_and(|p| {
-                pokemon_battle_engine::engine::ability_handlers(state, rules, p)
+                engine::ability_handlers(state, rules, p)
                     .contact_status
                     .is_some()
             })
@@ -482,9 +473,7 @@ pub(in crate::support::scenario) fn self_focus_band(
     actor: PokemonId,
     oracle: &ActionOracle,
 ) -> Option<RandomOverride> {
-    if pokemon_battle_engine::engine::held_item_id(state, rules, actor)
-        != Some(pokemon_battle_engine::ids::ItemId::FOCUS_BAND)
-    {
+    if engine::held_item_id(state, rules, actor) != Some(ItemId::FOCUS_BAND) {
         return None;
     }
     let held = oracle

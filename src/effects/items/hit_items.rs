@@ -7,10 +7,10 @@
 use crate::dex::MoveCategory;
 use crate::engine::{
     AfterHit, AfterHitHandler, BattleContext, DamageAmount, DamageFlags, DamageKind, DamageRequest,
-    DamagingHit, DamagingHitReactionHandler, EffectSource, OrderedHandler, StatChangeCause,
-    StatChangeRequest,
+    DamagingHit, DamagingHitReactionHandler, EffectSource, OrderedHandler, StatChangeBlockReason,
+    StatChangeCause, StatChangeRequest, StatChangeResult,
 };
-use crate::ids::{AbilityId, MoveId, PokemonId};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use crate::rules::{BerryHeal, Fraction};
 use crate::state::Stat;
 
@@ -87,7 +87,7 @@ fn use_on_hit(ctx: &mut BattleContext<'_>, hit: DamagingHit) {
 pub(super) fn use_for_boosts(
     ctx: &mut BattleContext<'_>,
     holder: PokemonId,
-    item: crate::ids::ItemId,
+    item: ItemId,
     boosts: &[(Stat, i8)],
 ) {
     if ctx.consume_item(holder).is_none() {
@@ -216,8 +216,8 @@ pub fn use_after_a_sound_move(ctx: &mut BattleContext<'_>, holder: PokemonId) {
 pub(super) fn adrenaline_orb(
     ctx: &mut BattleContext<'_>,
     holder: PokemonId,
-    request: crate::engine::StatChangeRequest,
-    result: crate::engine::StatChangeResult,
+    request: StatChangeRequest,
+    result: StatChangeResult,
 ) {
     let intimidate = matches!(
         request.source,
@@ -230,9 +230,7 @@ pub(super) fn adrenaline_orb(
         || request.stat != Stat::Attack
         || matches!(
             result,
-            crate::engine::StatChangeResult::Blocked(
-                crate::engine::StatChangeBlockReason::NoChange
-            )
+            StatChangeResult::Blocked(StatChangeBlockReason::NoChange)
         )
         || ctx.stage(holder, Stat::Speed) >= 6
         || ctx.is_fainted(holder)
@@ -251,7 +249,7 @@ pub(super) fn adrenaline_orb(
 pub fn use_blunder_policy(ctx: &mut BattleContext<'_>, holder: PokemonId, move_id: MoveId) {
     if !ctx
         .held_item(holder)
-        .is_some_and(|(item, _)| item == crate::ids::ItemId::BLUNDER_POLICY)
+        .is_some_and(|(item, _)| item == ItemId::BLUNDER_POLICY)
         || ctx.is_fainted(holder)
         || ctx.consume_item(holder).is_none()
     {

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use pokemon_battle_engine::dex::{Nature, PokemonSet, StatSpread};
+use pokemon_battle_engine::dex::{Nature, PokemonSet, PokemonType, StatSpread};
 use pokemon_battle_engine::format::{Stats, TeamSet};
 use pokemon_battle_engine::spec::Generation;
 use pokemon_battle_engine::state::Gender;
@@ -137,10 +137,7 @@ impl ScenarioSet {
                 "N" => Some(Gender::Genderless),
                 _ => None,
             }),
-            tera_type: self
-                .tera_type
-                .as_deref()
-                .and_then(pokemon_battle_engine::dex::PokemonType::from_name),
+            tera_type: self.tera_type.as_deref().and_then(PokemonType::from_name),
             dynamax_level: self.dynamax_level.unwrap_or(10),
             hp_type: None,
         }

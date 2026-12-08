@@ -3,22 +3,21 @@
 //! — which come from the generation's snapshot: a switch-in runs without a resolved dex at hand.
 //! Shared by the engine and the replay driver.
 
+use crate::data::MoveSnapshot;
 use crate::dex::PokemonType;
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedRules;
 use crate::state::BattleState;
+use crate::{data, engine};
 
-fn move_facts(
-    rules: &ResolvedRules,
-    move_id: MoveId,
-) -> Option<&'static crate::data::MoveSnapshot> {
-    crate::data::snapshot(rules.generation)
+fn move_facts(rules: &ResolvedRules, move_id: MoveId) -> Option<&'static MoveSnapshot> {
+    data::snapshot(rules.generation)
         .moves
         .iter()
         .find(|row| row.eid == move_id.0)
 }
 
-fn ohko(row: &crate::data::MoveSnapshot) -> bool {
+fn ohko(row: &MoveSnapshot) -> bool {
     row.other
         .get("ohko")
         .is_some_and(|value| !value.is_null() && value != &serde_json::Value::Bool(false))
@@ -47,7 +46,7 @@ pub fn anticipates(state: &BattleState, rules: &ResolvedRules, holder: PokemonId
     let Some(pokemon) = state.pokemon(holder) else {
         return false;
     };
-    let types = crate::engine::types_of(state, rules, pokemon);
+    let types = engine::types_of(state, rules, pokemon);
     foes(state, holder).into_iter().any(|foe| {
         let Some(user) = state.pokemon(foe) else {
             return false;

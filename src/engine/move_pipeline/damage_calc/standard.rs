@@ -2,17 +2,25 @@
 //! generation's formula — Gen 1-2's, a cartridge's, or the modern one through every modifier —
 //! with the resist berry, Tera Shell and the effectiveness the hit's reactions read.
 
-use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
-use crate::effects;
+use crate::dex::{FixedDamage, MoveCategory, MultiHit, PokemonType, ResolvedMove, Retaliation};
 use crate::effects::moves::BasePower;
 use crate::engine::damage::{DamageBreakdown, FinalDamageModifier};
 use crate::engine::modifier::{ModifierDescriptor, ModifierSource};
+use crate::engine::move_pipeline::hit_gate;
 use crate::engine::move_pipeline::pipeline::MovePipeline;
 use crate::engine::trace::TraceEvent;
-use crate::engine::{damage, environment, stats};
-use crate::ids::PokemonId;
-use crate::rules::{DamageAlgorithm, DamageBonusStage, DamageModifierKind, Fraction};
-use crate::state::{NonVolatileStatus, RandomRequestKind};
+use crate::engine::{
+    BattleContext, DefensiveStat, OffensiveStat, Stat, damage, environment, screens, stats,
+    two_turn,
+};
+use crate::ids::{AbilityId, MoveId, PokemonId, SpeciesId};
+use crate::rules::{
+    DamageAlgorithm, DamageBonusStage, DamageModifierKind, FlashFireBoost, Fraction,
+    MetronomeRules, TargetPattern,
+};
+use crate::spec::Generation;
+use crate::state::{NonVolatileStatus, RandomRequestKind, VolatileConditionKind};
+use crate::{effects, engine};
 
 impl<'a> MovePipeline<'a> {
     /// The target's resist berry (`onSourceModifyDamage`): a hit of its type — super effective
@@ -25,17 +33,17 @@ impl<'a> MovePipeline<'a> {
         type_effectiveness: Fraction,
     ) -> bool {
         self.state.pokemon(target).is_some_and(|pokemon| {
-            crate::engine::item_handler(self.state, self.rules, target, |b| b.weakening_berry)
-                .is_some_and(|berry| {
+            engine::item_handler(self.state, self.rules, target, |b| b.weakening_berry).is_some_and(
+                |berry| {
                     move_def.move_type == berry.move_type
                         && (!berry.super_effective_only
                             || type_effectiveness.numerator > type_effectiveness.denominator)
-                })
-                && !(pokemon
-                    .volatiles
-                    .contains(crate::state::VolatileConditionKind::Substitute)
-                    && !move_def.flags.bypass_substitute)
-        }) && crate::engine::BattleContext::new(self.state, self.rules, self.trace)
+                },
+            ) && !(pokemon
+                .volatiles
+                .contains(VolatileConditionKind::Substitute)
+                && !move_def.flags.bypass_substitute)
+        }) && BattleContext::new(self.state, self.rules, self.trace)
             .eat_item(target)
             .is_some()
     }
@@ -49,8 +57,7 @@ impl<'a> MovePipeline<'a> {
         move_def: &ResolvedMove,
         effectiveness: Fraction,
     ) -> Fraction {
-        if !crate::engine::move_pipeline::hit_gate::tera_shell_holds(self.state, self.rules, target)
-        {
+        if !hit_gate::tera_shell_holds(self.state, self.rules, target) {
             return effectiveness;
         }
         if self.hit <= 1 {
@@ -60,18 +67,12 @@ impl<'a> MovePipeline<'a> {
         if self.tera_shell_resisted.contains(&target) {
             return Fraction::new(1, 2);
         }
-        if !crate::engine::move_pipeline::hit_gate::tera_shell_resists(
-            self.state,
-            self.rules,
-            target,
-            move_def,
-            effectiveness,
-        ) {
+        if !hit_gate::tera_shell_resists(self.state, self.rules, target, move_def, effectiveness) {
             return effectiveness;
         }
         self.trace.push(TraceEvent::AbilityActivated {
             source: target,
-            ability: crate::ids::AbilityId::TERA_SHELL,
+            ability: AbilityId::TERA_SHELL,
         });
         self.tera_shell_resisted.push(target);
         Fraction::new(1, 2)
@@ -100,42 +101,36 @@ impl<'a> MovePipeline<'a> {
         type_effectiveness: Fraction,
     ) -> DamageBreakdown {
         // Psywave draws its damage in place of the formula (Showdown `damageCallback`).
-        if move_def.fixed_damage == Some(crate::dex::FixedDamage::Psywave) {
+        if move_def.fixed_damage == Some(FixedDamage::Psywave) {
             let level = self.state.pokemon(actor).map_or(1, |p| p.level);
-            let (min, max) = crate::engine::psywave_range(self.rules, level);
-            let roll = self.state.rng.range_inclusive_for(
-                crate::state::RandomRequestKind::DamageRoll,
-                min,
-                max,
-            );
-            let amount = crate::engine::psywave_damage(self.rules, level, roll);
+            let (min, max) = engine::psywave_range(self.rules, level);
+            let roll = self
+                .state
+                .rng
+                .range_inclusive_for(RandomRequestKind::DamageRoll, min, max);
+            let amount = engine::psywave_damage(self.rules, level, roll);
             return self.fixed_damage_breakdown(actor, target, move_def, amount);
         }
         // Gen 2-3 Future Sight / Doom Desire (§15.22): the damage computed at use, its random
         // factor drawn as it strikes.
-        if let Some(crate::dex::FixedDamage::Foreseen(base)) = move_def.fixed_damage {
+        if let Some(FixedDamage::Foreseen(base)) = move_def.fixed_damage {
             let amount = self.foreseen_damage(base);
             return self.fixed_damage_breakdown(actor, target, move_def, amount);
         }
         // Gen 1 Counter (§15.8): twice the battle's last damage, or it fails (0).
         if self.rules.conditions.retaliation.gen1_last_damage
-            && move_def.fixed_damage
-                == Some(crate::dex::FixedDamage::Retaliation(
-                    crate::dex::Retaliation::Counter,
-                ))
+            && move_def.fixed_damage == Some(FixedDamage::Retaliation(Retaliation::Counter))
         {
-            let amount =
-                crate::engine::gen1_counter_damage(self.state, self.dex, target).unwrap_or(0);
+            let amount = engine::gen1_counter_damage(self.state, self.dex, target).unwrap_or(0);
             return self.fixed_damage_breakdown(actor, target, move_def, amount);
         }
         // Fixed damage and one-hit KOs return before the critical-hit check (Showdown
         // `getDamage`): no critical hit, no random roll, no modifier.
-        if let Some(amount) =
-            crate::engine::fixed_damage(self.state, self.rules, actor, target, move_def)
+        if let Some(amount) = engine::fixed_damage(self.state, self.rules, actor, target, move_def)
         {
             // Final Gambit's `damageCallback` knocks its user out as it takes the damage.
-            if move_def.fixed_damage == Some(crate::dex::FixedDamage::UserHp) {
-                crate::engine::BattleContext::new(self.state, self.rules, self.trace)
+            if move_def.fixed_damage == Some(FixedDamage::UserHp) {
+                BattleContext::new(self.state, self.rules, self.trace)
                     .faint_by_own_move(actor, move_def.id);
             }
             return self.fixed_damage_breakdown(actor, target, move_def, amount);
@@ -144,13 +139,10 @@ impl<'a> MovePipeline<'a> {
         // (`-activate|user|move: Beat Up|[of] member`) — unless the format keeps the party's
         // names (Beat Up Nicknames Mod, Gen 3-4).
         let nicknamed = self.rules.clauses.beat_up_nicknames_mod
-            && matches!(
-                self.rules.generation(),
-                crate::spec::Generation::Gen3 | crate::spec::Generation::Gen4
-            );
+            && matches!(self.rules.generation(), Generation::Gen3 | Generation::Gen4);
         if !nicknamed && self.beat_up_stats(target, move_def).is_some() {
             let member = self.hit_member();
-            crate::engine::BattleContext::new(self.state, self.rules, self.trace).move_activated(
+            BattleContext::new(self.state, self.rules, self.trace).move_activated(
                 actor,
                 move_def.id,
                 member,
@@ -176,8 +168,8 @@ impl<'a> MovePipeline<'a> {
         let actor_ability = self
             .state
             .pokemon(actor)
-            .and_then(|pokemon| crate::engine::ability_running(self.state, self.rules, pokemon));
-        let actor_item = crate::engine::held_item_id(self.state, self.rules, actor);
+            .and_then(|pokemon| engine::ability_running(self.state, self.rules, pokemon));
+        let actor_item = engine::held_item_id(self.state, self.rules, actor);
 
         // Showdown `getDamage` runs the critical-hit check before the BasePower event (a
         // participant may roll: Fickle Beam).
@@ -208,7 +200,7 @@ impl<'a> MovePipeline<'a> {
                         !boosted.contains(&move_def.move_type)
                     }
                     Some((Some(_), _)) => self.state.pokemon(actor).is_some_and(|pokemon| {
-                        crate::engine::types_of(self.state, self.rules, pokemon)
+                        engine::types_of(self.state, self.rules, pokemon)
                             .contains(move_def.move_type)
                     }),
                     _ => false,
@@ -218,7 +210,7 @@ impl<'a> MovePipeline<'a> {
                 if tera_applies
                     && power.0 < 60
                     && move_def.priority <= 0
-                    && move_def.multi_hit == crate::dex::MultiHit::Single
+                    && move_def.multi_hit == MultiHit::Single
                     && !variable_power
                 {
                     BasePower(60)
@@ -240,11 +232,11 @@ impl<'a> MovePipeline<'a> {
         // the order (R-M10-65).
         let mut offense_participants =
             self.offense_participants(actor, target, move_def, actor_ability, actor_item);
-        crate::engine::sort_by_showdown_priority(&mut offense_participants);
+        engine::sort_by_showdown_priority(&mut offense_participants);
         let rules = self.rules;
         let on_stat = |descriptor: &ModifierDescriptor| {
             matches!(descriptor.source, ModifierSource::AbilityInstance { ability, .. }
-                if crate::engine::ability_behavior(rules, ability).offense_on_stat)
+                if engine::ability_behavior(rules, ability).offense_on_stat)
         };
 
         let mut stat = base_offense.0;
@@ -258,18 +250,18 @@ impl<'a> MovePipeline<'a> {
             } else {
                 chain = damage::chain_modifiers(chain, modifier);
             }
-            let value = crate::engine::OffensiveStat(damage::showdown_modify(stat, chain));
+            let value = OffensiveStat(damage::showdown_modify(stat, chain));
             if let ModifierSource::AbilityInstance { .. } = descriptor.source {
                 after_ability = value;
             }
             offense_applications.push((descriptor, before, value.0));
         }
-        let mut offense = crate::engine::OffensiveStat(damage::showdown_modify(stat, chain));
+        let mut offense = OffensiveStat(damage::showdown_modify(stat, chain));
         // Gen 3-4 Beat Up (its volatile's `ModifyAtk` / `ModifySpA` at priority -101, modifier
         // reset to 1): the member's base Attack, whatever came before.
         let beat_up = self.beat_up_stats(target, move_def);
         if let Some((attack, _, _)) = beat_up {
-            offense = crate::engine::OffensiveStat(attack);
+            offense = OffensiveStat(attack);
         }
         if actor_ability.is_none() {
             after_ability = base_offense;
@@ -299,28 +291,28 @@ impl<'a> MovePipeline<'a> {
         // Showdown `ModifyDef` / `ModifySpD` on the stat the move reads, chained in priority
         // order and applied once with `modify`.
         let mut defense_participants = self.defense_participants(actor, target, move_def);
-        crate::engine::sort_by_showdown_priority(&mut defense_participants);
+        engine::sort_by_showdown_priority(&mut defense_participants);
         let chain = defense_participants
             .iter()
             .fold(4096, |chain, (_, modifier)| {
                 damage::chain_modifiers(chain, *modifier)
             });
-        defense = crate::engine::DefensiveStat(damage::showdown_modify(defense.0, chain));
+        defense = DefensiveStat(damage::showdown_modify(defense.0, chain));
         // Gen 3-4 Explosion / Self-Destruct: the Defense after its modifiers, halved.
         let defends_with_defense = match move_def.stat_sources.defense_stat {
-            Some(stat) => stat == crate::engine::Stat::Defense,
+            Some(stat) => stat == Stat::Defense,
             None => move_def.category == MoveCategory::Physical,
         };
         if move_def.behavior.halves_defense
             && self.rules.conditions.self_faint.explosion_halves_defense
             && defends_with_defense
         {
-            defense = crate::engine::DefensiveStat((defense.0 / 2).max(1));
+            defense = DefensiveStat((defense.0 / 2).max(1));
         }
         // Gen 3-4 Beat Up (`onFoeModifyDef` / `onFoeModifySpD`, priority -101): the target's
         // base Defense.
         if let Some((_, _, base_defense)) = beat_up {
-            defense = crate::engine::DefensiveStat(base_defense);
+            defense = DefensiveStat(base_defense);
         }
         self.trace.push(TraceEvent::DefensiveStatResolved {
             actor,
@@ -345,7 +337,7 @@ impl<'a> MovePipeline<'a> {
         // one-time per-type boost, then `onModifySTAB` (Adaptability, DESIGN.md §44.1).
         let stab_modifier = match self.state.pokemon(actor) {
             Some(pokemon) => {
-                let multiplier = crate::engine::stab_modifier(
+                let multiplier = engine::stab_modifier(
                     self.state,
                     self.rules,
                     pokemon,
@@ -362,8 +354,8 @@ impl<'a> MovePipeline<'a> {
                         active.stellar_boosted = true;
                     }
                     let stellar_move =
-                        crate::engine::species_of(self.state.pokemon(actor).expect("the actor"))
-                            == Some(crate::ids::SpeciesId::TERAPAGOS_STELLAR);
+                        engine::species_of(self.state.pokemon(actor).expect("the actor"))
+                            == Some(SpeciesId::TERAPAGOS_STELLAR);
                     if !stellar_move
                         && let Some(pokemon) = self.state.pokemon_mut(actor)
                         && !pokemon.stellar_boosted_types.contains(&move_def.move_type)
@@ -385,7 +377,7 @@ impl<'a> MovePipeline<'a> {
         let spread_applied = move_def.is_spread
             && target_count > 1
             && (!self.rules.damage.spread_only_foes
-                || move_def.target == crate::rules::TargetPattern::AllAdjacentFoes);
+                || move_def.target == TargetPattern::AllAdjacentFoes);
         let spread = if spread_applied {
             self.rules.damage.spread_modifier
         } else {
@@ -406,7 +398,7 @@ impl<'a> MovePipeline<'a> {
         let burn_exempt = (self.rules.damage.move_can_ignore_burn
             && move_def.behavior.ignores_burn_drop)
             || actor_ability.is_some_and(|ability| {
-                crate::engine::ability_behavior(self.rules, ability).ignores_burn_drop
+                engine::ability_behavior(self.rules, ability).ignores_burn_drop
             });
         let burn_applied = move_def.category == MoveCategory::Physical
             && !burn_exempt
@@ -437,7 +429,7 @@ impl<'a> MovePipeline<'a> {
         // Gust / Twister against a Pokémon in the air, Earthquake / Magnitude against one
         // underground; the user's Life Orb; Expert Belt on a super-effective hit.
         let hiding_bonus = self.state.pokemon(target).map_or(Fraction::ONE, |t| {
-            crate::engine::two_turn::damage_bonus(
+            two_turn::damage_bonus(
                 self.rules,
                 self.dex,
                 t,
@@ -454,20 +446,21 @@ impl<'a> MovePipeline<'a> {
             );
         }
         // The target's Minimize (its condition's `onSourceModifyDamage`): a `minimize` move ×2.
-        if crate::engine::minimize_bonus(self.state, self.rules, target, move_def)
+        if engine::minimize_bonus(self.state, self.rules, target, move_def)
             == Some(DamageBonusStage::FinalDamage)
         {
             modify_damage = damage::chain_modifiers(modify_damage, 8192);
         }
         // The target's Glaive Rush (its condition's `onSourceModifyDamage`, §15.20): ×2.
-        if self.state.pokemon(target).is_some_and(|p| {
-            p.volatiles
-                .contains(crate::state::VolatileConditionKind::GlaiveRush)
-        }) {
+        if self
+            .state
+            .pokemon(target)
+            .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::GlaiveRush))
+        {
             modify_damage = damage::chain_modifiers(modify_damage, 8192);
         }
         // The user's Metronome count (its `metronome` condition's `onModifyDamage`, Gen 5+).
-        if let crate::rules::MetronomeRules::Showdown { modifiers } = self.rules.damage.metronome
+        if let MetronomeRules::Showdown { modifiers } = self.rules.damage.metronome
             && let Some((_, count)) = self
                 .state
                 .pokemon(actor)
@@ -480,7 +473,7 @@ impl<'a> MovePipeline<'a> {
         }
         // The user's item (Life Orb; Expert Belt on a super-effective hit).
         if let Some(item) = actor_item
-            && let Some(boost) = crate::engine::item_behavior(self.rules, item).final_damage_boost
+            && let Some(boost) = engine::item_behavior(self.rules, item).final_damage_boost
             && (!boost.only_super_effective
                 || type_effectiveness.numerator > type_effectiveness.denominator)
         {
@@ -488,7 +481,7 @@ impl<'a> MovePipeline<'a> {
         }
         // The user's ability (Sniper on a critical hit, Tinted Lens on a resisted one).
         if let Some(boost) = actor_ability
-            .and_then(|ability| crate::engine::ability_behavior(self.rules, ability).damage_boost)
+            .and_then(|ability| engine::ability_behavior(self.rules, ability).damage_boost)
         {
             let applies = match boost.when {
                 effects::abilities::DamageBoostWhen::Critical => critical.0,
@@ -506,7 +499,7 @@ impl<'a> MovePipeline<'a> {
         // The target's ability (`onSourceModifyDamage`: Filter, Multiscale, Fluffy …).
         if let Some(pokemon) = self.state.pokemon(target)
             && let Some(taken) =
-                crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.damage_taken)
+                engine::ability_handler(self.state, self.rules, pokemon, |b| b.damage_taken)
             && let Some(modifier) = taken.modifier(pokemon, move_def, type_effectiveness)
         {
             modify_damage = damage::chain_modifiers(modify_damage, modifier);
@@ -521,16 +514,14 @@ impl<'a> MovePipeline<'a> {
         // Friend Guard on the target's partners (Showdown `onAnyModifyDamage`, ×0.75).
         for ally in self.active_allies(target) {
             if let Some(modifier) = self.state.pokemon(ally).and_then(|p| {
-                crate::engine::ability_handler(self.state, self.rules, p, |b| {
-                    b.ally_damage_modifier
-                })
+                engine::ability_handler(self.state, self.rules, p, |b| b.ally_damage_modifier)
             }) {
                 modify_damage = damage::chain_modifiers(modify_damage, modifier);
             }
         }
         // A screen on the target's side: Gen 3-4 in `ModifyDamagePhase1`, later last in the
         // ModifyDamage chain (a side's handler has no speed, so it sorts after the Pokémon's).
-        let screen = crate::engine::screens::damage_modifier(
+        let screen = screens::damage_modifier(
             self.state,
             self.rules,
             actor,
@@ -556,7 +547,7 @@ impl<'a> MovePipeline<'a> {
         // hit is halved again and the note used up.
         if self.state.pokemon(target).is_some_and(|pokemon| {
             pokemon.ability_state.berry_weaken
-                && crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.ripen)
+                && engine::ability_handler(self.state, self.rules, pokemon, |b| b.ripen)
         }) && let Some(pokemon) = self.state.pokemon_mut(target)
         {
             pokemon.ability_state.berry_weaken = false;
@@ -564,8 +555,7 @@ impl<'a> MovePipeline<'a> {
         }
         // Gen 3's Flash Fire (the gen4 condition's `onModifyDamagePhase1`), in the same event as
         // the screen.
-        if self.rules.conditions.flash_fire.boost
-            == crate::rules::FlashFireBoost::ModifyDamagePhase1
+        if self.rules.conditions.flash_fire.boost == FlashFireBoost::ModifyDamagePhase1
             && self.flash_fire_boosts(actor, move_def)
         {
             phase1 = damage::chain_modifiers(phase1, 6144);
@@ -684,14 +674,12 @@ impl<'a> MovePipeline<'a> {
         // (`dynamax.onSourceModifyDamage`, DESIGN.md §44.5).
         if matches!(
             move_def.id,
-            crate::ids::MoveId::BEHEMOTH_BLADE
-                | crate::ids::MoveId::BEHEMOTH_BASH
-                | crate::ids::MoveId::DYNAMAX_CANNON
-        ) && self.state.pokemon(target).is_some_and(|pokemon| {
-            pokemon
-                .volatiles
-                .contains(crate::state::VolatileConditionKind::Dynamax)
-        }) {
+            MoveId::BEHEMOTH_BLADE | MoveId::BEHEMOTH_BASH | MoveId::DYNAMAX_CANNON
+        ) && self
+            .state
+            .pokemon(target)
+            .is_some_and(|pokemon| pokemon.volatiles.contains(VolatileConditionKind::Dynamax))
+        {
             final_modifiers.push(FinalDamageModifier::chain(
                 ModifierSource::Rule("Dynamax"),
                 order(DamageModifierKind::ModifyDamage),
@@ -705,9 +693,10 @@ impl<'a> MovePipeline<'a> {
         let priority = self.move_priority(move_def);
         if self.z_powered()
             && move_def.category != MoveCategory::Status
-            && self.state.pokemon(target).is_some_and(|pokemon| {
-                crate::engine::z_broke_protection(self.state, pokemon, priority)
-            })
+            && self
+                .state
+                .pokemon(target)
+                .is_some_and(|pokemon| engine::z_broke_protection(self.state, pokemon, priority))
         {
             final_modifiers.push(FinalDamageModifier::chain(
                 ModifierSource::Rule("ZBroken"),

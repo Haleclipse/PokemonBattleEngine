@@ -1,6 +1,23 @@
 //! `AbilityBehavior`: an ability's typed behavior, the handlers it holds and the data its
 //! fields take (DESIGN.md §25.1).
 
+use crate::dex::{PokemonType, ResolvedMove};
+use crate::effects::items::ItemAfterBoostHandler;
+use crate::effects::moves::BasePowerChainHandler;
+use crate::effects::{FractionalPriority, PriorityBoost, ResidualParticipant, SwitchHandler};
+use crate::engine::{
+    BattleContext, DamageResolutionHandler, DamagingHitReactionHandler, DrainedHeal, EffectSource,
+    ModifyStatChangeHandler, OffensiveStatContext, OrderedHandler, StatChangeRequest,
+    TryHitContext, TryHitResult, TrySetStatusContext, TrySetStatusResult, TryStatChangeHandler,
+};
+use crate::ids::{MoveId, PokemonId, SpeciesId};
+use crate::rules::Fraction;
+use crate::state::{
+    FaintCause, NonVolatileStatus, PokemonState, SideConditionKind, Stat, SwitchInAnnouncement,
+    VolatileConditionKind, WeatherKind,
+};
+use crate::{effects, engine};
+
 use super::berserk::HalfHpBoosts;
 use super::boosts::{
     AbilityBoost, AccuracyBoost, DamageBoost, DamageTaken, MoveEdit, OffenseBoost, SpeedBoost,
@@ -9,59 +26,45 @@ use super::boosts::{
 use super::components::COMPONENTS;
 use super::forme::SelfForme;
 use super::forme_ability::AbsorbingForme;
-use crate::effects;
-use crate::effects::moves::BasePowerChainHandler;
-use crate::effects::{ResidualParticipant, SwitchHandler};
-use crate::engine::{
-    BattleContext, DamageResolutionHandler, DamagingHitReactionHandler, EffectSource,
-    ModifyStatChangeHandler, OffensiveStatContext, OrderedHandler, TryHitContext, TryHitResult,
-    TrySetStatusContext, TrySetStatusResult, TryStatChangeHandler,
-};
-use crate::ids::PokemonId;
-use crate::state::NonVolatileStatus;
 
 pub type TryHitHandler = for<'a> fn(&mut TryHitContext<'a>) -> TryHitResult;
 pub type TrySetStatusHandler = for<'a> fn(&TrySetStatusContext<'a>) -> TrySetStatusResult;
 pub type AfterSetStatusHandler =
     for<'a> fn(&mut BattleContext<'a>, PokemonId, NonVolatileStatus, EffectSource);
 /// Showdown `onAfterBoost`: (holder, the stat change that just moved one of its stages).
-pub type AfterBoostHandler =
-    for<'a> fn(&mut BattleContext<'a>, PokemonId, crate::engine::StatChangeRequest);
+pub type AfterBoostHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId, StatChangeRequest);
 /// Showdown `onAnyAfterSetStatus`: (holder, the Pokémon that got the status, status, source).
 pub type AnyAfterSetStatusHandler =
     for<'a> fn(&mut BattleContext<'a>, PokemonId, PokemonId, NonVolatileStatus, EffectSource);
 /// Showdown `onSideConditionStart`: (holder, the condition that just started on its side).
 pub type SideConditionStartHandler =
-    for<'a> fn(&mut BattleContext<'a>, PokemonId, crate::state::SideConditionKind);
+    for<'a> fn(&mut BattleContext<'a>, PokemonId, SideConditionKind);
 /// Showdown `onAllyTryHitSide`: (holder, the partner using the move, the move) — a move aimed
 /// at the holder's own side by one of its partners.
 pub type AllyTryHitSideHandler =
-    for<'a> fn(&mut BattleContext<'a>, PokemonId, PokemonId, &crate::dex::ResolvedMove);
+    for<'a> fn(&mut BattleContext<'a>, PokemonId, PokemonId, &ResolvedMove);
 /// Showdown `onHit` / `onAfterSubDamage` of the target of a move: (holder, the move's user,
 /// whether the hit was a critical hit).
 pub type TargetHitHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId, PokemonId, bool);
 /// Showdown `onTryBoost` ahead of every other TryBoost handler (Guard Dog's priority 2): `true`
 /// when the handler took the change over (the change is refused).
-pub type TryBoostFirstHandler =
-    for<'a> fn(&mut BattleContext<'a>, crate::engine::StatChangeRequest) -> bool;
+pub type TryBoostFirstHandler = for<'a> fn(&mut BattleContext<'a>, StatChangeRequest) -> bool;
 /// Showdown `onSourceTryHeal`: a heal about to be taken off the holder (a drain, Leech Seed,
 /// Strength Sap); `true` when the handler took it over (the heal is 0).
-pub type SourceTryHealHandler =
-    for<'a> fn(&mut BattleContext<'a>, crate::engine::DrainedHeal) -> bool;
+pub type SourceTryHealHandler = for<'a> fn(&mut BattleContext<'a>, DrainedHeal) -> bool;
 /// Showdown `onAnyFaint`: (holder, who fainted and how) — asked of the active Pokémon as
 /// `faintMessages` reaches a faint.
-pub type AnyFaintHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId, crate::state::FaintCause);
+pub type AnyFaintHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId, FaintCause);
 /// Showdown `onAllyFaint`: (holder, who fainted and how) — asked of the fainted Pokémon's allies
 /// on the field in the same `Faint` event.
-pub type AllyFaintHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId, crate::state::FaintCause);
+pub type AllyFaintHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId, FaintCause);
 /// Showdown `onSourceAfterFaint`: (holder, the last faint of the batch, which the holder caused,
 /// how many fainted in it — `length`).
-pub type SourceAfterFaintHandler =
-    for<'a> fn(&mut BattleContext<'a>, PokemonId, crate::state::FaintCause, i8);
+pub type SourceAfterFaintHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId, FaintCause, i8);
 /// Showdown `onSourceTryPrimaryHit`: the holder's move is about to strike `target`
 /// (Gulp Missile's Surf; DESIGN.md §43.4).
 pub type SourceTryPrimaryHitHandler =
-    for<'a> fn(&mut BattleContext<'a>, PokemonId, PokemonId, &crate::dex::ResolvedMove);
+    for<'a> fn(&mut BattleContext<'a>, PokemonId, PokemonId, &ResolvedMove);
 
 /// Showdown `onModifyAtk` / `onModifySpA`: the 4096-based `chainModify` the handler adds to
 /// the attacking stat's chain, if any.
@@ -102,10 +105,10 @@ pub struct DealtHitStatus {
 /// otherwise (Castform-Sunny / -Rainy / -Snowy, whose numbers are the base forme's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Forecast {
-    pub holder: crate::ids::SpeciesId,
-    pub sun: crate::ids::SpeciesId,
-    pub rain: crate::ids::SpeciesId,
-    pub snow: crate::ids::SpeciesId,
+    pub holder: SpeciesId,
+    pub sun: SpeciesId,
+    pub rain: SpeciesId,
+    pub snow: SpeciesId,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -146,11 +149,11 @@ pub struct AbilityBehavior {
     /// in the damage formula: no callback).
     pub ignores_burn_drop: bool,
     /// Showdown `onImmunity` for a weather: no residual damage from it (Sand Force: sandstorm).
-    pub weather_immunity: Option<crate::state::WeatherKind>,
+    pub weather_immunity: Option<WeatherKind>,
     /// Showdown `onModifyDamage` as data: a ModifyDamage chain participant (Sniper, Tinted Lens).
     pub damage_boost: Option<DamageBoost>,
     /// Showdown `onModifySTAB`: the holder's STAB (Adaptability: ×2).
-    pub stab_modifier: Option<crate::rules::Fraction>,
+    pub stab_modifier: Option<Fraction>,
     /// Showdown `onSourceModifyDamage`: the damage the holder takes (Filter, Multiscale …).
     pub damage_taken: Option<DamageTaken>,
     /// Showdown `onSourceModifyAtk` + `onSourceModifySpA`: the attacking stat of a move aimed at
@@ -188,7 +191,7 @@ pub struct AbilityBehavior {
     /// Showdown `onAnyBasePower` (Dark Aura, Fairy Aura, priority 20): a damaging move of this
     /// type, whoever uses it, gets `AURA_BOOST` — `AURA_BROKEN` while an Aura Break is active —
     /// once, however many holders are active. Its `onStart` only announces it.
-    pub aura: Option<crate::dex::PokemonType>,
+    pub aura: Option<PokemonType>,
     /// Aura Break (`onAnyTryPrimaryHit`): the auras weaken moves instead. Its `onStart` only
     /// announces it.
     pub aura_break: bool,
@@ -196,7 +199,7 @@ pub struct AbilityBehavior {
     /// Ruin abilities, priority 0): that stat of every Pokémon without this ability is `RUIN` in
     /// a damage calculation, once however many holders are active. Its `onStart` only announces
     /// it.
-    pub ruin: Option<crate::state::Stat>,
+    pub ruin: Option<Stat>,
     /// Showdown `onAnyModifyDamage` for hits on the holder's partners (Friend Guard 3072 =
     /// ×0.75), 4096-based, chained into ModifyDamage.
     pub ally_damage_modifier: Option<u32>,
@@ -243,10 +246,10 @@ pub struct AbilityBehavior {
     pub reflects_stat_drops: bool,
     /// Showdown `onTryAddVolatile` returning `null` for these volatiles: they are never added
     /// to the holder (Inner Focus: flinch). The move that tried still rolled its chance.
-    pub blocks_volatiles: &'static [crate::state::VolatileConditionKind],
+    pub blocks_volatiles: &'static [VolatileConditionKind],
     /// Showdown `onFlinch` (Steadfast): a flinch that stops the holder's move raises this stat
     /// by one stage.
-    pub flinch_boost: Option<crate::state::Stat>,
+    pub flinch_boost: Option<Stat>,
     /// Showdown `onModifySecondaries` (Shield Dust): a move hitting the holder loses its
     /// target-directed secondaries, which then roll nothing; user-directed ones stay.
     pub shields_secondaries: bool,
@@ -259,7 +262,7 @@ pub struct AbilityBehavior {
     /// Showdown `onAnyRedirectTarget` (Gen 3 Lightning Rod: `onFoeRedirectTarget`): single-target
     /// moves of this type are pulled onto the holder in doubles (Lightning Rod: Electric, Storm
     /// Drain: Water).
-    pub redirect_type: Option<crate::dex::PokemonType>,
+    pub redirect_type: Option<PokemonType>,
     /// Runs after this ability's `try_hit` refused a move: Lightning Rod / Storm Drain raise
     /// Special Attack, Water Absorb / Volt Absorb restore HP.
     /// Showdown: part of `onTryHit`.
@@ -314,9 +317,9 @@ pub struct AbilityBehavior {
     /// Sturdy's `onTryHit`: one-hit KO moves do not affect the holder (`-immune`).
     pub ohko_immune: bool,
     /// Showdown `onFractionalPriority` (Stall, Quick Draw).
-    pub fractional_priority: Option<crate::effects::FractionalPriority>,
+    pub fractional_priority: Option<FractionalPriority>,
     /// Showdown `onModifyPriority` (Prankster, Gale Wings, Triage).
-    pub modify_priority: Option<crate::effects::PriorityBoost>,
+    pub modify_priority: Option<PriorityBoost>,
     /// Showdown `onModifyType` (Gen 4-6 Normalize: `onModifyMove`): the holder's moves change
     /// type (`engine::modified_move`).
     pub modify_type: Option<TypeChange>,
@@ -360,7 +363,7 @@ pub struct AbilityBehavior {
     /// (`BattleEngine::run_any_switch_in`).
     pub any_switch_in: Option<(i8, SwitchHandler)>,
     /// Showdown `onFoeAfterBoost` (Opportunist): after a foe's stage changed, with what changed.
-    pub foe_after_boost: Option<crate::effects::items::ItemAfterBoostHandler>,
+    pub foe_after_boost: Option<ItemAfterBoostHandler>,
     /// Showdown `onAnyAfterMove` (Opportunist): after any Pokémon's move
     /// (`MovePipeline::any_after_move`).
     pub any_after_move: Option<SwitchHandler>,
@@ -429,7 +432,7 @@ pub struct AbilityBehavior {
     /// Showdown `onEnd` that ends a volatile the ability started (Flash Fire's `flashfire`). An
     /// ability ends here only as its holder leaves the field, which ends the volatile anyway
     /// (it is `noCopy`), so this is the data alone.
-    pub ends_volatile: Option<crate::state::VolatileConditionKind>,
+    pub ends_volatile: Option<VolatileConditionKind>,
     /// Showdown `onSourceTryHeal` (Liquid Ooze): a heal taken off the holder
     /// (`BattleContext::drain_heal`).
     pub source_try_heal: Option<SourceTryHealHandler>,
@@ -451,7 +454,7 @@ pub struct AbilityBehavior {
     pub unnerve: bool,
     /// The kind of switch-in effect it starts, as the Gen 4 cartridge marks it announced
     /// (`StartNewAbility::Unannounced`); data, read in no other generation.
-    pub announces: Option<crate::state::SwitchInAnnouncement>,
+    pub announces: Option<SwitchInAnnouncement>,
     /// Neutralizing Gas (DESIGN.md §41.2): while the holder is on the field every other ability
     /// is set aside (`engine::ignoring_ability`); its `onEnd` starts them again
     /// (`BattleContext::end_ability`).
@@ -471,7 +474,7 @@ pub struct AbilityBehavior {
     pub ripen: bool,
     /// Cheek Pouch (`onEatItem`): once a berry's own effect is over, the holder heals this share
     /// of its HP.
-    pub eaten_berry_heal: Option<crate::rules::Fraction>,
+    pub eaten_berry_heal: Option<Fraction>,
     /// Cud Chew (`onEatItem`; its `onResidual` is its `residual`): a berry the holder eats it
     /// eats again at the second turn's end after (`AbilityState::cud_chew`).
     pub chews_the_cud: bool,
@@ -493,7 +496,7 @@ pub struct AbilityBehavior {
     pub flower_gift: bool,
     /// Desolate Land, Primordial Sea, Delta Stream (`onStart`, `onAnySetWeather`, `onEnd`): the
     /// strong weather the holder sets as it enters and ends as it leaves (DESIGN.md §23.5).
-    pub strong_weather: Option<crate::state::WeatherKind>,
+    pub strong_weather: Option<WeatherKind>,
     /// Forecast (`onStart`, `onWeatherChange`): the holding species takes the forme of the
     /// weather it sees — only these formes' types differ (DESIGN.md §23.6, §43.2).
     pub forecast: Option<Forecast>,
@@ -546,17 +549,17 @@ pub struct AbilityBehavior {
 /// What a forme of the holder refuses (DESIGN.md §43.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FormeGuard {
-    pub forme: crate::ids::SpeciesId,
+    pub forme: SpeciesId,
     pub statuses: &'static [NonVolatileStatus],
-    pub volatiles: &'static [crate::state::VolatileConditionKind],
+    pub volatiles: &'static [VolatileConditionKind],
 }
 
 impl FormeGuard {
     /// Whether the guard holds for `pokemon`: battling as its forme, not by a Transform (Showdown
     /// `target.species.id !== 'miniormeteor' || target.transformed`; Bulbapedia: a Pokémon that
     /// transformed into a Meteor Form Minior is not immune to status conditions, R-M11-93).
-    pub fn holds(self, pokemon: &crate::state::PokemonState) -> bool {
-        pokemon.transform.is_none() && crate::engine::species_of(pokemon) == Some(self.forme)
+    pub fn holds(self, pokemon: &PokemonState) -> bool {
+        pokemon.transform.is_none() && engine::species_of(pokemon) == Some(self.forme)
     }
 }
 
@@ -565,9 +568,9 @@ impl FormeGuard {
 /// changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StanceChange {
-    pub attack: crate::ids::SpeciesId,
-    pub shield: crate::ids::SpeciesId,
-    pub shield_move: crate::ids::MoveId,
+    pub attack: SpeciesId,
+    pub shield: SpeciesId,
+    pub shield_move: MoveId,
 }
 
 /// Showdown `onImmunity` for a status or a volatile (`AbilityBehavior::status_immunity`).
@@ -576,7 +579,7 @@ pub enum StatusImmunity {
     /// Magma Armor: `frz`.
     Status(NonVolatileStatus),
     /// Oblivious: `attract`.
-    Volatile(crate::state::VolatileConditionKind),
+    Volatile(VolatileConditionKind),
 }
 
 /// What an ability's `onUpdate` cures on its holder (`AbilityBehavior::update`).
@@ -592,7 +595,7 @@ pub enum AbilityUpdate {
     CureStatus(&'static [NonVolatileStatus]),
     /// Own Tempo (confusion), Oblivious (infatuation; Gen 6+ Taunt too:
     /// `ConditionRules::oblivious_covers_taunt`): these volatiles end.
-    EndVolatiles(&'static [crate::state::VolatileConditionKind]),
+    EndVolatiles(&'static [VolatileConditionKind]),
 }
 
 /// Showdown `onTryAddVolatile` (the holder) or `onAllyTryAddVolatile` (the holder and its
@@ -600,7 +603,7 @@ pub enum AbilityUpdate {
 /// Pokémon they would go on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VolatileGuard {
-    pub kinds: &'static [crate::state::VolatileConditionKind],
+    pub kinds: &'static [VolatileConditionKind],
     pub allies: bool,
     pub when: VolatileGuardWhen,
 }
@@ -630,7 +633,7 @@ pub enum TrapFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TypeChange {
     pub scope: TypeChangeScope,
-    pub to: crate::dex::PokemonType,
+    pub to: PokemonType,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

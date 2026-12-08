@@ -2,8 +2,11 @@
 //! condition a Pokémon holds with its data (`VolatileCondition`), the states of the conditions
 //! that count (Thrash's rampage, Uproar, Bide), Protect's kinds, `VolatileSet`.
 
-use crate::ids::{ItemId, MoveId, PokemonId, PositionId};
 use serde::{Deserialize, Serialize};
+
+use crate::ids::{ItemId, MoveId, PokemonId, PositionId, SideId};
+use crate::rules::SemiInvulnerableKind;
+use crate::state::Stat;
 
 /// Which protecting move stands behind a `Protect` volatile (Showdown: one volatile each,
 /// never two at once): whether it stops status moves, and what a contact move that it stops
@@ -435,7 +438,7 @@ pub enum VolatileCondition {
         charging: bool,
         #[serde(with = "crate::snapshot::wire")]
         target: Option<PositionId>,
-        hiding: Option<(crate::rules::SemiInvulnerableKind, u8)>,
+        hiding: Option<(SemiInvulnerableKind, u8)>,
     },
     PartiallyTrapped {
         #[serde(with = "crate::snapshot::wire")]
@@ -567,7 +570,7 @@ pub enum VolatileCondition {
     GlaiveRush,
     Truant,
     Invulnerability {
-        kind: crate::rules::SemiInvulnerableKind,
+        kind: SemiInvulnerableKind,
     },
     SkyDrop {
         #[serde(with = "crate::snapshot::wire")]
@@ -622,12 +625,12 @@ pub enum VolatileCondition {
     /// ending leaves be.
     QuarkDrive {
         #[serde(with = "crate::snapshot::wire")]
-        best: crate::state::Stat,
+        best: Stat,
         from_booster: bool,
     },
     Protosynthesis {
         #[serde(with = "crate::snapshot::wire")]
-        best: crate::state::Stat,
+        best: Stat,
         from_booster: bool,
     },
     Yawn {
@@ -635,7 +638,7 @@ pub enum VolatileCondition {
         /// The side of the Pokémon that yawned at it (Showdown `effectState.source`): the
         /// sleep is its doing (Sleep Clause Mod).
         #[serde(with = "crate::snapshot::wire")]
-        source: Option<crate::ids::SideId>,
+        source: Option<SideId>,
     },
     Nightmare,
     HealBlock {

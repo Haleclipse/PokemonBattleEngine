@@ -1,9 +1,12 @@
 //! `tape_template`: the plan of an action's random calls, stage by stage, and what the stages
 //! after the call share (`Planning`).
 
-use pokemon_battle_engine::dex::{ResolvedDex, ResolvedMove};
+use pokemon_battle_engine::dex::{ResolvedDex, ResolvedMove, ZStatusEffect};
+use pokemon_battle_engine::engine;
+use pokemon_battle_engine::engine::STAGED_STATS;
 use pokemon_battle_engine::ids::PokemonId;
 use pokemon_battle_engine::rules::{HitStepOrder, ResolvedRules};
+use pokemon_battle_engine::spec::Generation;
 use pokemon_battle_engine::state::{BattleState, PokemonState, RandomOverride, RandomRequestKind};
 
 use crate::support::scenario::model::{ActionOracle, called_draws};
@@ -61,12 +64,11 @@ pub(in crate::support::scenario) fn tape_template(
     // 0, and the accuracy the move then checks reads them (R-M11-81).
     let z_cleared;
     let state = if oracle.z_status
-        && move_def.is_some_and(|m| {
-            m.z_status == Some(pokemon_battle_engine::dex::ZStatusEffect::ClearNegativeBoost)
-        }) {
+        && move_def.is_some_and(|m| m.z_status == Some(ZStatusEffect::ClearNegativeBoost))
+    {
         let mut cleared = state.clone();
         if let Some(user) = cleared.pokemon_mut(actor) {
-            for stat in pokemon_battle_engine::engine::STAGED_STATS {
+            for stat in STAGED_STATS {
                 if user.stages.get(stat) < 0 {
                     user.stages.set(stat, 0);
                 }
@@ -90,11 +92,7 @@ pub(in crate::support::scenario) fn tape_template(
         .and_then(|name| dex.moves().iter().find(|m| m.name == name))
     {
         let mut spent = state.clone();
-        if pokemon_battle_engine::engine::spend_accuracy_check(
-            &mut spent, rules, actor, actor, caller,
-        )
-        .micle_berry
-        {
+        if engine::spend_accuracy_check(&mut spent, rules, actor, actor, caller).micle_berry {
             micle_spent = spent;
             &micle_spent
         } else {
@@ -126,12 +124,8 @@ pub(in crate::support::scenario) fn tape_template(
     // Gen 3-4 Pursuit striking a Pokémon as it switches out runs without BeforeMove (§15.11):
     // Showdown's gen3 / gen4 Pursuit condition calls `useMove`, not `runMove`. Read from the
     // generation, not the engine's rule table, so that the replay checks the rule.
-    let skips_before_move = oracle.intercepted
-        && matches!(
-            rules.generation(),
-            pokemon_battle_engine::spec::Generation::Gen3
-                | pokemon_battle_engine::spec::Generation::Gen4
-        );
+    let skips_before_move =
+        oracle.intercepted && matches!(rules.generation(), Generation::Gen3 | Generation::Gen4);
     if !skips_before_move
         && before_move_ends(
             &mut tape,
@@ -207,16 +201,9 @@ pub(in crate::support::scenario) fn tape_template(
     let reflected_moves: Vec<Option<ResolvedMove>> = reflections
         .iter()
         .map(|reflection| {
-            move_def.and_then(|def| dex.move_by_id(def.id)).map(|own| {
-                pokemon_battle_engine::engine::modified_move(
-                    state,
-                    rules,
-                    reflection.reflector,
-                    own,
-                    false,
-                )
-                .0
-            })
+            move_def
+                .and_then(|def| dex.move_by_id(def.id))
+                .map(|own| engine::modified_move(state, rules, reflection.reflector, own, false).0)
         })
         .collect();
     let user = actor;
@@ -231,9 +218,8 @@ pub(in crate::support::scenario) fn tape_template(
         .filter(|called| called.user != oracle.user)
         .and_then(|called| who_to_id(state, &called.user));
     let taken_over = taker.zip(move_def).and_then(|(taker, def)| {
-        dex.move_by_id(def.id).map(|own| {
-            pokemon_battle_engine::engine::modified_move(state, rules, taker, own, false).0
-        })
+        dex.move_by_id(def.id)
+            .map(|own| engine::modified_move(state, rules, taker, own, false).0)
     });
     let move_def = taken_over.as_ref().or(move_def);
     let actor = taker.unwrap_or(actor);

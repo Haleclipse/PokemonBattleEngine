@@ -1,12 +1,15 @@
 //! Actions moved up or back: Round, a Pledge, Shell Trap, Instruct's injected action, Quash.
 
+use crate::engine;
+use crate::engine::QueueReorderReason;
 use crate::engine::action::{ActionOrder, ActionStep, QueuedAction};
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::battle::ordering;
 use crate::engine::choice::{ActionChoice, SlotChoice};
 use crate::engine::execution::PendingExecution;
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
+use crate::ids::{MoveId, MoveSlot, PokemonId, PositionId};
+use crate::rules::{DeclaredTarget, QuashOrder};
 
 impl BattleEngine {
     /// Round's `onTry` (Showdown `queue.prioritizeAction`): the next queued action using
@@ -14,7 +17,7 @@ impl BattleEngine {
     /// Gen 8+ re-sort included (its order becomes 3 in Showdown) — and remembers what moved it.
     /// Nothing reads the queue between the `onTry` and the end of the move, so the move reports
     /// it and the queue changes afterwards.
-    pub(in crate::engine::battle) fn prioritize_same_move(&mut self, move_id: crate::ids::MoveId) {
+    pub(in crate::engine::battle) fn prioritize_same_move(&mut self, move_id: MoveId) {
         let state = &self.state;
         let PendingExecution::Turn { actions, .. } = &mut self.pending else {
             return;
@@ -35,7 +38,7 @@ impl BattleEngine {
         action.prioritized_by = Some(move_id);
         actions.insert(0, action);
         self.trace.push(TraceEvent::ActionQueueReordered {
-            reason: crate::engine::QueueReorderReason::Prioritized,
+            reason: QueueReorderReason::Prioritized,
         });
     }
 
@@ -48,9 +51,9 @@ impl BattleEngine {
         &mut self,
         actor: PokemonId,
         slot: usize,
-        target_position: Option<crate::ids::PositionId>,
+        target_position: Option<PositionId>,
     ) {
-        let Some(slot) = crate::ids::MoveSlot::new(slot as u8) else {
+        let Some(slot) = MoveSlot::new(slot as u8) else {
             return;
         };
         if self.state.pokemon(actor).is_none()
@@ -72,7 +75,7 @@ impl BattleEngine {
             actor,
             action: ActionChoice::Move {
                 slot,
-                target: target_position.map(crate::rules::DeclaredTarget),
+                target: target_position.map(DeclaredTarget),
                 mechanic: None,
             },
         };
@@ -93,10 +96,10 @@ impl BattleEngine {
                 actor,
                 choice: ActionChoice::Move {
                     slot,
-                    target: target_position.map(crate::rules::DeclaredTarget),
+                    target: target_position.map(DeclaredTarget),
                     mechanic: None,
                 },
-                step: crate::engine::ActionStep::Act,
+                step: engine::ActionStep::Act,
                 order,
                 prioritized_by: None,
                 instructed: true,
@@ -107,7 +110,7 @@ impl BattleEngine {
             },
         );
         self.trace.push(TraceEvent::ActionQueueReordered {
-            reason: crate::engine::QueueReorderReason::Prioritized,
+            reason: QueueReorderReason::Prioritized,
         });
     }
 
@@ -115,9 +118,9 @@ impl BattleEngine {
     /// `move_id` goes to the front, with `by` (the waiting move) as its `sourceEffect`.
     pub(in crate::engine::battle) fn prioritize_ally_move(
         &mut self,
-        by_move: crate::ids::MoveId,
+        by_move: MoveId,
         by: PokemonId,
-        move_id: crate::ids::MoveId,
+        move_id: MoveId,
     ) {
         let side = self.state.pokemon(by).map(|pokemon| pokemon.side);
         let state = &self.state;
@@ -137,7 +140,7 @@ impl BattleEngine {
         action.prioritized_by = Some(by_move);
         actions.insert(0, action);
         self.trace.push(TraceEvent::ActionQueueReordered {
-            reason: crate::engine::QueueReorderReason::Prioritized,
+            reason: QueueReorderReason::Prioritized,
         });
     }
 
@@ -154,7 +157,7 @@ impl BattleEngine {
         action.order.action_priority = self.rules.action_order.prioritized_action_priority;
         actions.insert(0, action);
         self.trace.push(TraceEvent::ActionQueueReordered {
-            reason: crate::engine::QueueReorderReason::Prioritized,
+            reason: QueueReorderReason::Prioritized,
         });
     }
 
@@ -170,16 +173,16 @@ impl BattleEngine {
             return;
         };
         match quash {
-            crate::rules::QuashOrder::End => {
+            QuashOrder::End => {
                 let action = actions.remove(index);
                 actions.push(action);
             }
-            crate::rules::QuashOrder::LastBracket(priority) => {
+            QuashOrder::LastBracket(priority) => {
                 actions[index].order.action_priority = priority;
             }
         }
         self.trace.push(TraceEvent::ActionQueueReordered {
-            reason: crate::engine::QueueReorderReason::Quashed,
+            reason: QueueReorderReason::Quashed,
         });
     }
 }

@@ -3,9 +3,10 @@
 //! at their foes' TryMove (`AbilityBehavior::blocks_priority_moves`, `engine::priority_guard`);
 //! Anticipation's and Forewarn's announcements as their holder comes in.
 
-use crate::dex::{MoveCategory, PokemonType};
+use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
 use crate::engine::{BattleContext, HitBlockReason, TryHitContext, TryHitResult};
 use crate::ids::{AbilityId, MoveId, PokemonId};
+use crate::state::VolatileConditionKind;
 
 fn refused(by: AbilityId, refuses: bool) -> TryHitResult {
     if refuses {
@@ -37,14 +38,14 @@ pub fn soundproof_side(
     ctx: &mut BattleContext<'_>,
     holder: PokemonId,
     user: PokemonId,
-    move_def: &crate::dex::ResolvedMove,
+    move_def: &ResolvedMove,
 ) {
     if move_def.flags.sound {
         ctx.move_passes_over(
             user,
             holder,
             move_def.id,
-            crate::engine::HitBlockReason::Ability(AbilityId::SOUNDPROOF),
+            HitBlockReason::Ability(AbilityId::SOUNDPROOF),
         );
     }
 }
@@ -57,7 +58,7 @@ pub fn soundproof_side(
 pub fn wonder_guard(ctx: &mut TryHitContext<'_>) -> TryHitResult {
     if ctx.user() == ctx.target()
         || (ctx.move_id() == MoveId::SKY_DROP
-            && !ctx.user_has_volatile(crate::state::VolatileConditionKind::SkyDrop))
+            && !ctx.user_has_volatile(VolatileConditionKind::SkyDrop))
         || ctx.move_category() == MoveCategory::Status
         || ctx.move_type() == PokemonType::Typeless
         || ctx

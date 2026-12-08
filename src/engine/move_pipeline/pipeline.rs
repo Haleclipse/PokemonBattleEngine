@@ -1,10 +1,13 @@
 //! `MovePipeline`: one move's run through the Move Shell and what it carries from stage to
 //! stage, with the builders a caller sets it up with.
 
-use crate::dex::ResolvedDex;
+use crate::dex::{MaxMove, ResolvedDex, ResolvedMove};
+use crate::effects::items::HoldsForTheMove;
+use crate::effects::moves::{DrawnPower, PowerFormula};
+use crate::engine;
 use crate::engine::trace::BattleTrace;
-use crate::ids::{MoveId, PokemonId};
-use crate::rules::ResolvedRules;
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
+use crate::rules::{BeatUpStyle, FuryCutterModel, RageBuild, ResolvedRules};
 use crate::state::BattleState;
 
 use super::action_effects::ActionEffects;
@@ -26,13 +29,13 @@ pub(crate) struct MovePipeline<'a> {
     /// The hits the sequence was decided to have (Showdown `hits`), 1 outside a sequence.
     pub(super) hit_count: u8,
     /// What the move drew as it started (Magnitude's power, Present's power or heal).
-    pub(super) drawn: Option<crate::effects::moves::DrawnPower>,
+    pub(super) drawn: Option<DrawnPower>,
     /// Magnitude's magnitude, said after the move's line (`MagnitudeDrawn`).
     pub(super) magnitude: Option<u8>,
     /// The user's ability that retyped the move and boosts it (`typeChangerBoosted`).
-    pub(super) type_changer: Option<crate::ids::AbilityId>,
+    pub(super) type_changer: Option<AbilityId>,
     /// The move that moved this action up the queue (Showdown `sourceEffect`: Round).
-    pub(super) prioritized_by: Option<crate::ids::MoveId>,
+    pub(super) prioritized_by: Option<MoveId>,
     /// The action's `originalTarget` (`QueuedAction::original_target`), for the outermost move.
     pub(super) original_target: Option<PokemonId>,
     /// The action is one Instruct injected (`QueuedAction::instructed`): the target's extra use,
@@ -76,7 +79,7 @@ pub(crate) struct MovePipeline<'a> {
     pub(super) self_dropped: bool,
     /// The gem this move used up (`ItemBehavior::gem`): the move's own power boost, for its
     /// every hit and target and for nothing after it (issues.md I10).
-    pub(super) gem: Option<crate::ids::ItemId>,
+    pub(super) gem: Option<ItemId>,
     /// Every active Pokémon's HP as the hit loop starts, for the targets' Emergency Exit check
     /// once the move is over (Showdown `hurtThisTurn` + the move's damage).
     pub(super) hp_before_hits: Vec<(PokemonId, u16)>,
@@ -109,7 +112,7 @@ pub(crate) struct MovePipeline<'a> {
     /// move to be used (`spend_z_power`, R-M9-29).
     pub(super) z_power: Option<ZMoveExecution>,
     /// The Max Move this action runs in place of its slot's move (DESIGN.md §44.5).
-    pub(super) max_move: Option<crate::dex::MaxMove>,
+    pub(super) max_move: Option<MaxMove>,
     /// Showdown `maxMove.baseMove`: the move the Max Move above was made from, recorded as the
     /// move's and the battle's last move (DESIGN.md §44.5).
     pub(super) max_base: Option<MoveId>,
@@ -134,8 +137,8 @@ pub(crate) struct MovePipeline<'a> {
 #[derive(Debug, Clone, Copy)]
 pub(in crate::engine) struct ArmedFocusItem {
     pub(super) holder: PokemonId,
-    pub(super) item: crate::ids::ItemId,
-    pub(super) how: crate::effects::items::HoldsForTheMove,
+    pub(super) item: ItemId,
+    pub(super) how: HoldsForTheMove,
     /// It held a hit: a Focus Sash goes after the move.
     pub(super) held: bool,
 }
@@ -249,13 +252,13 @@ impl<'a> MovePipeline<'a> {
     pub(super) fn gen2_damage_multiplier(
         &self,
         actor: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
-    ) -> Option<(crate::ids::MoveId, u32)> {
+        move_def: &ResolvedMove,
+    ) -> Option<(MoveId, u32)> {
         let user = self.state.pokemon(actor)?;
-        if move_def.behavior.power_formula == Some(crate::effects::moves::PowerFormula::FuryCutter)
+        if move_def.behavior.power_formula == Some(PowerFormula::FuryCutter)
             && matches!(
                 self.rules.conditions.fury_cutter.model,
-                crate::rules::FuryCutterModel::Count {
+                FuryCutterModel::Count {
                     damage_stage: true,
                     ..
                 }
@@ -264,9 +267,7 @@ impl<'a> MovePipeline<'a> {
             let count = user.volatiles.fury_cutter().map_or(0, |(count, _)| count);
             return Some((move_def.id, 1 << (count.clamp(1, 5) - 1)));
         }
-        if move_def.behavior.rage
-            && self.rules.conditions.rage.build == crate::rules::RageBuild::Counter
-        {
+        if move_def.behavior.rage && self.rules.conditions.rage.build == RageBuild::Counter {
             return Some((
                 move_def.id,
                 u32::from(user.volatiles.rage().unwrap_or(0)) + 1,
@@ -280,11 +281,9 @@ impl<'a> MovePipeline<'a> {
     pub(super) fn beat_up_stats(
         &self,
         target: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
+        move_def: &ResolvedMove,
     ) -> Option<(u32, u8, u32)> {
-        if !move_def.behavior.beat_up
-            || self.rules.damage.beat_up == crate::rules::BeatUpStyle::Modern
-        {
+        if !move_def.behavior.beat_up || self.rules.damage.beat_up == BeatUpStyle::Modern {
             return None;
         }
         // The member's base Attack: Gen 2 of the species it battles as (`species.baseStats`),
@@ -292,11 +291,11 @@ impl<'a> MovePipeline<'a> {
         // base Defense, of the species it battles as in every generation — a transformed one's
         // (`pokemon.species`; pokeemerald `gBattleMons[gBattlerTarget].species`, pokeplatinum
         // `battleMons[defender].species`).
-        let battling = self.rules.damage.beat_up == crate::rules::BeatUpStyle::Gen2;
+        let battling = self.rules.damage.beat_up == BeatUpStyle::Gen2;
         let base = |pokemon: PokemonId, battling: bool| {
             let pokemon = self.state.pokemon(pokemon)?;
             let species = if battling {
-                crate::engine::species_of(pokemon)
+                engine::species_of(pokemon)
             } else {
                 pokemon.species
             };
@@ -320,7 +319,7 @@ impl<'a> MovePipeline<'a> {
     }
 
     /// The move runs as an action another move moved up the queue (Round).
-    pub(crate) fn with_prioritized_by(mut self, move_id: Option<crate::ids::MoveId>) -> Self {
+    pub(crate) fn with_prioritized_by(mut self, move_id: Option<MoveId>) -> Self {
         self.prioritized_by = move_id;
         self
     }
@@ -372,7 +371,7 @@ impl<'a> MovePipeline<'a> {
 
     /// The action runs this Max Move instead of its slot's move (Showdown `runMove`'s `maxMove`
     /// option, DESIGN.md §44.5).
-    pub(crate) fn with_max_move(mut self, max_move: crate::dex::MaxMove) -> Self {
+    pub(crate) fn with_max_move(mut self, max_move: MaxMove) -> Self {
         self.max_base = Some(max_move.base);
         self.max_move = Some(max_move);
         self.z_powered = true;

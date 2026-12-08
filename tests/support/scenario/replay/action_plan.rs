@@ -2,8 +2,9 @@
 //! drags, the plan's tail, and the targets its hits struck.
 
 use pokemon_battle_engine::dex::ResolvedMove;
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::engine::BattleSnapshot;
-use pokemon_battle_engine::ids::{MoveId, PokemonId, SideId};
+use pokemon_battle_engine::ids::{ItemId, MoveId, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResidualKind, TargetPattern};
 use pokemon_battle_engine::state::{RandomOverride, RandomRequestKind};
 use serde_json::Value;
@@ -271,7 +272,7 @@ pub(super) fn action_template(
         .filter(|_| !curse_glitched)
     {
         let declared = chosen_target.filter(|_| encored.is_none() && !struggling);
-        if let Some(candidates) = pokemon_battle_engine::engine::random_retarget_candidates(
+        if let Some(candidates) = engine::random_retarget_candidates(
                 &before.state,
                 &compiled.rules,
                 actor,
@@ -314,7 +315,7 @@ pub(super) fn action_template(
     // after BeforeMove — the last of its decisions (it has no others).
     if let Some(def) = move_def.as_ref()
         && decision.move_name.is_some()
-        && let Some(candidates) = pokemon_battle_engine::engine::curse_redirect_candidates(
+        && let Some(candidates) = engine::curse_redirect_candidates(
             &before.state,
             &compiled.rules,
             actor,
@@ -394,14 +395,7 @@ pub(super) fn plan_dances(
                 .iter()
                 .find(|m| m.name == name)
                 .map(|def| {
-                    pokemon_battle_engine::engine::modified_move(
-                        &before.state,
-                        &compiled.rules,
-                        dancer,
-                        def,
-                        false,
-                    )
-                    .0
+                    engine::modified_move(&before.state, &compiled.rules, dancer, def, false).0
                 })
         };
         let dance_def = dance.move_name.as_deref().and_then(modified);
@@ -428,7 +422,7 @@ pub(super) fn plan_dances(
                     .move_target
                     .as_ref()
                     .and_then(|who| who_to_id(&before.state, who));
-                Some(pokemon_battle_engine::engine::dancer_target(
+                Some(engine::dancer_target(
                     &before.state,
                     actor,
                     dancer,
@@ -524,7 +518,7 @@ pub(super) fn plan_dances(
             .map(|(id, _)| *id)
             .collect();
         if let Some(def) = drawn_def.as_ref()
-            && let Some(mut candidates) = pokemon_battle_engine::engine::random_retarget_candidates(
+            && let Some(mut candidates) = engine::random_retarget_candidates(
                 &before.state,
                 &compiled.rules,
                 dancer,
@@ -751,12 +745,9 @@ pub(super) fn struck_targets(
         endures: ids(decision.endure_held.iter().collect()),
         // Gen 4's sash (`holds_for_the_move`) is used after the move, which a Knock Off took
         // it from; Gen 5+'s is used as it holds, so one knocked off did not.
-        unseen_sashes: if pokemon_battle_engine::engine::item_behavior(
-            &compiled.rules,
-            pokemon_battle_engine::ids::ItemId::FOCUS_SASH,
-        )
-        .holds_for_the_move
-        .is_some()
+        unseen_sashes: if engine::item_behavior(&compiled.rules, ItemId::FOCUS_SASH)
+            .holds_for_the_move
+            .is_some()
         {
             ids(decision.focus_sash_knocked_off.iter().collect())
         } else {

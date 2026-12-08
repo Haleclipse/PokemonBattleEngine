@@ -4,7 +4,8 @@
 //! condition on a Pokémon that does not hold the item (Baton Pass hands it on, R142); Gen 4's
 //! count moved to `onModifyMove` (I21) and keeps it.
 
-use crate::engine::BattleContext;
+use crate::engine;
+use crate::engine::{BattleContext, HitBlockReason};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::MetronomeRules;
 use crate::state::{MoveResult, VolatileConditionKind};
@@ -22,7 +23,7 @@ impl<'a> MovePipeline<'a> {
         let MetronomeRules::Cartridge { cap } = self.rules.damage.metronome else {
             return;
         };
-        let holds = crate::engine::item_handler(self.state, self.rules, actor, |b| {
+        let holds = engine::item_handler(self.state, self.rules, actor, |b| {
             b.condition == Some(VolatileConditionKind::Metronome)
         });
         let Some(pokemon) = self.state.pokemon_mut(actor) else {
@@ -64,7 +65,7 @@ impl<'a> MovePipeline<'a> {
         let Some(pokemon) = self.state.pokemon(actor) else {
             return;
         };
-        let holds = crate::engine::item_handler(self.state, self.rules, actor, |b| {
+        let holds = engine::item_handler(self.state, self.rules, actor, |b| {
             b.condition == Some(VolatileConditionKind::Metronome)
         });
         if pokemon.volatiles.metronome().is_some() && !holds {
@@ -121,7 +122,7 @@ pub(super) fn did_nothing(execution: &MoveExecution) -> bool {
                 matches!(
                     hit,
                     HitOutcome::Blocked {
-                        reason: crate::engine::HitBlockReason::Protect,
+                        reason: HitBlockReason::Protect,
                         ..
                     }
                 )

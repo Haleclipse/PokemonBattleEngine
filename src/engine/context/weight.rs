@@ -2,11 +2,12 @@
 //! the user's species weight less what it already lost is above 0.1 kg (Showdown: the gen5
 //! volatile's `effectState.multiplier`, later `weighthg` itself); `engine::weight_hg` reads it.
 
+use crate::engine;
+use crate::engine::TraceEvent;
 use crate::ids::PokemonId;
 use crate::state::VolatileConditionKind;
 
 use super::BattleContext;
-use crate::engine::TraceEvent;
 
 impl<'a> BattleContext<'a> {
     /// Autotomize's weight loss on `pokemon`: its volatile starts (or is used again), 100 kg
@@ -14,11 +15,7 @@ impl<'a> BattleContext<'a> {
     pub fn autotomize(&mut self, pokemon: PokemonId) {
         let species_weight = self
             .dex
-            .zip(
-                self.state
-                    .pokemon(pokemon)
-                    .and_then(crate::engine::species_of),
-            )
+            .zip(self.state.pokemon(pokemon).and_then(engine::species_of))
             .and_then(|(dex, species)| dex.species_by_id(species))
             .map_or(1, |species| species.weight_hg);
         let Some(target) = self.state.pokemon_mut(pokemon) else {

@@ -3,7 +3,8 @@
 
 use std::borrow::Cow;
 
-use crate::format::data::FormatEntry;
+use crate::format::data::{FormatData, FormatEntry};
+use crate::format::learnset::{Learnsets, PokemonGoTable};
 use crate::format::legality::{Aliases, LegalityData, Named, SpeciesFacts, ThingFacts};
 use crate::format::library::{BASE_MOD, FormatLibrary};
 use crate::format::resolve::{FormatError, FormatResolver};
@@ -15,11 +16,11 @@ pub struct TeamValidator<'d> {
     pub format: &'d FormatEntry,
     pub library: &'d FormatLibrary,
     /// The learnsets; none on the learnset seam's empty side (`without_learnsets`).
-    pub learnsets: Option<crate::format::learnset::Learnsets<'d>>,
+    pub learnsets: Option<Learnsets<'d>>,
     /// Pokémon GO's data; none on the seam's empty side.
-    pub pokemon_go: Option<&'d crate::format::learnset::PokemonGoTable>,
+    pub pokemon_go: Option<&'d PokemonGoTable>,
     /// The rules as the format's mod defines them.
-    pub formats: &'d crate::format::data::FormatData,
+    pub formats: &'d FormatData,
     pub mod_name: &'d str,
     pub table: RuleTable,
     pub legality: &'d LegalityData,

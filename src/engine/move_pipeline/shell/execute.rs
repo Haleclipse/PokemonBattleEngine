@@ -1,13 +1,19 @@
 //! An action's move from end to end (`execute`, Showdown `runAction`'s `move`): the run, then
 //! the AfterMove handlers, the after-move self damage, and Dancer's dance-along.
 
+use crate::dex::PokemonType;
+use crate::effects::SwitchHandler;
+use crate::engine;
 use crate::engine::move_pipeline::{CallFrame, MAX_CALL_DEPTH, metronome};
 use crate::engine::{
-    BattleContext, BattleError, HitOutcome, MoveExecution, MovePipeline, TraceEvent,
+    BattleContext, BattleError, HitOutcome, MoveExecution, MovePipeline, TraceEvent, stats,
+    two_turn,
 };
-use crate::ids::{MoveId, MoveSlot, PokemonId};
-use crate::rules::DeclaredTarget;
-use crate::state::{MoveResult, VolatileConditionKind};
+use crate::ids::{AbilityId, MoveId, MoveSlot, PokemonId};
+use crate::rules::{DeclaredTarget, StartNewAbility};
+use crate::state::{
+    BattleState, CallSource, CallTarget, MoveCall, MoveResult, VolatileConditionKind,
+};
 
 use super::finish;
 
@@ -22,16 +28,16 @@ impl MovePipeline<'_> {
             .iter()
             .flat_map(|side| side.active.iter().flatten().copied())
             .collect();
-        let mut holders: Vec<(PokemonId, u32, u8, crate::effects::SwitchHandler)> = Vec::new();
+        let mut holders: Vec<(PokemonId, u32, u8, SwitchHandler)> = Vec::new();
         for pokemon in active {
-            let speed = crate::engine::stats::handler_speed(self.state, pokemon);
+            let speed = stats::handler_speed(self.state, pokemon);
             if let Some(handler) = self.state.pokemon(pokemon).and_then(|p| {
-                crate::engine::ability_handler(self.state, self.rules, p, |b| b.any_after_move)
+                engine::ability_handler(self.state, self.rules, p, |b| b.any_after_move)
             }) {
                 holders.push((pokemon, speed, 0, handler));
             }
             if let Some(handler) =
-                crate::engine::item_handler(self.state, self.rules, pokemon, |b| b.any_after_move)
+                engine::item_handler(self.state, self.rules, pokemon, |b| b.any_after_move)
             {
                 holders.push((pokemon, speed, 1, handler));
             }
@@ -75,8 +81,7 @@ impl MovePipeline<'_> {
             }
             let reflected = matches!(
                 call.source,
-                crate::state::CallSource::Move(crate::ids::MoveId::MAGIC_COAT)
-                    | crate::state::CallSource::Ability(crate::ids::AbilityId::MAGIC_BOUNCE)
+                CallSource::Move(MoveId::MAGIC_COAT) | CallSource::Ability(AbilityId::MAGIC_BOUNCE)
             );
             let lent = self
                 .lent_priority(reflected)
@@ -87,7 +92,7 @@ impl MovePipeline<'_> {
                 && self.z_powered
                 && self.max_base.is_none()
                 && call.user == actor
-                && matches!(call.source, crate::state::CallSource::Move(source) if Some(source) == self.outermost);
+                && matches!(call.source, CallSource::Move(source) if Some(source) == self.outermost);
             let mut called =
                 MovePipeline::new(&mut *self.state, self.rules, self.dex, &mut *self.trace)
                     .called(CallFrame {
@@ -125,7 +130,7 @@ impl MovePipeline<'_> {
             && self.rules.conditions.items.choice_locks_after_the_move
             && !received_in_the_move
             && let Some(handler) =
-                crate::engine::item_handler(self.state, self.rules, actor, |b| b.move_decided)
+                engine::item_handler(self.state, self.rules, actor, |b| b.move_decided)
         {
             let chosen = self.outermost.unwrap_or(execution.move_id);
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
@@ -141,8 +146,7 @@ impl MovePipeline<'_> {
         // (`AFTER_MOVE_EFFECT_HELD_ITEM_STATUS`), not after the next move (R-M11-237).
         if after_move_events
             && !execution.stopped
-            && self.rules.conditions.ability_change.start_new
-                == crate::rules::StartNewAbility::Unannounced
+            && self.rules.conditions.ability_change.start_new == StartNewAbility::Unannounced
         {
             BattleContext::new(self.state, self.rules, self.trace).announce_unannounced();
         }
@@ -207,13 +211,13 @@ impl MovePipeline<'_> {
                         } else if let Some(move_type) = as_used {
                             move_type
                         } else {
-                            crate::engine::modified_move_cow(
+                            engine::modified_move_cow(
                                 self.state, self.rules, actor, move_def, false,
                             )
                             .0
                             .move_type
                         };
-                        move_type == crate::dex::PokemonType::Electric
+                        move_type == PokemonType::Electric
                     });
             if self.rules.conditions.charge_ends_after_any_move || electric {
                 BattleContext::new(self.state, self.rules, self.trace)
@@ -285,9 +289,7 @@ impl MovePipeline<'_> {
         // Gen 4 (pokeplatinum `BattleControllerPlayer_MoveEnd` → `BattleSystem_TriggerEffectOnSwitch`,
         // its second check after the after-move effects' one): an ability gained during the move
         // starts now, unless its kind of switch-in effect was announced this stint already.
-        if self.rules.conditions.ability_change.start_new
-            == crate::rules::StartNewAbility::Unannounced
-        {
+        if self.rules.conditions.ability_change.start_new == StartNewAbility::Unannounced {
             BattleContext::new(self.state, self.rules, self.trace).announce_unannounced();
         }
         Ok(execution)
@@ -307,8 +309,8 @@ impl MovePipeline<'_> {
                 self.state
                     .active_position(pokemon.id(), &self.rules.topology)
                     .is_some()
-                    && crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.dancer)
-                    && crate::engine::two_turn::hiding(pokemon).is_none()
+                    && engine::ability_handler(self.state, self.rules, pokemon, |b| b.dancer)
+                    && two_turn::hiding(pokemon).is_none()
             })
             .map(|pokemon| {
                 (
@@ -337,19 +339,14 @@ impl MovePipeline<'_> {
             {
                 continue;
             }
-            let target = Some(crate::engine::dancer_target(
-                self.state, actor, dancer, original,
-            ));
+            let target = Some(engine::dancer_target(self.state, actor, dancer, original));
             self.trace
                 .push(TraceEvent::DancerActivated { dancer, move_id });
-            let call = crate::state::MoveCall {
+            let call = MoveCall {
                 user: dancer,
                 move_id,
-                target: target.map_or(
-                    crate::state::CallTarget::Random,
-                    crate::state::CallTarget::Pokemon,
-                ),
-                source: crate::state::CallSource::Ability(crate::ids::AbilityId::DANCER),
+                target: target.map_or(CallTarget::Random, CallTarget::Pokemon),
+                source: CallSource::Ability(AbilityId::DANCER),
                 reflected_prankster: false,
             };
             let Some(move_def) = self.dex.move_by_id(move_id).cloned() else {
@@ -357,7 +354,7 @@ impl MovePipeline<'_> {
             };
             let declared = target
                 .and_then(|target| self.state.active_position(target, &self.rules.topology))
-                .map(crate::rules::DeclaredTarget);
+                .map(DeclaredTarget);
             // Showdown's `getTarget` draws a `randomNormal` dance's target (Petal Dance) among
             // the dancer's adjacent foes whatever location it is given (`getRandomTarget`,
             // DESIGN.md R-M8-78).
@@ -415,7 +412,7 @@ impl MovePipeline<'_> {
     }
 }
 
-fn actor_has_charge(state: &crate::state::BattleState, actor: PokemonId) -> bool {
+fn actor_has_charge(state: &BattleState, actor: PokemonId) -> bool {
     state
         .pokemon(actor)
         .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Charge))

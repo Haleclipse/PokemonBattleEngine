@@ -1,5 +1,6 @@
 //! The berries the oracle's log shows eaten or flung, and the confusion a berry gives.
 
+use pokemon_battle_engine::engine::STAGED_STATS;
 use serde_json::Value;
 
 use crate::support::Who;
@@ -61,11 +62,7 @@ impl BerryDraw {
         let draw = (berry == "Starf Berry")
             .then(|| labelled_stat(&format!("boost:{}", event["stat"].as_str()?)))
             .flatten()
-            .and_then(|stat| {
-                pokemon_battle_engine::engine::STAGED_STATS
-                    .iter()
-                    .position(|staged| *staged == stat)
-            })
+            .and_then(|stat| STAGED_STATS.iter().position(|staged| *staged == stat))
             .map(|code| Self::Stat(code as u16));
         Some((eater.clone(), draw))
     }

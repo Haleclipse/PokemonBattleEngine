@@ -2,10 +2,13 @@
 //! its target — species, types, stats, ability, moves — kept in `PokemonState::transform` while
 //! its own values stay as they are; leaving the field drops the copy.
 
-use super::{AbilityEndCause, BattleContext};
-use crate::engine::TraceEvent;
-use crate::ids::{AbilityId, PokemonId};
+use crate::dex::PokemonType;
+use crate::engine::{AbilityChangeLine, TraceEvent};
+use crate::ids::{AbilityId, PokemonId, SpeciesId};
 use crate::state::{MoveSlotState, TransformState, VolatileConditionKind};
+use crate::{dex, engine};
+
+use super::{AbilityEndCause, BattleContext};
 
 impl<'a> BattleContext<'a> {
     /// The foe standing straight across from `pokemon` (Showdown `side.foe.active[length - 1 -
@@ -44,10 +47,10 @@ impl<'a> BattleContext<'a> {
             // A Stellar-terastallized user transforms into nothing, and none transforms into
             // Ogerpon or Terapagos while either is terastallized (R-M11-9). Eternatus-Eternamax,
             // the other species `transformInto` refuses, is in no battle.
-            || pokemon.terastallized == Some(crate::dex::PokemonType::Stellar)
-            || (crate::engine::species_of(into).is_some_and(|species| {
-                species.dex == crate::ids::SpeciesId::OGERPON.dex
-                    || species.dex == crate::ids::SpeciesId::TERAPAGOS.dex
+            || pokemon.terastallized == Some(PokemonType::Stellar)
+            || (engine::species_of(into).is_some_and(|species| {
+                species.dex == SpeciesId::OGERPON.dex
+                    || species.dex == SpeciesId::TERAPAGOS.dex
             }) && (pokemon.terastallized.is_some() || into.terastallized.is_some()))
         {
             return false;
@@ -63,7 +66,7 @@ impl<'a> BattleContext<'a> {
                 let max_pp = if rules.max_pp_capped {
                     pp
                 } else {
-                    move_def.map_or(slot.max_pp, |m| crate::dex::pp_with_ups(generation, m))
+                    move_def.map_or(slot.max_pp, |m| dex::pp_with_ups(generation, m))
                 };
                 MoveSlotState {
                     move_id: slot.move_id,
@@ -77,10 +80,10 @@ impl<'a> BattleContext<'a> {
             .collect();
         let copy = TransformState {
             into: target,
-            species: crate::engine::species_of(into),
+            species: engine::species_of(into),
             types: into.battle_types(),
             stats: *into.battle_stats(),
-            ability: crate::engine::raw_ability(pokemon),
+            ability: engine::raw_ability(pokemon),
             moves,
             hidden_power: if rules.copies_hidden_power {
                 into.hidden_power_of()
@@ -94,7 +97,7 @@ impl<'a> BattleContext<'a> {
             into.modified_stats,
             into.history.times_attacked,
             into.volatiles.autotomize_count(),
-            crate::engine::raw_ability(into),
+            engine::raw_ability(into),
         );
         let Some(pokemon) = self.state.pokemon_mut(user) else {
             return false;
@@ -142,7 +145,7 @@ impl<'a> BattleContext<'a> {
                 pokemon: user,
                 from: old,
                 to: ability,
-                line: crate::engine::AbilityChangeLine::Copied,
+                line: AbilityChangeLine::Copied,
             });
             if rules.starts_different_ability && old != ability {
                 self.start_ability(user);

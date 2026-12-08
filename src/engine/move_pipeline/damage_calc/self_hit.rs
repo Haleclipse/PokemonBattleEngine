@@ -1,9 +1,12 @@
 //! A confusion self-hit's damage: a 40-power typeless physical pseudo-move on the Pokémon itself.
 
-use crate::dex::ResolvedMove;
+use crate::dex::{
+    MoveCategory, MoveFlags, MultiHit, PokemonType, PrimaryEffect, ResolvedMove, StatSources,
+};
+use crate::effects::moves::MoveBehavior;
 use crate::engine::move_pipeline::pipeline::MovePipeline;
-use crate::ids::PokemonId;
-use crate::rules::{DamageAlgorithm, Fraction};
+use crate::ids::{MoveId, PokemonId};
+use crate::rules::{DamageAlgorithm, Fraction, TargetPattern};
 
 impl<'a> MovePipeline<'a> {
     /// Gen 3-4 confusion self-hit (Showdown gen4 `getDamage(pokemon, pokemon, 40)`): the whole
@@ -12,21 +15,21 @@ impl<'a> MovePipeline<'a> {
     /// burn all apply; it never crits and draws the usual damage roll.
     pub(crate) fn confusion_self_hit_damage(&mut self, pokemon: PokemonId) -> u16 {
         let pseudo_move = ResolvedMove {
-            id: crate::ids::MoveId(0),
+            id: MoveId(0),
             name: "confused".into(),
             base_power: 40,
             accuracy: None,
             priority: 0,
-            category: crate::dex::MoveCategory::Physical,
+            category: MoveCategory::Physical,
             // The cartridge's self-hit is Struggle's data (pokeplatinum `MOVE_STRUGGLE`), which
             // Slow Start reads; Showdown's pseudo-move has none (issues.md I177).
-            data_category: crate::dex::MoveCategory::Physical,
-            move_type: crate::dex::PokemonType::Typeless,
-            target: crate::rules::TargetPattern::SelfOnly,
+            data_category: MoveCategory::Physical,
+            move_type: PokemonType::Typeless,
+            target: TargetPattern::SelfOnly,
             is_spread: false,
             max_pp: 0,
-            primary_effect: crate::dex::PrimaryEffect::Damage,
-            flags: crate::dex::MoveFlags {
+            primary_effect: PrimaryEffect::Damage,
+            flags: MoveFlags {
                 protectable: false,
                 bypass_substitute: true,
                 contact: false,
@@ -73,7 +76,7 @@ impl<'a> MovePipeline<'a> {
             },
             secondaries: Vec::new(),
             has_secondaries: false,
-            multi_hit: crate::dex::MultiHit::Single,
+            multi_hit: MultiHit::Single,
             recoil: None,
             drain: None,
             self_switch: None,
@@ -91,7 +94,7 @@ impl<'a> MovePipeline<'a> {
             fixed_damage: None,
             self_destruct: None,
             ohko: None,
-            stat_sources: crate::dex::StatSources::default(),
+            stat_sources: StatSources::default(),
             thaws_target: false,
             ignores_ability: false,
             z_crystal: None,
@@ -99,7 +102,7 @@ impl<'a> MovePipeline<'a> {
             z_power: None,
             z_status: None,
             max_power: None,
-            behavior: crate::effects::moves::MoveBehavior::default(),
+            behavior: MoveBehavior::default(),
             unsupported: Vec::new(),
         };
         let breakdown = match self.rules.damage.algorithm {

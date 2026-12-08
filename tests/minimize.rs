@@ -3,6 +3,7 @@
 //! makes a `minimize` move sure to hit only shows in the roll itself.
 
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::ids::{PokemonId, SideId};
 use pokemon_battle_engine::rules::RulesResolver;
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
@@ -42,7 +43,7 @@ fn accuracy(generation: Generation, move_name: &str, minimized: bool) -> Option<
     let state = BattleState::new(vec![user, target], [side(USER), side(TARGET)], 1);
     let move_id = state.pokemon(USER).unwrap().moves[0].move_id;
     let move_def = dex.move_by_id(move_id).unwrap().clone();
-    pokemon_battle_engine::engine::accuracy_roll(&state, &rules, USER, TARGET, &move_def)
+    engine::accuracy_roll(&state, &rules, USER, TARGET, &move_def)
 }
 
 #[test]

@@ -2,8 +2,9 @@
 //! Schooling, Shields Down, Hunger Switch and Power Construct. Every one answers a species of
 //! its own with a rule; the primitive is `BattleContext::forme_change`.
 
-use crate::engine::BattleContext;
+use crate::engine::{BattleContext, EffectSource, FormeChangeKind};
 use crate::ids::{PokemonId, SpeciesId};
+use crate::state::VolatileConditionKind;
 
 /// The divisor of the max HP a self-changing ability compares (Showdown `pokemon.hp >
 /// pokemon.maxhp / n`, integer division).
@@ -163,7 +164,7 @@ pub fn residual(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     };
     match rule.rule {
         SelfFormeRule::ZenMode { .. } => {
-            let zen = ctx.has_volatile(holder, crate::state::VolatileConditionKind::ZenMode);
+            let zen = ctx.has_volatile(holder, VolatileConditionKind::ZenMode);
             if target == own {
                 // Above the line: the forme goes back and the volatile with it — back to the
                 // holder's own forme, a Galar Darmanitan's Galar one (`removeVolatile('zenmode')`,
@@ -171,10 +172,10 @@ pub fn residual(ctx: &mut BattleContext<'_>, holder: PokemonId) {
                 ctx.forme_change(
                     holder,
                     target,
-                    crate::engine::FormeChangeKind::InBattle,
+                    FormeChangeKind::InBattle,
                     source(ctx, holder),
                 );
-                ctx.end_volatile(holder, crate::state::VolatileConditionKind::ZenMode);
+                ctx.end_volatile(holder, VolatileConditionKind::ZenMode);
             } else {
                 // Below it: the volatile goes on, then the forme it carries.
                 if !zen {
@@ -183,7 +184,7 @@ pub fn residual(ctx: &mut BattleContext<'_>, holder: PokemonId) {
                 ctx.forme_change(
                     holder,
                     target,
-                    crate::engine::FormeChangeKind::InBattle,
+                    FormeChangeKind::InBattle,
                     source(ctx, holder),
                 );
             }
@@ -193,7 +194,7 @@ pub fn residual(ctx: &mut BattleContext<'_>, holder: PokemonId) {
             ctx.forme_change(
                 holder,
                 target,
-                crate::engine::FormeChangeKind::Permanent,
+                FormeChangeKind::Permanent,
                 source(ctx, holder),
             );
         }
@@ -201,7 +202,7 @@ pub fn residual(ctx: &mut BattleContext<'_>, holder: PokemonId) {
             ctx.forme_change(
                 holder,
                 target,
-                crate::engine::FormeChangeKind::InBattle,
+                FormeChangeKind::InBattle,
                 source(ctx, holder),
             );
         }
@@ -220,7 +221,7 @@ pub fn enter(ctx: &mut BattleContext<'_>, holder: PokemonId) {
 /// its `End` runs.
 pub fn end(ctx: &mut BattleContext<'_>, holder: PokemonId, rule: SelfForme) {
     if !matches!(rule.rule, SelfFormeRule::ZenMode { .. })
-        || !ctx.has_volatile(holder, crate::state::VolatileConditionKind::ZenMode)
+        || !ctx.has_volatile(holder, VolatileConditionKind::ZenMode)
         || ctx.hp(holder).is_none_or(|hp| hp == 0)
     {
         return;
@@ -229,14 +230,14 @@ pub fn end(ctx: &mut BattleContext<'_>, holder: PokemonId, rule: SelfForme) {
     ctx.forme_change(
         holder,
         own.unwrap_or(rule.holder),
-        crate::engine::FormeChangeKind::InBattle,
+        FormeChangeKind::InBattle,
         source(ctx, holder),
     );
-    ctx.end_volatile(holder, crate::state::VolatileConditionKind::ZenMode);
+    ctx.end_volatile(holder, VolatileConditionKind::ZenMode);
 }
 
-fn source(ctx: &BattleContext<'_>, holder: PokemonId) -> crate::engine::EffectSource {
-    crate::engine::EffectSource::Ability {
+fn source(ctx: &BattleContext<'_>, holder: PokemonId) -> EffectSource {
+    EffectSource::Ability {
         pokemon: holder,
         ability: ctx.raw_ability(holder),
     }

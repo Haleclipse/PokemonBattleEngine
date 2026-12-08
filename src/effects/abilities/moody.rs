@@ -2,7 +2,7 @@
 //! random rises by 2, then another above -6 (not that one) falls by 1 — the five stats, Gen 5-7
 //! accuracy and evasion too (`ConditionRules::moody_draws_accuracy_evasion`).
 
-use crate::engine::BattleContext;
+use crate::engine::{BattleContext, STAGED_STATS};
 use crate::ids::PokemonId;
 use crate::state::Stat;
 
@@ -18,7 +18,7 @@ pub fn moody_stats(accuracy_evasion: bool) -> &'static [Stat] {
         Stat::Speed,
     ];
     if accuracy_evasion {
-        &crate::engine::STAGED_STATS
+        &STAGED_STATS
     } else {
         &FIVE
     }

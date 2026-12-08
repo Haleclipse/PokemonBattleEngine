@@ -4,7 +4,7 @@
 
 use crate::engine::{BattleContext, StatChangeRequest};
 use crate::ids::PokemonId;
-use crate::state::Stat;
+use crate::state::{FieldConditionKind, Stat, VolatileConditionKind};
 
 use super::hit_boosts::boost;
 
@@ -19,7 +19,7 @@ pub fn download(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     let wonder_room = ctx
         .battle_state()
         .field
-        .contains(crate::state::FieldConditionKind::WonderRoom);
+        .contains(FieldConditionKind::WonderRoom);
     let (defense_stage, special_defense_stage) = if wonder_room {
         (Stat::SpecialDefense, Stat::Defense)
     } else {
@@ -29,8 +29,7 @@ pub fn download(ctx: &mut BattleContext<'_>, holder: PokemonId) {
         .active_foes(holder)
         .into_iter()
         .filter(|foe| {
-            !(skip_substitutes
-                && ctx.has_volatile(*foe, crate::state::VolatileConditionKind::Substitute))
+            !(skip_substitutes && ctx.has_volatile(*foe, VolatileConditionKind::Substitute))
         })
         .fold((0, 0), |(def, spd), foe| {
             (

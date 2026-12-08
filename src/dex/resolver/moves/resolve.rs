@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::data::{EffectSnapshot, MoveSnapshot};
+use crate::dex::SecondaryRequirement;
 use crate::dex::model::{
     EffectChance, FixedDamage, MoveCategory, MoveFlags, MultiHit, Ohko, PrimaryEffect, Recoil,
     ResolvedMove, SecondaryEffect, SecondaryEffectSpec, SecondaryTarget, SecondaryTrigger,
@@ -12,7 +13,8 @@ use crate::dex::model::{
 };
 use crate::dex::types::PokemonType;
 use crate::effects;
-use crate::ids::MoveId;
+use crate::effects::moves::PowerFormula;
+use crate::ids::{ItemId, MoveId};
 use crate::rules::{Fraction, GenerationCapabilities, TargetPattern};
 use crate::state::{PassKind, Stat, VolatileConditionKind};
 
@@ -28,7 +30,7 @@ use super::{effect_tables, gimmicks};
 pub(in crate::dex::resolver) fn resolve_move(
     snapshot: &MoveSnapshot,
     capabilities: &GenerationCapabilities,
-    items: &BTreeMap<String, crate::ids::ItemId>,
+    items: &BTreeMap<String, ItemId>,
 ) -> Option<ResolvedMove> {
     let id = MoveId(snapshot.eid);
     let move_type = PokemonType::from_name(&snapshot.type_name)?;
@@ -186,7 +188,7 @@ pub(in crate::dex::resolver) fn resolve_move(
     // Gen 4-5 Chatter: its secondaries need the user's species.
     if let Some(species) = behavior.secondaries_need_user_species {
         for secondary in &mut secondaries {
-            secondary.requires = Some(crate::dex::SecondaryRequirement::UserSpecies(species));
+            secondary.requires = Some(SecondaryRequirement::UserSpecies(species));
         }
     }
     let mut other = snapshot.other.clone();
@@ -593,7 +595,7 @@ pub(in crate::dex::resolver) fn resolve_move(
     if behavior.pledge_combo
         || behavior.echoes
         || behavior.sky_drop
-        || behavior.power_formula == Some(crate::effects::moves::PowerFormula::FuryCutter)
+        || behavior.power_formula == Some(PowerFormula::FuryCutter)
         || behavior.beat_up
         || behavior.fling
         || behavior.marks_pursuit

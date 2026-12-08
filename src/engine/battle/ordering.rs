@@ -7,7 +7,7 @@ use crate::engine;
 use crate::engine::action::{PriorityChance, QueuedAction};
 use crate::engine::choice::ActionChoice;
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use crate::rules::ResolvedRules;
 use crate::state::BattleState;
 
@@ -91,10 +91,7 @@ pub fn fractional_priority(
 /// walked_move`): the one the turn's start saw — a lock's, Struggle, the slot's — none for a Max
 /// Move, a Z-Move or a recharge. An action Instruct injected, which the turn's start did not see,
 /// uses its slot's move.
-pub(super) fn walked_move(
-    state: &BattleState,
-    action: &QueuedAction,
-) -> Option<crate::ids::MoveId> {
+pub(super) fn walked_move(state: &BattleState, action: &QueuedAction) -> Option<MoveId> {
     let ActionChoice::Move { slot, .. } = action.choice else {
         return None;
     };
@@ -147,11 +144,11 @@ pub(super) fn activation(actor: PokemonId, chance: PriorityChance) -> TraceEvent
     match chance {
         PriorityChance::QuickDraw => TraceEvent::AbilityActivated {
             source: actor,
-            ability: crate::ids::AbilityId::QUICK_DRAW,
+            ability: AbilityId::QUICK_DRAW,
         },
         PriorityChance::QuickClaw | PriorityChance::QuickClawTurn => TraceEvent::ItemActivated {
             holder: actor,
-            item: crate::ids::ItemId::QUICK_CLAW,
+            item: ItemId::QUICK_CLAW,
         },
     }
 }

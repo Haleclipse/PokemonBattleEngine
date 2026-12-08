@@ -1,11 +1,15 @@
 //! `BattleContext`'s terrain reactions (DESIGN.md §23.2): Showdown's `TerrainChange` event,
 //! which every active Pokémon sees when a terrain starts or ends — Quark Drive.
 
+use crate::dex::PokemonType;
+use crate::effects::items;
+use crate::effects::items::{FieldItemWhen, UsedOnField};
+use crate::engine;
+use crate::engine::{EffectSource, TraceEvent, stats};
 use crate::ids::{AbilityId, PokemonId, SideId};
-use crate::state::{TerrainKind, VolatileConditionKind};
+use crate::state::{PokemonTypes, TerrainKind, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::TraceEvent;
 
 impl<'a> BattleContext<'a> {
     /// Showdown `field.clearTerrain()` (Defog): the terrain ends at once, and every active
@@ -29,8 +33,7 @@ impl<'a> BattleContext<'a> {
             .into_iter()
             .flat_map(|side| self.state.side(side).active.iter().flatten().copied())
             .map(|pokemon| {
-                let speed =
-                    crate::engine::stats::action_speed(self.state, self.rules, pokemon, None);
+                let speed = stats::action_speed(self.state, self.rules, pokemon, None);
                 (pokemon, speed)
             })
             .collect();
@@ -42,13 +45,13 @@ impl<'a> BattleContext<'a> {
             if self.held_item(pokemon).is_some_and(|(_, behavior)| {
                 matches!(
                     behavior.used_on_field,
-                    Some(crate::effects::items::UsedOnField {
-                        when: crate::effects::items::FieldItemWhen::Terrain(_),
+                    Some(UsedOnField {
+                        when: FieldItemWhen::Terrain(_),
                         ..
                     })
                 )
             }) {
-                crate::effects::items::use_if_the_field_has_it(self, pokemon);
+                items::use_if_the_field_has_it(self, pokemon);
             }
         }
     }
@@ -61,27 +64,19 @@ impl<'a> BattleContext<'a> {
             return;
         };
         if holder.is_fainted()
-            || !crate::engine::ability_handler(self.state, self.rules, holder, |b| b.mimicry)
+            || !engine::ability_handler(self.state, self.rules, holder, |b| b.mimicry)
             || self.set_type_refused(pokemon)
         {
             return;
         }
         let types = match self.state.field.terrain.map(|terrain| terrain.kind) {
-            Some(TerrainKind::Electric) => {
-                crate::state::PokemonTypes::mono(crate::dex::PokemonType::Electric)
-            }
-            Some(TerrainKind::Grassy) => {
-                crate::state::PokemonTypes::mono(crate::dex::PokemonType::Grass)
-            }
-            Some(TerrainKind::Misty) => {
-                crate::state::PokemonTypes::mono(crate::dex::PokemonType::Fairy)
-            }
-            Some(TerrainKind::Psychic) => {
-                crate::state::PokemonTypes::mono(crate::dex::PokemonType::Psychic)
-            }
+            Some(TerrainKind::Electric) => PokemonTypes::mono(PokemonType::Electric),
+            Some(TerrainKind::Grassy) => PokemonTypes::mono(PokemonType::Grass),
+            Some(TerrainKind::Misty) => PokemonTypes::mono(PokemonType::Fairy),
+            Some(TerrainKind::Psychic) => PokemonTypes::mono(PokemonType::Psychic),
             None => holder.base_types(),
         };
-        let ability = crate::engine::raw_ability(holder);
+        let ability = engine::raw_ability(holder);
         if self
             .state
             .pokemon_mut(pokemon)
@@ -90,7 +85,7 @@ impl<'a> BattleContext<'a> {
             self.trace.push(TraceEvent::TypesChanged {
                 pokemon,
                 types,
-                source: crate::engine::EffectSource::Ability { pokemon, ability },
+                source: EffectSource::Ability { pokemon, ability },
             });
         }
     }
@@ -103,7 +98,7 @@ impl<'a> BattleContext<'a> {
             return;
         };
         if holder.is_fainted()
-            || !crate::engine::ability_handler(self.state, self.rules, holder, |b| b.quark_drive)
+            || !engine::ability_handler(self.state, self.rules, holder, |b| b.quark_drive)
         {
             return;
         }
@@ -114,7 +109,7 @@ impl<'a> BattleContext<'a> {
             }
             return;
         }
-        let best = crate::engine::stats::best_stat(self.state, self.rules, pokemon);
+        let best = stats::best_stat(self.state, self.rules, pokemon);
         if self.state.pokemon_mut(pokemon).is_some_and(|p| {
             p.volatiles
                 .set_paradox_boost(VolatileConditionKind::QuarkDrive, best, false)

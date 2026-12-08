@@ -3,8 +3,8 @@
 
 use crate::dex::ResolvedDex;
 use crate::ids::{MoveId, MoveSlot, PokemonId, PositionId, SideId};
-use crate::rules::{DeclaredTarget, ResolvedRules};
-use crate::state::BattleState;
+use crate::rules::{DeclaredTarget, ResolvedRules, TargetPattern};
+use crate::state::{BattleState, PokemonState};
 
 use super::error::ChoiceError;
 use super::mechanic::MechanicOptions;
@@ -55,7 +55,7 @@ pub struct MoveOption {
     pub move_id: MoveId,
     pub pp: u8,
     pub max_pp: u8,
-    pub target: crate::rules::TargetPattern,
+    pub target: TargetPattern,
     /// The declared targets `validate_choice` accepts for it (`None`: no target named), in
     /// position order; none when the move cannot be chosen.
     pub targets: Vec<Option<DeclaredTarget>>,
@@ -124,9 +124,7 @@ pub fn choice_options(
                         })
                         .flatten();
                     let pattern = dex.move_by_id(slot_state.move_id).map_or(
-                        slot_state
-                            .target
-                            .unwrap_or(crate::rules::TargetPattern::SelectedAdjacent),
+                        slot_state.target.unwrap_or(TargetPattern::SelectedAdjacent),
                         |move_def| {
                             validate::request_target(
                                 state,
@@ -183,7 +181,7 @@ pub fn choice_options(
 pub(super) enum SlotCheck {
     Refused(ChoiceError),
     AnyTarget,
-    Pattern(crate::rules::TargetPattern),
+    Pattern(TargetPattern),
 }
 
 impl SlotCheck {
@@ -255,7 +253,7 @@ pub(super) fn may_switch_to(
 /// slot with an accepted target, at its first. `slots`: each slot, its move, its first accepted
 /// target.
 pub(super) fn held_action(
-    pokemon: &crate::state::PokemonState,
+    pokemon: &PokemonState,
     free: bool,
     slots: impl Iterator<Item = (MoveSlot, MoveId, Option<Option<DeclaredTarget>>)>,
 ) -> Option<ActionChoice> {

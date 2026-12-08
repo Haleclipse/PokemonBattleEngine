@@ -2,18 +2,19 @@
 //! it shows, the damages an action's log reports, the frame's differences from the engine's.
 
 use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::engine::TraceEvent;
-use pokemon_battle_engine::ids::{PokemonId, SideId};
-use pokemon_battle_engine::rules::ResolvedRules;
+use pokemon_battle_engine::engine::{EffectSource, TraceEvent};
+use pokemon_battle_engine::ids::{AbilityId, PokemonId, SideId};
+use pokemon_battle_engine::rules::{ForeseenRoll, ResolvedRules};
 use pokemon_battle_engine::state::{BattleState, NonVolatileStatus, VolatileCondition};
 use serde_json::Value;
 
-use crate::support::compare_json;
+use crate::support::compare::SemanticDiff;
 use crate::support::scenario::log::who_from_text;
 use crate::support::scenario::model::{ActionOracle, Who};
 use crate::support::scenario::plan::{
     ReplayReport, frame_member, frame_member_at_slot, same_pokemon, who_to_id,
 };
+use crate::support::{SemanticFrame, compare_json};
 
 /// The `volatiles` of `who` in a boundary frame.
 pub(in crate::support::scenario) fn frame_volatiles<'a>(
@@ -103,7 +104,7 @@ pub(in crate::support::scenario) fn substitute_hp_value(doll: &Value) -> Option<
 pub(in crate::support::scenario) fn compare_frame(
     report: &mut ReplayReport,
     checkpoint: &str,
-    rust: &crate::support::SemanticFrame,
+    rust: &SemanticFrame,
     oracle: &Value,
 ) {
     let (rust, diffs) = frame_diffs(rust, oracle);
@@ -119,9 +120,9 @@ pub(in crate::support::scenario) fn compare_frame(
 
 /// The engine's frame as compared, and where it differs from the oracle's.
 pub(in crate::support::scenario) fn frame_diffs(
-    rust: &crate::support::SemanticFrame,
+    rust: &SemanticFrame,
     oracle: &Value,
-) -> (Value, Vec<crate::support::compare::SemanticDiff>) {
+) -> (Value, Vec<SemanticDiff>) {
     let mut rust = serde_json::to_value(rust).expect("serialize frame");
     let expected = normalise_oracle_frame(oracle);
     // A recording made before the frames carried `types` / `ability` / `item` (2026-10-01),
@@ -250,9 +251,7 @@ pub(in crate::support::scenario) fn foreseen_strike_damage(
     rules: &ResolvedRules,
     holder: &Who,
 ) -> Option<u16> {
-    if rules.conditions().future_attack.damage_at_use
-        != Some(pokemon_battle_engine::rules::ForeseenRoll::AtUse)
-    {
+    if rules.conditions().future_attack.damage_at_use != Some(ForeseenRoll::AtUse) {
         return None;
     }
     let side = if holder.side == 0 {
@@ -313,8 +312,8 @@ pub(in crate::support::scenario) fn damages_in(
             // dragged out (Circle Throw) shows no HP line for it (R-M8-106).
             TraceEvent::HealApplied {
                 source:
-                    pokemon_battle_engine::engine::EffectSource::Ability {
-                        ability: pokemon_battle_engine::ids::AbilityId::REGENERATOR,
+                    EffectSource::Ability {
+                        ability: AbilityId::REGENERATOR,
                         ..
                     },
                 ..

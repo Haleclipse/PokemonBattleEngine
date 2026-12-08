@@ -9,23 +9,25 @@
 //! (`CartridgeProfile`), and the stat modifiers multiply the stored stat before its stage.
 
 use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
-use crate::effects;
 use crate::effects::moves::{BasePower, OwnType, PowerCondition, PowerFormula};
-use crate::ids::PokemonId;
-use crate::rules::{CartridgeProfile, CartridgeStep, DamageModifierKind, Fraction, MetronomeRules};
-use crate::state::{NonVolatileStatus, RandomRequestKind, VolatileConditionKind};
-
 use crate::engine::damage::{
     CriticalHit, DamageAmount, DamageBreakdown, base_damage, exact_fraction,
 };
-use crate::engine::environment;
+use crate::engine::power::STOCKPILE_LAYER_POWER;
 use crate::engine::stats::{
     StatParts, defensive_parts, offensive_parts, stage_value, weather_defense_boost,
 };
 use crate::engine::{
     BasePowerContext, DefensiveStat, ModifierDescriptor, ModifierSource, ModifierStage,
-    OffensiveStat, TraceEvent,
+    OffensiveStat, TraceEvent, damage, environment, screens,
 };
+use crate::ids::{ItemId, PokemonId};
+use crate::rules::{
+    CartridgeProfile, CartridgeStep, DamageModifierKind, FlashFireBoost, Fraction, MeFirstBoost,
+    MetronomeRules, TargetPattern,
+};
+use crate::state::{NonVolatileStatus, RandomRequestKind, Stat, VolatileConditionKind};
+use crate::{effects, engine};
 
 use super::MovePipeline;
 use super::base_power::PowerParticipant;
@@ -101,7 +103,7 @@ impl<'a> MovePipeline<'a> {
         profile: &CartridgeProfile,
         self_hit: bool,
     ) -> DamageBreakdown {
-        let actor_item = crate::engine::held_item_id(self.state, self.rules, actor);
+        let actor_item = engine::held_item_id(self.state, self.rules, actor);
         let critical = self.roll_critical(actor, target, move_def);
         // A typeless move is Struggle, or the self-hit that borrows it: the cartridge reads its
         // data type, Normal, everywhere but the type chart, which it skips.
@@ -121,9 +123,9 @@ impl<'a> MovePipeline<'a> {
         let actor_ability = self
             .state
             .pokemon(actor)
-            .and_then(|pokemon| crate::engine::ability_running(self.state, self.rules, pokemon));
+            .and_then(|pokemon| engine::ability_running(self.state, self.rules, pokemon));
         let critical_boost = actor_ability
-            .and_then(|ability| crate::engine::ability_behavior(self.rules, ability).damage_boost)
+            .and_then(|ability| engine::ability_behavior(self.rules, ability).damage_boost)
             .filter(|boost| boost.when == effects::abilities::DamageBoostWhen::Critical);
         let critical_multiplier = if critical.0 {
             let (numerator, denominator) =
@@ -160,9 +162,8 @@ impl<'a> MovePipeline<'a> {
         // On its own confusion self-hit an Unaware Pokémon is both sides of the check
         // (`Battler_IgnorableAbility(attacker, attacker, ABILITY_UNAWARE)`): no stage counts.
         let own_unaware = self_hit
-            && actor_ability.is_some_and(|ability| {
-                crate::engine::ability_behavior(self.rules, ability).unaware
-            });
+            && actor_ability
+                .is_some_and(|ability| engine::ability_behavior(self.rules, ability).unaware);
         let unstaged = |parts: StatParts| StatParts {
             stage: if own_unaware { 0 } else { parts.stage },
             ..parts
@@ -177,7 +178,7 @@ impl<'a> MovePipeline<'a> {
         if self_hit {
             offense_participants.retain(|(descriptor, _)| {
                 !matches!(descriptor.source, ModifierSource::AbilityInstance { ability, .. }
-                    if crate::engine::ability_behavior(self.rules, ability).flower_gift)
+                    if engine::ability_behavior(self.rules, ability).flower_gift)
             });
         }
         offense_participants
@@ -213,10 +214,7 @@ impl<'a> MovePipeline<'a> {
                     ModifierSource::Weather(weather.kind),
                     10,
                 ),
-                crate::engine::damage::fraction_4096(
-                    u32::from(boost.numerator),
-                    u32::from(boost.denominator),
-                ),
+                damage::fraction_4096(u32::from(boost.numerator), u32::from(boost.denominator)),
             ));
         }
         defense_participants
@@ -226,7 +224,7 @@ impl<'a> MovePipeline<'a> {
         // modifiers, before its stage, halved.
         if move_def.behavior.halves_defense
             && self.rules.conditions.self_faint.explosion_halves_defense
-            && defense_parts.is_some_and(|parts| parts.stat == crate::state::Stat::Defense)
+            && defense_parts.is_some_and(|parts| parts.stat == Stat::Defense)
         {
             defense_modified /= 2;
         }
@@ -266,7 +264,7 @@ impl<'a> MovePipeline<'a> {
             .flatten()
             .filter(|boost| {
                 boost.condition == PowerCondition::WeakeningWeather
-                    && crate::engine::power_condition_holds(
+                    && engine::power_condition_holds(
                         self.state,
                         self.rules,
                         actor,
@@ -280,14 +278,11 @@ impl<'a> MovePipeline<'a> {
             || (!typeless
                 && !foreseen
                 && self.state.pokemon(actor).is_some_and(|pokemon| {
-                    crate::engine::types_of(self.state, self.rules, pokemon)
-                        .contains(move_def.move_type)
+                    engine::types_of(self.state, self.rules, pokemon).contains(move_def.move_type)
                 }));
         let stab_modifier = if stab {
             actor_ability
-                .and_then(|ability| {
-                    crate::engine::ability_behavior(self.rules, ability).stab_modifier
-                })
+                .and_then(|ability| engine::ability_behavior(self.rules, ability).stab_modifier)
                 .unwrap_or(self.rules.damage.stab_modifier)
         } else {
             Fraction::ONE
@@ -301,20 +296,20 @@ impl<'a> MovePipeline<'a> {
         // Gen 3 (`spread_only_foes`): a move at both foes, while the target's side counts two
         // (`CountAliveMonsInBattle(BATTLE_ALIVE_DEF_SIDE) == 2`), however many it reaches.
         let spread_applied = if self.rules.damage.spread_only_foes {
-            move_def.target == crate::rules::TargetPattern::AllAdjacentFoes
-                && crate::engine::screens::crowded(self.state, self.rules, target)
+            move_def.target == TargetPattern::AllAdjacentFoes
+                && screens::crowded(self.state, self.rules, target)
         } else {
             move_def.is_spread && target_count > 1
         };
         let burn_applied = seen.category == MoveCategory::Physical
             && !actor_ability.is_some_and(|ability| {
-                crate::engine::ability_behavior(self.rules, ability).ignores_burn_drop
+                engine::ability_behavior(self.rules, ability).ignores_burn_drop
             })
             && self
                 .state
                 .pokemon(actor)
                 .is_some_and(|pokemon| pokemon.has_status(NonVolatileStatus::Burn));
-        let screen = crate::engine::screens::damage_modifier(
+        let screen = screens::damage_modifier(
             self.state,
             self.rules,
             actor,
@@ -372,8 +367,7 @@ impl<'a> MovePipeline<'a> {
                         damage = times(damage, boost.modifier);
                     }
                     // Flash Fire (`ModifyDamagePhase1` in Showdown's gen4): after the weather.
-                    if self.rules.conditions.flash_fire.boost
-                        == crate::rules::FlashFireBoost::ModifyDamagePhase1
+                    if self.rules.conditions.flash_fire.boost == FlashFireBoost::ModifyDamagePhase1
                         && self.flash_fire_boosts(actor, seen)
                     {
                         damage = times(damage, 6144);
@@ -409,7 +403,7 @@ impl<'a> MovePipeline<'a> {
                     let mut source = ModifierSource::Rule("ModifyDamagePhase2");
                     if let Some((item, fraction)) =
                         actor_item.filter(|_| !self_hit).and_then(|item| {
-                            crate::engine::item_behavior(self.rules, item)
+                            engine::item_behavior(self.rules, item)
                                 .damage_phase2
                                 .map(|fraction| (item, fraction))
                         })
@@ -422,14 +416,14 @@ impl<'a> MovePipeline<'a> {
                     }
                     // Me First (Gen 4's `onModifyDamagePhase2`): the taken-over move ×1.5.
                     if self.rules.conditions.calls.me_first_boost
-                        == Some(crate::rules::MeFirstBoost::DamagePhase2)
+                        == Some(MeFirstBoost::DamagePhase2)
                         && !self_hit
                         && self
                             .state
                             .pokemon(actor)
                             .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::MeFirst))
                     {
-                        damage = times_fraction(damage, crate::rules::Fraction::new(3, 2));
+                        damage = times_fraction(damage, Fraction::new(3, 2));
                         source = ModifierSource::Volatile(VolatileConditionKind::MeFirst);
                     }
                     if let MetronomeRules::Cartridge { .. } = self.rules.damage.metronome
@@ -557,7 +551,7 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         target: PokemonId,
         seen: &ResolvedMove,
-        actor_item: Option<crate::ids::ItemId>,
+        actor_item: Option<ItemId>,
         profile: &CartridgeProfile,
         typeless: bool,
     ) -> CartridgePower {
@@ -699,7 +693,7 @@ impl<'a> MovePipeline<'a> {
                     .pokemon(actor)
                     .map_or(1, |pokemon| u16::from(pokemon.volatiles.stockpile_layers()));
                 (
-                    BasePower(crate::engine::power::STOCKPILE_LAYER_POWER),
+                    BasePower(STOCKPILE_LAYER_POWER),
                     Some(layers).filter(|layers| *layers > 1),
                 )
             }
@@ -776,27 +770,29 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         target: PokemonId,
         move_def: &ResolvedMove,
-        actor_item: Option<crate::ids::ItemId>,
+        actor_item: Option<ItemId>,
         type_effectiveness: Fraction,
     ) -> u32 {
         if let Some(pokemon) = self.state.pokemon(target)
             && let Some(taken) =
-                crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.damage_taken)
+                engine::ability_handler(self.state, self.rules, pokemon, |b| b.damage_taken)
             && let Some(modifier) = taken.modifier(pokemon, move_def, type_effectiveness)
         {
             let (numerator, denominator) = exact_fraction(modifier);
             damage = divide(damage, numerator, denominator);
         }
         if let Some(item) = actor_item
-            && let Some(boost) = crate::engine::item_behavior(self.rules, item).final_damage_boost
+            && let Some(boost) = engine::item_behavior(self.rules, item).final_damage_boost
             && (!boost.only_super_effective
                 || type_effectiveness.numerator > type_effectiveness.denominator)
         {
             damage = times(damage, boost.numerator);
         }
-        if let Some(boost) = self.state.pokemon(actor).and_then(|p| {
-            crate::engine::ability_handler(self.state, self.rules, p, |b| b.damage_boost)
-        }) && boost.when == effects::abilities::DamageBoostWhen::NotVeryEffective
+        if let Some(boost) = self
+            .state
+            .pokemon(actor)
+            .and_then(|p| engine::ability_handler(self.state, self.rules, p, |b| b.damage_boost))
+            && boost.when == effects::abilities::DamageBoostWhen::NotVeryEffective
             && type_effectiveness.numerator < type_effectiveness.denominator
         {
             damage = times(damage, boost.modifier);

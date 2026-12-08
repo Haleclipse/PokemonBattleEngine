@@ -1,12 +1,16 @@
 use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
 use crate::engine;
-use crate::ids::PokemonId;
+use crate::ids::{AbilityId, ItemId, PokemonId};
 use crate::rules::{
     AccuracyOrder, ChanceScale, Fraction, IdentifiedEvasion, ParalysisSpeedStage, ResolvedRules,
     StageTable,
 };
-use crate::state::{BattleState, NonVolatileStatus, Stat, WeatherKind};
+use crate::state::{
+    BattleState, FieldConditionKind, NonVolatileStatus, PokemonState, SideConditionKind, Stat,
+    VolatileConditionKind, WeatherKind,
+};
 
+use super::action::SpeedOrder;
 use super::damage;
 use super::damage::{DefensiveStat, OffensiveStat};
 
@@ -47,11 +51,7 @@ pub(crate) fn stage_value(table: StageTable, value: u16, stage: i8) -> u32 {
 
 /// Whether the Pokémon's stages count double as they are read (Gen 4 Simple,
 /// `AbilityBehavior::doubles_read_stages`).
-fn doubles_read_stages(
-    state: &BattleState,
-    rules: &ResolvedRules,
-    pokemon: &crate::state::PokemonState,
-) -> bool {
+fn doubles_read_stages(state: &BattleState, rules: &ResolvedRules, pokemon: &PokemonState) -> bool {
     super::ability_handler(state, rules, pokemon, |b| b.doubles_read_stages)
 }
 
@@ -61,7 +61,7 @@ fn doubles_read_stages(
 pub(crate) fn read_stage(
     state: &BattleState,
     rules: &ResolvedRules,
-    pokemon: &crate::state::PokemonState,
+    pokemon: &PokemonState,
     stat: Stat,
 ) -> i8 {
     let stage = pokemon.stages.get(stat);
@@ -82,7 +82,7 @@ pub(crate) fn apply_stage(rules: &ResolvedRules, value: u16, stage: i8) -> u32 {
 pub(crate) fn capped_stat_reading(
     state: &BattleState,
     rules: &ResolvedRules,
-    pokemon: &crate::state::PokemonState,
+    pokemon: &PokemonState,
     stat: Stat,
     stage: i8,
 ) -> u32 {
@@ -146,7 +146,7 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
     );
     // Showdown `par.onModifySpe` leaves a Quick Feet holder alone (`hasAbility('quickfeet')`).
     let paralysis = (pokemon.has_status(NonVolatileStatus::Paralysis)
-        && !super::has_ability(state, rules, pokemon, crate::ids::AbilityId::QUICK_FEET))
+        && !super::has_ability(state, rules, pokemon, AbilityId::QUICK_FEET))
     .then_some(rules.status.paralysis_speed_stage);
     if paralysis == Some(ParalysisSpeedStage::Stat) {
         speed = rules.status.paralysis_speed_modifier.apply_u32(speed);
@@ -170,9 +170,7 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
     }
     // Unburden's volatile (`onModifySpe`): ×2 while the holder holds nothing and its ability
     // has effect (`!pokemon.ignoringAbility()`: Neutralizing Gas, Gastro Acid).
-    if pokemon
-        .volatiles
-        .contains(crate::state::VolatileConditionKind::Unburden)
+    if pokemon.volatiles.contains(VolatileConditionKind::Unburden)
         && pokemon.held_item.is_none()
         && !super::ignoring_ability(state, rules, pokemon)
     {
@@ -223,7 +221,7 @@ pub fn effective_speed(state: &BattleState, rules: &ResolvedRules, pokemon: Poke
     if state
         .side(pokemon.side)
         .conditions
-        .contains(crate::state::SideConditionKind::GrassPledge)
+        .contains(SideConditionKind::GrassPledge)
     {
         chain = damage::chain_modifiers(chain, 1024);
     }
@@ -263,7 +261,7 @@ pub(crate) fn action_speed(
     let rolled = quick_claw.unwrap_or(state.quick_claw_roll);
     if rolled
         && rules.action_order.quick_claw_turn_roll.is_some()
-        && super::held_item_id(state, rules, pokemon) == Some(crate::ids::ItemId::QUICK_CLAW)
+        && super::held_item_id(state, rules, pokemon) == Some(ItemId::QUICK_CLAW)
     {
         return 65535;
     }
@@ -286,11 +284,9 @@ pub(crate) fn current_handler_speed(
     pokemon: PokemonId,
 ) -> u32 {
     let speed = action_speed(state, rules, pokemon, None);
-    let trick_room = state
-        .field
-        .contains(crate::state::FieldConditionKind::TrickRoom);
+    let trick_room = state.field.contains(FieldConditionKind::TrickRoom);
     if rules.action_order.speed_wraps {
-        crate::engine::action::SpeedOrder::wrap(speed, trick_room)
+        SpeedOrder::wrap(speed, trick_room)
     } else if trick_room {
         10_000u32.saturating_sub(speed)
     } else {
@@ -369,9 +365,7 @@ pub(crate) fn offensive_parts(
 
 /// Whether Wonder Room is up.
 fn wonder_room(state: &BattleState) -> bool {
-    state
-        .field
-        .contains(crate::state::FieldConditionKind::WonderRoom)
+    state.field.contains(FieldConditionKind::WonderRoom)
 }
 
 /// Defense for Special Defense and back; any other stat as it is.
@@ -385,11 +379,7 @@ fn wonder_room_swap(stat: Stat) -> Stat {
 
 /// A stat's stored value as `calculateStat` reads it: under Wonder Room the stored Defense and
 /// Special Defense trade places (the stages and modifiers stay the named stat's).
-pub(crate) fn stored_stat(
-    state: &BattleState,
-    pokemon: &crate::state::PokemonState,
-    stat: Stat,
-) -> u16 {
+pub(crate) fn stored_stat(state: &BattleState, pokemon: &PokemonState, stat: Stat) -> u16 {
     let stat = if wonder_room(state) {
         wonder_room_swap(stat)
     } else {
@@ -465,13 +455,13 @@ pub(crate) fn weather_defense_boost(
     match stat {
         Stat::Defense
             if weather == Some(WeatherKind::Snow)
-                && crate::engine::types_of(state, rules, pokemon).contains(PokemonType::Ice) =>
+                && engine::types_of(state, rules, pokemon).contains(PokemonType::Ice) =>
         {
             rules.weather.snow_ice_defense
         }
         Stat::SpecialDefense
             if weather == Some(WeatherKind::Sandstorm)
-                && crate::engine::types_of(state, rules, pokemon).contains(PokemonType::Rock) =>
+                && engine::types_of(state, rules, pokemon).contains(PokemonType::Rock) =>
         {
             rules.weather.sandstorm_rock_special_defense
         }
@@ -565,7 +555,7 @@ pub(crate) fn accuracy_ratio(
     };
     // Gen 4 Simple doubles each stage (pokeplatinum `CheckMoveHitAccuracy`): the cartridge
     // then clamps only their sum (`AccuracyOrder::StagesThenPercentages`).
-    let doubled = |pokemon: &crate::state::PokemonState, stage: i8| {
+    let doubled = |pokemon: &PokemonState, stage: i8| {
         if doubles_read_stages(state, rules, pokemon) {
             stage * 2
         } else {
@@ -583,12 +573,8 @@ pub(crate) fn accuracy_ratio(
         doubled(attacker, attacker.stages.accuracy)
     };
     // An identified target (Foresight, Odor Sleuth, Miracle Eye; `IdentifyRules::evasion`).
-    let identified = target
-        .volatiles
-        .contains(crate::state::VolatileConditionKind::Foresight)
-        || target
-            .volatiles
-            .contains(crate::state::VolatileConditionKind::MiracleEye);
+    let identified = target.volatiles.contains(VolatileConditionKind::Foresight)
+        || target.volatiles.contains(VolatileConditionKind::MiracleEye);
     let (accuracy_stage, evasion_stage) = match rules.conditions.identify.evasion {
         _ if !identified => (accuracy_stage, evasion_stage),
         IdentifiedEvasion::NeitherWhenEvasionAtLeastAccuracy if evasion_stage >= accuracy_stage => {
@@ -686,20 +672,12 @@ pub(crate) fn byte_accuracy(
 
 /// The speed simultaneous entrants run their switch-ins by, fastest first (`speed_ordered`).
 /// Shared with the replay.
-pub fn entry_speed(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    pokemon: crate::ids::PokemonId,
-) -> u32 {
+pub fn entry_speed(state: &BattleState, rules: &ResolvedRules, pokemon: PokemonId) -> u32 {
     action_speed(state, rules, pokemon, None)
 }
 
 /// The speed the residual orders a Pokémon's handlers by (Showdown `updateSpeed` as the residual
 /// starts: `getActionSpeed`, inverted under Trick Room). Shared with the replay.
-pub fn residual_speed(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    pokemon: crate::ids::PokemonId,
-) -> u32 {
+pub fn residual_speed(state: &BattleState, rules: &ResolvedRules, pokemon: PokemonId) -> u32 {
     current_handler_speed(state, rules, pokemon)
 }

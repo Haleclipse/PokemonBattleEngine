@@ -5,14 +5,15 @@
 
 use std::sync::OnceLock;
 
-use pokemon_battle_engine::BattleMode;
+use pokemon_battle_engine::dex::DexResolver;
 use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet, to_id};
 use pokemon_battle_engine::ids::{AbilityId, PokemonId, SideId};
 use pokemon_battle_engine::session::{
-    BattleSession, SessionError, SessionFormat, SessionPhase, SessionRequest, SetBuildError,
-    TeamChoice, TeamChoiceError, TeamSlot,
+    BattleSession, SessionError, SessionFormat, SessionPhase, SessionRequest, SessionSnapshot,
+    SessionView, SetBuildError, TeamChoice, TeamChoiceError, TeamSlot,
 };
 use pokemon_battle_engine::state::{BattleRng, Gender};
+use pokemon_battle_engine::{BattleEngine, BattleMode, BattleSpec, Generation, RulesResolver};
 use serde_json::{Value, json};
 
 fn library() -> &'static FormatLibrary {
@@ -787,18 +788,14 @@ fn a_format_s_clone_is_the_same_registration_over_the_shared_dex() {
     assert!(std::sync::Arc::ptr_eq(ou.dex(), ou.clone().dex()));
     assert_eq!(
         ou.dex().fingerprint(),
-        pokemon_battle_engine::dex::DexResolver::resolve(pokemon_battle_engine::Generation::Gen9)
-            .fingerprint()
+        DexResolver::resolve(Generation::Gen9).fingerprint()
     );
     let gen4 = SessionFormat::new(library(), "gen4ou").unwrap();
     assert!(!std::sync::Arc::ptr_eq(ou.dex(), gen4.dex()));
 }
 
 /// The view a restored session gives: the same as the session it was taken of.
-fn whole_view_before(
-    snapshot: &pokemon_battle_engine::session::SessionSnapshot,
-    format: &str,
-) -> pokemon_battle_engine::session::SessionView {
+fn whole_view_before(snapshot: &SessionSnapshot, format: &str) -> SessionView {
     BattleSession::restore(
         SessionFormat::new(library(), format).unwrap(),
         snapshot.clone(),
@@ -973,19 +970,14 @@ fn mega_rayquaza_clause_keeps_rayquaza_from_mega_evolving() {
     assert_eq!(engine.mechanic_options(PokemonId(1)).mega, None);
     // Under the engine's own ruleset the same Rayquaza is offered its Mega Evolution.
     let state = session.state([&p1.sets, &p2.sets[..1]], rng).unwrap();
-    let free =
-        pokemon_battle_engine::RulesResolver::resolve(&pokemon_battle_engine::BattleSpec::new(
-            pokemon_battle_engine::Generation::Gen7,
-            BattleMode::Singles,
-            "custom",
-        ))
-        .unwrap();
-    let engine = pokemon_battle_engine::BattleEngine::create_new(
-        std::sync::Arc::new(free),
-        session.dex().clone(),
-        state,
-    )
+    let free = RulesResolver::resolve(&BattleSpec::new(
+        Generation::Gen7,
+        BattleMode::Singles,
+        "custom",
+    ))
     .unwrap();
+    let engine =
+        BattleEngine::create_new(std::sync::Arc::new(free), session.dex().clone(), state).unwrap();
     assert!(engine.mechanic_options(PokemonId(1)).mega.is_some());
 }
 

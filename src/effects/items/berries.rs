@@ -5,12 +5,12 @@
 
 use crate::engine::{BattleContext, EffectSource};
 use crate::ids::PokemonId;
-use crate::state::NonVolatileStatus;
+use crate::rules::{BerryHeal, HpShare, ResidualKind};
+use crate::state::{NonVolatileStatus, Stat};
 
 use super::{
     EatEffect, EatTrigger, ItemBehavior, ItemUpdate, ResidualHandler, ResidualParticipant,
 };
-use crate::rules::{BerryHeal, HpShare, ResidualKind};
 
 pub(super) const PARALYSIS: &[NonVolatileStatus] = &[NonVolatileStatus::Paralysis];
 pub(super) const SLEEP: &[NonVolatileStatus] = &[NonVolatileStatus::Sleep];
@@ -66,7 +66,7 @@ pub(super) fn healing_berry(heal: EatEffect) -> ItemBehavior {
 
 /// Figy, Wiki, Mago, Aguav, Iapapa Berry: eaten at the generation's share of HP (Gen 3 in the
 /// residual); a holder whose nature lowers `disliked` gets confused.
-pub(super) fn confusion_berry_heal(disliked: crate::state::Stat) -> ItemBehavior {
+pub(super) fn confusion_berry_heal(disliked: Stat) -> ItemBehavior {
     ItemBehavior {
         update: Some(ItemUpdate::Eat(EatTrigger::ConfusionBerryHp)),
         residual: Some(ResidualParticipant {

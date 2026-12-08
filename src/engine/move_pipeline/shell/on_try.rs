@@ -3,7 +3,13 @@
 
 use std::ops::ControlFlow;
 
-use crate::engine::{MoveExecution, MoveFailReason, MovePipeline, TraceEvent};
+use crate::effects::moves::TryUse;
+use crate::engine;
+use crate::engine::{
+    BeforeMoveBlockReason, MoveExecution, MoveFailReason, MovePipeline, TraceEvent,
+};
+use crate::rules::ResolvedTargets;
+use crate::spec::Generation;
 use crate::state::MoveResult;
 
 use super::run::{MoveRun, MoveStage};
@@ -12,11 +18,7 @@ impl MovePipeline<'_> {
     /// The moves' own `onTry`: Gen 3-4 Focus Punch stops when its user lost its focus; Fake Out
     /// and its kin fail after their user's first turn; Future Sight and Doom Desire are
     /// foreseen, and the move stops there.
-    pub(super) fn on_try(
-        &mut self,
-        run: &MoveRun,
-        targets: &crate::rules::ResolvedTargets,
-    ) -> MoveStage<()> {
+    pub(super) fn on_try(&mut self, run: &MoveRun, targets: &ResolvedTargets) -> MoveStage<()> {
         let MoveRun {
             actor,
             move_id,
@@ -36,7 +38,7 @@ impl MovePipeline<'_> {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
-                reason: MoveFailReason::BeforeMove(crate::engine::BeforeMoveBlockReason::LostFocus),
+                reason: MoveFailReason::BeforeMove(BeforeMoveBlockReason::LostFocus),
                 shown: true,
                 named: actor,
             });
@@ -51,7 +53,7 @@ impl MovePipeline<'_> {
         }
         // Showdown `onTry` (Fake Out): after targeting, before any hit step.
         if let Some(try_use) = move_def.behavior.try_use
-            && !crate::engine::try_use_holds(
+            && !engine::try_use_holds(
                 self.state,
                 self.rules,
                 actor,
@@ -66,8 +68,8 @@ impl MovePipeline<'_> {
                 actor,
                 move_id,
                 reason: MoveFailReason::NoEffect,
-                shown: self.rules.generation() >= crate::spec::Generation::Gen4
-                    || matches!(try_use, crate::effects::moves::TryUse::UserHpBelowTarget),
+                shown: self.rules.generation() >= Generation::Gen4
+                    || matches!(try_use, TryUse::UserHpBelowTarget),
                 named: actor,
             });
             return Ok(ControlFlow::Break(MoveExecution {

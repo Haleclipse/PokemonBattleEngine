@@ -7,16 +7,19 @@
 //! duration that does not run out settles them, and a battle decided there never counts the
 //! later ones down.
 
+use crate::engine::{BattleContext, TraceEvent};
 use crate::ids::{PokemonId, SideId};
-use crate::rules::{DurationEffect, UNORDERED_SLOT_SUB_ORDER, UNORDERED_VOLATILE_SUB_ORDER};
+use crate::rules::{
+    DurationEffect, ResidualKind, UNORDERED_SLOT_SUB_ORDER, UNORDERED_VOLATILE_SUB_ORDER,
+    UproarWake,
+};
 use crate::state::{
-    FieldConditionKind, SideCondition, SideConditionKind, SlotHealKind, TerrainKind,
-    VolatileConditionKind,
+    FieldConditionKind, NonVolatileStatus, SideCondition, SideConditionKind, SlotHealKind,
+    TerrainKind, VolatileConditionKind,
 };
 
 use super::BattleEngine;
 use super::residual::ResidualRun;
-use crate::engine::{BattleContext, TraceEvent};
 
 /// One effect that only counts down in the residual.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +68,7 @@ impl BattleEngine {
             let speed = self.residual_speed(holder);
             // Thrash's lock is a handler of its own where the generation orders it (Gen 3-4,
             // `ResidualKind::Rampage`), and Gen 1-2 count it in uses, not turns.
-            let rampage_apart = rules.key(crate::rules::ResidualKind::Rampage).is_some()
+            let rampage_apart = rules.key(ResidualKind::Rampage).is_some()
                 || self.rules.conditions.rampage.counter.counts_uses();
             for kind in pokemon
                 .volatiles
@@ -265,7 +268,7 @@ impl BattleEngine {
         if self
             .state
             .pokemon(holder)
-            .is_some_and(|p| p.has_status(crate::state::NonVolatileStatus::Sleep))
+            .is_some_and(|p| p.has_status(NonVolatileStatus::Sleep))
         {
             BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
                 .end_rampage(holder, false);
@@ -282,8 +285,8 @@ impl BattleEngine {
         let Some(pokemon) = self.state.pokemon(holder) else {
             return ResidualRun::Ran;
         };
-        let asleep = pokemon.has_status(crate::state::NonVolatileStatus::Sleep);
-        let frozen = pokemon.has_status(crate::state::NonVolatileStatus::Freeze);
+        let asleep = pokemon.has_status(NonVolatileStatus::Sleep);
+        let frozen = pokemon.has_status(NonVolatileStatus::Freeze);
         let Some(rampage) = self
             .state
             .pokemon_mut(holder)
@@ -312,7 +315,7 @@ impl BattleEngine {
     /// count goes down — at 0 the uproar ends (`end`, no settling after it) — and Throat Chop
     /// ends it.
     pub(super) fn run_uproar(&mut self, holder: PokemonId) -> ResidualRun {
-        let cartridge = self.rules.conditions.uproar.wake == crate::rules::UproarWake::Cartridge;
+        let cartridge = self.rules.conditions.uproar.wake == UproarWake::Cartridge;
         if cartridge {
             BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
                 .uproar_wakes_at_turn_end();

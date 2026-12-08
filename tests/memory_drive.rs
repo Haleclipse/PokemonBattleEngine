@@ -4,12 +4,12 @@
 //! of a holder without the ability, and Gen 4's Arceus entering Normal.
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, PokemonType, build_pokemon};
 use pokemon_battle_engine::ids::{ItemId, MoveId, PokemonId, SideId, SpeciesId};
 use pokemon_battle_engine::rules::{ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, SideState};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const FOE: PokemonId = PokemonId(2);
@@ -62,7 +62,7 @@ fn engine_for(
 
 fn type_of(engine: &BattleEngine, rules: &ResolvedRules) -> PokemonType {
     let pokemon = engine.state().pokemon(USER).unwrap();
-    pokemon_battle_engine::engine::types_of(engine.state(), rules, pokemon).primary
+    engine::types_of(engine.state(), rules, pokemon).primary
 }
 
 /// The type a Memory gives: the Memory's with RKS System, Normal without one, and the species'
@@ -192,13 +192,7 @@ fn embargo_leaves_the_type_but_not_the_move() {
     );
     let dex = DexResolver::resolve(generation);
     let move_def = dex.move_by_id(MoveId::MULTI_ATTACK).unwrap().clone();
-    let (modified, _) = pokemon_battle_engine::engine::modified_move(
-        engine.state(),
-        &rules,
-        USER,
-        &move_def,
-        false,
-    );
+    let (modified, _) = engine::modified_move(engine.state(), &rules, USER, &move_def, false);
     assert_eq!(
         modified.move_type,
         PokemonType::Normal,
@@ -237,7 +231,7 @@ fn the_bench_reads_no_memory() {
     let engine = BattleEngine::try_new(rules.clone(), dex, state).unwrap();
     let holder = engine.state().pokemon(USER).unwrap();
     assert_eq!(
-        pokemon_battle_engine::engine::types_of(engine.state(), &rules, holder).primary,
+        engine::types_of(engine.state(), &rules, holder).primary,
         PokemonType::Normal,
         "off the field the base species' types stand"
     );
@@ -302,13 +296,7 @@ fn the_moves_read_the_gift_on_any_holder() {
             |_| {},
         );
         let move_def = dex.move_by_id(*move_id).unwrap().clone();
-        let (modified, _) = pokemon_battle_engine::engine::modified_move(
-            engine.state(),
-            &rules,
-            USER,
-            &move_def,
-            false,
-        );
+        let (modified, _) = engine::modified_move(engine.state(), &rules, USER, &move_def, false);
         assert_eq!(
             modified.move_type, *expected,
             "{species} {item:?} {move_id:?}"
@@ -346,14 +334,7 @@ fn a_memory_or_drive_refuses_its_species() {
         1,
     );
     let refuses = |holder, taker| {
-        pokemon_battle_engine::engine::item_refuses_take(
-            &state,
-            &rules,
-            ItemId::BUG_MEMORY,
-            holder,
-            taker,
-            None,
-        )
+        engine::item_refuses_take(&state, &rules, ItemId::BUG_MEMORY, holder, taker, None)
     };
     assert!(refuses(PokemonId(1), PokemonId(3)), "off a Silvally");
     assert!(
@@ -362,7 +343,7 @@ fn a_memory_or_drive_refuses_its_species() {
     );
     assert!(refuses(PokemonId(3), PokemonId(1)), "by a Silvally");
     assert!(!refuses(PokemonId(3), PokemonId(4)), "not off a Snorlax");
-    let drive = pokemon_battle_engine::engine::item_refuses_take(
+    let drive = engine::item_refuses_take(
         &state,
         &rules,
         ItemId::BURN_DRIVE,
@@ -391,8 +372,8 @@ fn the_memories_and_drives_are_data_not_callbacks() {
     assert_eq!(drive.drive, Some(PokemonType::Electric));
     assert!(drive.implemented, "{:?}", drive.missing_callbacks);
     let rules = rules(generation);
-    let behavior = pokemon_battle_engine::engine::item_behavior(&rules, ItemId::BUG_MEMORY);
+    let behavior = engine::item_behavior(&rules, ItemId::BUG_MEMORY);
     assert_eq!(behavior.memory, Some(PokemonType::Bug));
-    let behavior = pokemon_battle_engine::engine::item_behavior(&rules, ItemId::SHOCK_DRIVE);
+    let behavior = engine::item_behavior(&rules, ItemId::SHOCK_DRIVE);
     assert_eq!(behavior.drive, Some(PokemonType::Electric));
 }

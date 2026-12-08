@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::ResolvedDex;
+use pokemon_battle_engine::dex::{PokemonType, ResolvedDex};
 use pokemon_battle_engine::engine::{BattleRequest, EngineStep};
 use pokemon_battle_engine::ids::{MoveId, SideId};
 use pokemon_battle_engine::rules::ResolvedRules;
@@ -10,6 +9,7 @@ use pokemon_battle_engine::state::{
     BattleState, FieldCondition, FieldConditionKind, SideCondition, SideConditionKind, StatusState,
     VolatileCondition, WeatherKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 use serde::{Deserialize, Serialize};
 
 /// SemanticFrame v1 (tests/fixtures/SCHEMA.md). Bumping it means regenerating every pinned
@@ -581,16 +581,16 @@ pub fn capture_state(
                     volatiles,
                     // Showdown's ids: `???` keeps no letter.
                     types: Some(
-                        pokemon_battle_engine::engine::types_of(state, rules, pokemon)
+                        engine::types_of(state, rules, pokemon)
                             .iter()
                             .map(|t| match t {
-                                pokemon_battle_engine::dex::PokemonType::Typeless => String::new(),
+                                PokemonType::Typeless => String::new(),
                                 t => format!("{t:?}").to_ascii_lowercase(),
                             })
                             .collect(),
                     ),
                     ability: (rules.generation() >= Generation::Gen3).then(|| {
-                        dex.ability_by_id(pokemon_battle_engine::engine::raw_ability(pokemon))
+                        dex.ability_by_id(engine::raw_ability(pokemon))
                             .map_or_else(String::new, |a| showdown_id(&a.name))
                     }),
                     item: (rules.generation() >= Generation::Gen2).then(|| {
@@ -600,7 +600,7 @@ pub fn capture_state(
                             .map_or_else(String::new, |i| showdown_id(&i.name))
                     }),
                     species: Some(
-                        pokemon_battle_engine::engine::species_of(pokemon)
+                        engine::species_of(pokemon)
                             .and_then(|species| dex.species_by_id(species))
                             .map_or_else(String::new, |species| species.key.clone()),
                     ),

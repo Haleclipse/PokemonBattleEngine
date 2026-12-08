@@ -1,8 +1,11 @@
 //! Illusion's disguise (Showdown `pokemon.illusion`, DESIGN.md §41.7).
 
-use super::BattleContext;
+use crate::engine;
 use crate::engine::TraceEvent;
 use crate::ids::PokemonId;
+use crate::state::Sighting;
+
+use super::BattleContext;
 
 impl<'a> BattleContext<'a> {
     /// Illusion's `onBeforeSwitchIn` as `pokemon` takes its slot: it appears as the last party
@@ -17,7 +20,7 @@ impl<'a> BattleContext<'a> {
         let Some(holder) = self.state.pokemon(pokemon) else {
             return;
         };
-        if !crate::engine::ability_handler(self.state, self.rules, holder, |b| b.illusion) {
+        if !engine::ability_handler(self.state, self.rules, holder, |b| b.illusion) {
             return;
         }
         let order = &self.state.side(holder.side).battle_order;
@@ -50,15 +53,12 @@ impl<'a> BattleContext<'a> {
             .pokemon_mut(pokemon)
             .and_then(|holder| holder.illusion.take());
         if let Some(disguise) = lifted
-            && let Some(sighting) = self.state.pokemon(pokemon).map(crate::engine::sighting_of)
+            && let Some(sighting) = self.state.pokemon(pokemon).map(engine::sighting_of)
         {
             // The disguise's species, its wearer's HP, status and level; no Tera — the one the
             // details showed was the holder's (Showdown's client has it so at `replace`).
-            let shown = crate::state::Sighting {
-                species: self
-                    .state
-                    .pokemon(disguise)
-                    .and_then(crate::engine::species_of),
+            let shown = Sighting {
+                species: self.state.pokemon(disguise).and_then(engine::species_of),
                 terastallized: None,
                 ..sighting
             };

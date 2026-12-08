@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use crate::data;
 use crate::format::learnset::{EventInfo, EventShiny};
 use crate::format::legality::SpeciesFacts;
-use crate::format::set::TeamSet;
+use crate::format::set::{Stats, TeamSet};
 use crate::format::sources::Sources;
 use crate::format::validate::TeamValidator;
 
@@ -271,7 +271,7 @@ impl<'d> TeamValidator<'d> {
         if let Some(ivs) = &event.ivs {
             let can_bottle_cap =
                 generation >= 7 && set.level >= if generation < 9 { 100 } else { 50 };
-            let set_ivs = *set.ivs.get_or_insert(crate::format::set::Stats::filled(31));
+            let set_ivs = *set.ivs.get_or_insert(Stats::filled(31));
             for (stat, required) in &ivs.0 {
                 let have = match stat.as_str() {
                     "hp" => set_ivs.hp,
@@ -293,7 +293,7 @@ impl<'d> TeamValidator<'d> {
             }
             if can_bottle_cap && ivs.0.len() >= 6 {
                 let stat = |name: &str| ivs.get(name).unwrap_or(0);
-                let stats = crate::format::set::Stats {
+                let stats = Stats {
                     hp: stat("hp"),
                     atk: stat("atk"),
                     def: stat("def"),

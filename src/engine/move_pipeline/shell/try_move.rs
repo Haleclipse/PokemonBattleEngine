@@ -5,13 +5,18 @@
 
 use std::ops::ControlFlow;
 
-use crate::dex::{PrimaryEffect, ResolvedMove};
+use crate::dex::{PokemonType, PrimaryEffect, ResolvedMove, SelfDestruct};
+use crate::effects::abilities::forme_ability;
+use crate::engine;
+use crate::engine::two_turn::ChargeSkipCause;
 use crate::engine::{
-    BattleContext, EffectSource, MoveExecution, MoveFailReason, MovePipeline, TraceEvent,
+    BattleContext, BeforeMoveBlockReason, DamageAmount, DamageFlags, DamageKind, DamageRequest,
+    EffectSource, MoveExecution, MoveFailReason, MovePipeline, StatChangeCause, StatChangeRequest,
+    TraceEvent, context, two_turn, weather,
 };
-use crate::ids::PokemonId;
-use crate::rules::ResolvedTarget;
-use crate::state::{MoveResult, VolatileConditionKind};
+use crate::ids::{AbilityId, MoveId, PokemonId};
+use crate::rules::{ResolvedTarget, ResolvedTargets, SelfDestructTiming};
+use crate::state::{FieldConditionKind, MoveResult, VolatileConditionKind};
 
 use super::run::{MoveRun, MoveStage};
 
@@ -21,11 +26,7 @@ impl MovePipeline<'_> {
     /// Damp, Shell Trap, Powder, a strong weather and Dazzling stop the move; Explosion's user
     /// faints as the move starts (Gen 3, 5+); a move left with no target fails; Gen 2 and 4
     /// charge a target's self-destruct; Pollen Puff will not heal an ally under Heal Block.
-    pub(super) fn try_move(
-        &mut self,
-        run: &MoveRun,
-        targets: &crate::rules::ResolvedTargets,
-    ) -> MoveStage<()> {
+    pub(super) fn try_move(&mut self, run: &MoveRun, targets: &ResolvedTargets) -> MoveStage<()> {
         let MoveRun {
             actor,
             move_id,
@@ -63,7 +64,7 @@ impl MovePipeline<'_> {
                 // Skull Bash raises nothing.
                 if let Some((stat, stages)) = spec.charge_boost.filter(|_| !gen1_charge) {
                     BattleContext::new(self.state, self.rules, self.trace).try_change_stat_stage(
-                        crate::engine::StatChangeRequest {
+                        StatChangeRequest {
                             target: actor,
                             stat,
                             stages,
@@ -71,14 +72,14 @@ impl MovePipeline<'_> {
                                 pokemon: actor,
                                 move_id,
                             },
-                            cause: crate::engine::StatChangeCause::Move,
+                            cause: StatChangeCause::Move,
                         },
                     );
                 }
-                match crate::engine::two_turn::charge_skip(self.state, self.rules, actor, spec) {
+                match two_turn::charge_skip(self.state, self.rules, actor, spec) {
                     Some(cause) => {
                         // Power Herb (`useItem`): `-enditem`, the move goes ahead this turn.
-                        if let crate::engine::two_turn::ChargeSkipCause::Item(_) = cause {
+                        if let ChargeSkipCause::Item(_) = cause {
                             BattleContext::new(self.state, self.rules, self.trace)
                                 .consume_item(actor);
                         }
@@ -138,17 +139,14 @@ impl MovePipeline<'_> {
                             .protean(actor, move_def.move_type);
                         // Dive's `onTryMove` (DESIGN.md §43.4): a Cramorant comes up with its
                         // catch as it dives.
-                        if move_def.id == crate::ids::MoveId::DIVE
+                        if move_def.id == MoveId::DIVE
                             && self.state.pokemon(actor).is_some_and(|pokemon| {
-                                crate::engine::ability_handler(
-                                    self.state,
-                                    self.rules,
-                                    pokemon,
-                                    |b| b.gulp_missile,
-                                )
+                                engine::ability_handler(self.state, self.rules, pokemon, |b| {
+                                    b.gulp_missile
+                                })
                             })
                         {
-                            crate::effects::abilities::forme_ability::gulp_missile_dive(
+                            forme_ability::gulp_missile_dive(
                                 &mut BattleContext::new(self.state, self.rules, self.trace),
                                 actor,
                             );
@@ -218,7 +216,7 @@ impl MovePipeline<'_> {
         // (`getRandomTarget`) — before the move finds no target standing (`[notarget]`).
         if move_def.behavior.echoes && self.state.field.echo() {
             self.trace.push(TraceEvent::FieldConditionStarted {
-                kind: crate::state::FieldConditionKind::EchoedVoice,
+                kind: FieldConditionKind::EchoedVoice,
             });
         }
         // Shell Trap's `onTryMove` (§15.8): not armed by a foe's physical hit, it stops (`cant`),
@@ -253,9 +251,7 @@ impl MovePipeline<'_> {
         }
         // A strong weather's `onTryMove` (§23.5): the PP spent, nothing else happens. It returns
         // `null`, so the move neither succeeded nor failed (Stomping Tantrum is not doubled).
-        if let Some(weather) =
-            crate::engine::weather::strong_weather_stops(self.state, self.rules, move_def)
-        {
+        if let Some(weather) = weather::strong_weather_stops(self.state, self.rules, move_def) {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
@@ -278,12 +274,12 @@ impl MovePipeline<'_> {
         // Sea's stops a Mind Blown first, Damp unseen, R-M11-76) — the PP spent, the user
         // standing.
         if move_def.behavior.stopped_by_damp
-            && let Some(holder) = crate::engine::context::damp_stopper(self.state, self.rules)
+            && let Some(holder) = context::damp_stopper(self.state, self.rules)
         {
             let ability = self
                 .state
                 .pokemon(holder)
-                .map_or(crate::ids::AbilityId::DAMP, crate::engine::raw_ability);
+                .map_or(AbilityId::DAMP, engine::raw_ability);
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
@@ -306,7 +302,7 @@ impl MovePipeline<'_> {
         // TryMove's target is the last of the move's targets (`targets[targets.length - 1]`, "in
         // case of redirection"): a move an ally's Storm Drain drew is aimed at the user's own
         // side (R-M10-11); with none, the one it was given.
-        if let Some((holder, ability)) = crate::engine::priority_guard(
+        if let Some((holder, ability)) = engine::priority_guard(
             self.state,
             self.rules,
             actor,
@@ -355,8 +351,8 @@ impl MovePipeline<'_> {
         // Explosion and its kin (`selfdestruct: 'always'`), Gen 3 and 5+: the user faints as
         // the move starts, target or not (§30.4).
         let self_faint = self.rules.conditions.self_faint;
-        let always = move_def.self_destruct == Some(crate::dex::SelfDestruct::Always);
-        if always && self_faint.timing == crate::rules::SelfDestructTiming::BeforeTargets {
+        let always = move_def.self_destruct == Some(SelfDestruct::Always);
+        if always && self_faint.timing == SelfDestructTiming::BeforeTargets {
             BattleContext::new(self.state, self.rules, self.trace)
                 .faint_by_own_move(actor, move_id);
         }
@@ -369,7 +365,7 @@ impl MovePipeline<'_> {
             return Ok(ControlFlow::Break(self.fail_no_target(actor, move_id)));
         }
         // Gen 2 and 4: only a move with a target costs its user, before its hit steps.
-        if always && self_faint.timing == crate::rules::SelfDestructTiming::WithTargets {
+        if always && self_faint.timing == SelfDestructTiming::WithTargets {
             BattleContext::new(self.state, self.rules, self.trace)
                 .faint_by_own_move(actor, move_id);
         }
@@ -381,14 +377,14 @@ impl MovePipeline<'_> {
             .pokemon(actor)
             .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::HealBlock))
             && targets.pokemon_ids().any(|target| {
-                crate::engine::heals_instead(self.state, self.rules, actor, target, move_def, None)
+                engine::heals_instead(self.state, self.rules, actor, target, move_def, None)
                     .is_some()
             })
         {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
-                reason: MoveFailReason::BeforeMove(crate::engine::BeforeMoveBlockReason::HealBlock),
+                reason: MoveFailReason::BeforeMove(BeforeMoveBlockReason::HealBlock),
                 shown: true,
                 named: actor,
             });
@@ -409,7 +405,7 @@ impl MovePipeline<'_> {
     /// refuses it).
     fn powder_stops(&mut self, actor: PokemonId, move_def: &ResolvedMove) -> Option<MoveExecution> {
         let pokemon = self.state.pokemon(actor)?;
-        if move_def.move_type != crate::dex::PokemonType::Fire
+        if move_def.move_type != PokemonType::Fire
             || !pokemon.volatiles.contains(VolatileConditionKind::Powder)
         {
             return None;
@@ -422,15 +418,13 @@ impl MovePipeline<'_> {
             shown: true,
             named: actor,
         });
-        BattleContext::new(self.state, self.rules, self.trace).apply_damage(
-            crate::engine::DamageRequest {
-                target: actor,
-                amount: crate::engine::DamageAmount(amount),
-                kind: crate::engine::DamageKind::Other,
-                source: crate::engine::EffectSource::Volatile(VolatileConditionKind::Powder),
-                flags: crate::engine::DamageFlags::default(),
-            },
-        );
+        BattleContext::new(self.state, self.rules, self.trace).apply_damage(DamageRequest {
+            target: actor,
+            amount: DamageAmount(amount),
+            kind: DamageKind::Other,
+            source: EffectSource::Volatile(VolatileConditionKind::Powder),
+            flags: DamageFlags::default(),
+        });
         self.self_damage_cancelled = true;
         Some(MoveExecution {
             actor,

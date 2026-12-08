@@ -6,8 +6,8 @@ use std::sync::Arc;
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{
-    ActionChoice, BeforeMoveBlockReason, CanMoveResult, EngineStep, SideChoice, SlotChoice,
-    trapped_by,
+    ActionChoice, BeforeMoveBlockReason, CanMoveResult, EngineStep, MoveFailReason, SideChoice,
+    SlotChoice, TraceEvent, trapped_by,
 };
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
@@ -152,9 +152,9 @@ fn commander_traps_both_and_cancels_the_tatsugiris_action() {
     let blocked = engine.trace().events().iter().any(|event| {
         matches!(
             event,
-            pokemon_battle_engine::engine::TraceEvent::MoveFailed {
+            TraceEvent::MoveFailed {
                 actor,
-                reason: pokemon_battle_engine::engine::MoveFailReason::BeforeMove(
+                reason: MoveFailReason::BeforeMove(
                     BeforeMoveBlockReason::Commanding
                 ),
                 ..

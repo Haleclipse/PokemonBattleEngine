@@ -5,8 +5,8 @@
 
 use crate::dex::PokemonType;
 use crate::engine::{
-    BattleContext, ConditionApplyError, EffectSource, StatChangeCause, StatChangeRequest,
-    StatChangeResult,
+    BattleContext, ConditionApplyError, EffectSource, HitBlockReason, StatChangeCause,
+    StatChangeRequest, StatChangeResult,
 };
 use crate::ids::{AbilityId, MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
@@ -93,12 +93,7 @@ pub fn rototiller(
         }
         if !ctx.is_grounded(pokemon) {
             airborne = true;
-            ctx.move_passes_over(
-                user,
-                pokemon,
-                MoveId::ROTOTILLER,
-                crate::engine::HitBlockReason::Airborne,
-            );
+            ctx.move_passes_over(user, pokemon, MoveId::ROTOTILLER, HitBlockReason::Airborne);
         } else if ctx.has_type(pokemon, PokemonType::Grass) {
             grass.push(pokemon);
         }

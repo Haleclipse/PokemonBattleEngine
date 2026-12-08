@@ -9,7 +9,6 @@
 mod support_choices;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
     DexResolver, PokemonSet, PokemonType, ResolvedDex, build_pokemon,
 };
@@ -22,9 +21,10 @@ use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver}
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattleRng, BattleState, NonVolatileStatus, PokemonState, RandomOverride, RandomRequestKind,
-    SideState, VolatileConditionKind,
+    SideState, StatusState, VolatileConditionKind,
 };
 use pokemon_battle_engine::view::{Observer, PokemonView, Seen};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 struct Arena {
     rules: Arc<ResolvedRules>,
@@ -573,7 +573,7 @@ fn forme_changes_a_move_or_a_volatile_makes_name_no_ability() {
             .pokemon(A)
             .unwrap()
             .volatiles
-            .contains(pokemon_battle_engine::state::VolatileConditionKind::ZenMode),
+            .contains(VolatileConditionKind::ZenMode),
         "Zen Mode went on"
     );
     assert_eq!(arena.ability(SideId::P2, A), Seen::Unknown);
@@ -597,7 +597,7 @@ fn a_galar_darmanitan_back_above_the_line_drops_zen_mode() {
         |pokemon| pokemon[0].hp = pokemon[0].max_hp / 3,
     );
     let species = |arena: &Arena, name: &str| {
-        pokemon_battle_engine::engine::species_of(arena.engine.state().pokemon(A).unwrap())
+        engine::species_of(arena.engine.state().pokemon(A).unwrap())
             == arena.dex.species_by_name(name).map(|species| species.id)
     };
     let zen = |arena: &Arena| {
@@ -627,11 +627,7 @@ fn natural_cure_cures_silently_and_as_one_shows_itself_not_unnerve() {
             set("Snorlax", &["Splash"], "Thick Fat", None),
         ],
         vec![set("Machamp", &["Splash"], "Guts", None)],
-        |pokemon| {
-            pokemon[0].status = Some(pokemon_battle_engine::state::StatusState::new(
-                pokemon_battle_engine::state::NonVolatileStatus::Poison,
-            ))
-        },
+        |pokemon| pokemon[0].status = Some(StatusState::new(NonVolatileStatus::Poison)),
     );
     arena.turn(&[Act::Switch(B)], &[Act::Move(0, None)], Vec::new());
     assert_eq!(arena.engine.state().pokemon(A).unwrap().status, None);
@@ -767,9 +763,7 @@ fn a_call_shows_the_caller_and_sleep_talk_its_own_move() {
         vec![set("Snorlax", &["Sleep Talk", "Harden"], "Thick Fat", None)],
         vec![set("Jolteon", &["Splash"], "Volt Absorb", None)],
         |pokemon| {
-            let mut sleep = pokemon_battle_engine::state::StatusState::new(
-                pokemon_battle_engine::state::NonVolatileStatus::Sleep,
-            );
+            let mut sleep = StatusState::new(NonVolatileStatus::Sleep);
             sleep.sleep_turns_remaining = Some(3);
             sleep.sleep_turns_rolled = Some(3);
             pokemon[0].status = Some(sleep);
@@ -1381,11 +1375,7 @@ fn gen_1_rage_shows_nothing_and_bide_lost_to_a_full_paralysis_is_still_seen() {
         BattleMode::Singles,
         vec![set("Snorlax", &["Bide"], "", None)],
         vec![set("Jolteon", &["Splash"], "", None)],
-        |pokemon| {
-            pokemon[0].status = Some(pokemon_battle_engine::state::StatusState::new(
-                pokemon_battle_engine::state::NonVolatileStatus::Paralysis,
-            ))
-        },
+        |pokemon| pokemon[0].status = Some(StatusState::new(NonVolatileStatus::Paralysis)),
     );
     bide.turn(
         &[Act::Move(0, None)],
@@ -2518,7 +2508,7 @@ fn a_mega_rayquaza_names_no_item() {
         Vec::new(),
     );
     assert_eq!(
-        pokemon_battle_engine::engine::species_of(arena.engine.state().pokemon(A).unwrap()),
+        engine::species_of(arena.engine.state().pokemon(A).unwrap()),
         arena
             .dex
             .species_by_name("Rayquaza-Mega")
@@ -2837,8 +2827,7 @@ fn focus_punchs_focus_is_seen_until_the_move_is_used_or_the_focus_lost() {
             vec![set("Combusken", &["Focus Punch"], "Blaze", None)],
             |pokemon| {
                 if asleep {
-                    let mut sleep =
-                        pokemon_battle_engine::state::StatusState::new(NonVolatileStatus::Sleep);
+                    let mut sleep = StatusState::new(NonVolatileStatus::Sleep);
                     sleep.sleep_turns_remaining = Some(3);
                     sleep.sleep_turns_rolled = Some(3);
                     pokemon[1].status = Some(sleep);
@@ -2876,8 +2865,7 @@ fn gen_1_mimic_shows_the_move_it_drew_on_its_target() {
         vec![set("Alakazam", &["Mimic"], "", None)],
         vec![set("Snorlax", &["Body Slam"], "", None)],
         |pokemon| {
-            let mut sleep =
-                pokemon_battle_engine::state::StatusState::new(NonVolatileStatus::Sleep);
+            let mut sleep = StatusState::new(NonVolatileStatus::Sleep);
             sleep.sleep_turns_remaining = Some(3);
             sleep.sleep_turns_rolled = Some(3);
             pokemon[1].status = Some(sleep);
@@ -3065,9 +3053,7 @@ fn heal_bell_names_a_soundproof_partner_and_wind_power_names_itself() {
             set("Lapras", &["Splash"], "Water Absorb", None),
         ],
         |pokemon| {
-            pokemon[1].status = Some(pokemon_battle_engine::state::StatusState::new(
-                NonVolatileStatus::Poison,
-            ));
+            pokemon[1].status = Some(StatusState::new(NonVolatileStatus::Poison));
         },
     );
     arena.turn(
@@ -3110,9 +3096,7 @@ fn a_pokemon_seen_fainting_seen_standing_again_did_not_faint() {
         vec![set("Blissey", &["Splash"], "Natural Cure", None)],
         |pokemon| {
             pokemon[0].hp = 1;
-            pokemon[0].status = Some(pokemon_battle_engine::state::StatusState::new(
-                NonVolatileStatus::Poison,
-            ));
+            pokemon[0].status = Some(StatusState::new(NonVolatileStatus::Poison));
         },
     );
     arena.turn(&[Act::Move(0, None)], &[Act::Move(0, None)], Vec::new());

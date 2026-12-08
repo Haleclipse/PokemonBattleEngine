@@ -2,7 +2,8 @@
 //! eaten after the move or the drag.
 
 use pokemon_battle_engine::dex::MoveCategory;
-use pokemon_battle_engine::ids::PokemonId;
+use pokemon_battle_engine::engine;
+use pokemon_battle_engine::ids::{AbilityId, PokemonId};
 use pokemon_battle_engine::rules::ResolvedRules;
 use pokemon_battle_engine::state::{BattleState, RandomOverride, RandomRequestKind};
 use serde_json::Value;
@@ -52,9 +53,7 @@ pub(super) fn plan_after_move(
     if let Some(move_def) = move_def
         && move_def.category != MoveCategory::Status
         && state.pokemon(actor).is_some_and(|user| {
-            user.held_item.is_none()
-                && pokemon_battle_engine::engine::raw_ability(user)
-                    == pokemon_battle_engine::ids::AbilityId::MAGICIAN
+            user.held_item.is_none() && engine::raw_ability(user) == AbilityId::MAGICIAN
         })
     {
         let hit: Vec<PokemonId> = fates

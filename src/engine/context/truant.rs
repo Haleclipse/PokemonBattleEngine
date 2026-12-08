@@ -1,8 +1,9 @@
 //! Truant (DESIGN.md §15.21): the turns its holder loafs on, as the generation keeps them
 //! (`TruantRules`).
 
+use crate::engine;
 use crate::ids::{AbilityId, PokemonId};
-use crate::rules::TruantModel;
+use crate::rules::{ResolvedRules, TruantModel};
 use crate::state::{BattleState, PokemonState, VolatileConditionKind};
 
 use super::BattleContext;
@@ -13,10 +14,10 @@ use super::BattleContext;
 /// (`Battler_CheckTruant`), Gen 5+ the ability and the volatile.
 pub(crate) fn truant_loafs_next(
     state: &BattleState,
-    rules: &crate::rules::ResolvedRules,
+    rules: &ResolvedRules,
     pokemon: &PokemonState,
 ) -> bool {
-    let truant = || crate::engine::ability_handler(state, rules, pokemon, |b| b.truant);
+    let truant = || engine::ability_handler(state, rules, pokemon, |b| b.truant);
     match rules.conditions.truant.model {
         TruantModel::TurnEndFlip => pokemon.truant_turn,
         TruantModel::TurnParity => truant() && pokemon.truant_turn == (state.turn % 2 == 1),
@@ -34,7 +35,7 @@ impl BattleContext<'_> {
         let Some(pokemon) = self.state.pokemon(actor) else {
             return false;
         };
-        if !crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.truant) {
+        if !engine::ability_handler(self.state, self.rules, pokemon, |b| b.truant) {
             return false;
         }
         match self.rules.conditions.truant.model {
@@ -88,7 +89,7 @@ impl BattleContext<'_> {
         };
         match model {
             TruantModel::TurnEndFlip => {
-                entrant.truant_turn = crate::engine::raw_ability(entrant) == AbilityId::TRUANT;
+                entrant.truant_turn = engine::raw_ability(entrant) == AbilityId::TRUANT;
             }
             TruantModel::TurnParity => entrant.truant_turn = turn % 2 == 1,
             TruantModel::MoveFlip => {}

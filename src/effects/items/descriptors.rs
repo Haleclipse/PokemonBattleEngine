@@ -1,6 +1,20 @@
 //! Each item's behavior (`definition`): one lookup per item, a table, with the small constructors
 //! and handlers it is written with.
 
+use crate::dex::{MoveCategory, PokemonType};
+use crate::effects::abilities::{
+    AccuracyBoost, AccuracyModifier, AccuracyPercent, AccuracyStep, AccuracyWhen,
+    UNORDERED_REACTION,
+};
+use crate::effects::{FractionalPriority, ResidualHandler, ResidualParticipant, items};
+use crate::engine::{
+    AfterHitHandler, BattleContext, DamageResolutionHandler, DamagingHitReactionHandler,
+    EffectSource, FormeChangeKind, OrderedHandler,
+};
+use crate::ids::{ItemId, MoveId, PokemonId, SpeciesId};
+use crate::rules::{BerryHeal, Fraction, HpShare, ResidualKind};
+use crate::state::{NonVolatileStatus, Stat, TerrainKind, VolatileConditionKind};
+
 use super::behavior::{
     BasePowerBoost, BoostFilter, DefensesBoost, EatEffect, FieldItemWhen, FinalDamageBoost,
     FlingEffect, HoldsForTheMove, ItemAfterBoostHandler, ItemBehavior, ItemMoveEdit, ItemUpdate,
@@ -12,18 +26,6 @@ use super::{
     field_items, focus_band, focus_sash, hit_items, leftovers, life_orb, metronome, red_card,
     rocky_helmet, stage_items, status_orb, sticky_barb,
 };
-use crate::dex::{MoveCategory, PokemonType};
-use crate::effects::abilities::{
-    AccuracyBoost, AccuracyModifier, AccuracyPercent, AccuracyStep, AccuracyWhen,
-};
-use crate::effects::{FractionalPriority, ResidualHandler, ResidualParticipant};
-use crate::engine::{
-    AfterHitHandler, BattleContext, DamageResolutionHandler, DamagingHitReactionHandler,
-    EffectSource, OrderedHandler,
-};
-use crate::ids::{ItemId, PokemonId, SpeciesId};
-use crate::rules::{BerryHeal, Fraction, HpShare, ResidualKind};
-use crate::state::{NonVolatileStatus, Stat};
 
 /// Booster Energy's `onStart`: the item has started (`effectState.started`), and its
 /// `onUpdate` check runs at once.
@@ -56,16 +58,10 @@ pub fn battle_start_forme(
 }
 
 /// The move a Rusted Sword / Shield renames (Iron Head → Behemoth Blade / Bash).
-pub const fn crowned_move_swap(item: ItemId) -> Option<(crate::ids::MoveId, crate::ids::MoveId)> {
+pub const fn crowned_move_swap(item: ItemId) -> Option<(MoveId, MoveId)> {
     match item {
-        ItemId::RUSTED_SWORD => Some((
-            crate::ids::MoveId::IRON_HEAD,
-            crate::ids::MoveId::BEHEMOTH_BLADE,
-        )),
-        ItemId::RUSTED_SHIELD => Some((
-            crate::ids::MoveId::IRON_HEAD,
-            crate::ids::MoveId::BEHEMOTH_BASH,
-        )),
+        ItemId::RUSTED_SWORD => Some((MoveId::IRON_HEAD, MoveId::BEHEMOTH_BLADE)),
+        ItemId::RUSTED_SHIELD => Some((MoveId::IRON_HEAD, MoveId::BEHEMOTH_BASH)),
         _ => None,
     }
 }
@@ -92,7 +88,7 @@ pub fn primal_reversion(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     if ctx.fix_own_forme(
         holder,
         forme,
-        crate::engine::FormeChangeKind::Permanent,
+        FormeChangeKind::Permanent,
         EffectSource::Item {
             pokemon: holder,
             item,
@@ -438,7 +434,7 @@ pub fn definition(item: ItemId) -> ItemBehavior {
         },
         ItemId::METRONOME => ItemBehavior {
             switch_in: Some(metronome::switch_in),
-            condition: Some(crate::state::VolatileConditionKind::Metronome),
+            condition: Some(VolatileConditionKind::Metronome),
             ..ItemBehavior::default()
         },
         ItemId::QUICK_CLAW => ItemBehavior {
@@ -780,19 +776,19 @@ pub fn definition(item: ItemId) -> ItemBehavior {
             ..ItemBehavior::default()
         },
         ItemId::ABSORB_BULB => hit_items::used_on_hit(
-            UsedOnHitWhen::MoveType(crate::dex::PokemonType::Water),
+            UsedOnHitWhen::MoveType(PokemonType::Water),
             &[(Stat::SpecialAttack, 1)],
         ),
         ItemId::CELL_BATTERY => hit_items::used_on_hit(
-            UsedOnHitWhen::MoveType(crate::dex::PokemonType::Electric),
+            UsedOnHitWhen::MoveType(PokemonType::Electric),
             &[(Stat::Attack, 1)],
         ),
         ItemId::LUMINOUS_MOSS => hit_items::used_on_hit(
-            UsedOnHitWhen::MoveType(crate::dex::PokemonType::Water),
+            UsedOnHitWhen::MoveType(PokemonType::Water),
             &[(Stat::SpecialDefense, 1)],
         ),
         ItemId::SNOWBALL => hit_items::used_on_hit(
-            UsedOnHitWhen::MoveType(crate::dex::PokemonType::Ice),
+            UsedOnHitWhen::MoveType(PokemonType::Ice),
             &[(Stat::Attack, 1)],
         ),
         ItemId::WEAKNESS_POLICY => hit_items::used_on_hit(
@@ -800,19 +796,19 @@ pub fn definition(item: ItemId) -> ItemBehavior {
             &[(Stat::Attack, 2), (Stat::SpecialAttack, 2)],
         ),
         ItemId::ELECTRIC_SEED => field_items::used_on_field(
-            FieldItemWhen::Terrain(crate::state::TerrainKind::Electric),
+            FieldItemWhen::Terrain(TerrainKind::Electric),
             &[(Stat::Defense, 1)],
         ),
         ItemId::GRASSY_SEED => field_items::used_on_field(
-            FieldItemWhen::Terrain(crate::state::TerrainKind::Grassy),
+            FieldItemWhen::Terrain(TerrainKind::Grassy),
             &[(Stat::Defense, 1)],
         ),
         ItemId::MISTY_SEED => field_items::used_on_field(
-            FieldItemWhen::Terrain(crate::state::TerrainKind::Misty),
+            FieldItemWhen::Terrain(TerrainKind::Misty),
             &[(Stat::SpecialDefense, 1)],
         ),
         ItemId::PSYCHIC_SEED => field_items::used_on_field(
-            FieldItemWhen::Terrain(crate::state::TerrainKind::Psychic),
+            FieldItemWhen::Terrain(TerrainKind::Psychic),
             &[(Stat::SpecialDefense, 1)],
         ),
         ItemId::ROOM_SERVICE => {
@@ -849,15 +845,14 @@ pub fn definition(item: ItemId) -> ItemBehavior {
             after_boost: Some(hit_items::adrenaline_orb as ItemAfterBoostHandler),
             ..ItemBehavior::default()
         },
-        ItemId::JABOCA_BERRY => hit_items::recoil_berry(crate::dex::MoveCategory::Physical),
-        ItemId::ROWAP_BERRY => hit_items::recoil_berry(crate::dex::MoveCategory::Special),
+        ItemId::JABOCA_BERRY => hit_items::recoil_berry(MoveCategory::Physical),
+        ItemId::ROWAP_BERRY => hit_items::recoil_berry(MoveCategory::Special),
         ItemId::ENIGMA_BERRY => hit_items::enigma_berry(),
-        ItemId::KEE_BERRY => hit_items::eaten_after_a_hit(
-            crate::dex::MoveCategory::Physical,
-            EatEffect::Boost(Stat::Defense),
-        ),
+        ItemId::KEE_BERRY => {
+            hit_items::eaten_after_a_hit(MoveCategory::Physical, EatEffect::Boost(Stat::Defense))
+        }
         ItemId::MARANGA_BERRY => hit_items::eaten_after_a_hit(
-            crate::dex::MoveCategory::Special,
+            MoveCategory::Special,
             EatEffect::Boost(Stat::SpecialDefense),
         ),
         ItemId::FOCUS_BAND => ItemBehavior {
@@ -938,11 +933,11 @@ pub fn definition(item: ItemId) -> ItemBehavior {
         // Gen 2 `onResidual` (pokecrystal `HandleHPHealingItem`).
         ItemId::BERRY => berries::healing_berry(EatEffect::Heal(BerryHeal::Fixed(10))),
         ItemId::GOLD_BERRY => berries::healing_berry(EatEffect::Heal(BerryHeal::Fixed(30))),
-        ItemId::FIGY_BERRY => berries::confusion_berry_heal(crate::state::Stat::Attack),
-        ItemId::WIKI_BERRY => berries::confusion_berry_heal(crate::state::Stat::SpecialAttack),
-        ItemId::MAGO_BERRY => berries::confusion_berry_heal(crate::state::Stat::Speed),
-        ItemId::AGUAV_BERRY => berries::confusion_berry_heal(crate::state::Stat::SpecialDefense),
-        ItemId::IAPAPA_BERRY => berries::confusion_berry_heal(crate::state::Stat::Defense),
+        ItemId::FIGY_BERRY => berries::confusion_berry_heal(Stat::Attack),
+        ItemId::WIKI_BERRY => berries::confusion_berry_heal(Stat::SpecialAttack),
+        ItemId::MAGO_BERRY => berries::confusion_berry_heal(Stat::Speed),
+        ItemId::AGUAV_BERRY => berries::confusion_berry_heal(Stat::SpecialDefense),
+        ItemId::IAPAPA_BERRY => berries::confusion_berry_heal(Stat::Defense),
         // Gen 4-8 `onUpdate`, Gen 2 `onResidual`.
         ItemId::MENTAL_HERB => ItemBehavior {
             update: Some(ItemUpdate::CureVolatiles),
@@ -955,7 +950,7 @@ pub fn definition(item: ItemId) -> ItemBehavior {
         // `onStart` (switch-in priority −2), `onUpdate`, and `onTakeItem`: a Paradox Pokémon
         // keeps it (DESIGN.md R248, R249).
         ItemId::BOOSTER_ENERGY => ItemBehavior {
-            switch_in: Some(crate::effects::items::booster_energy_start),
+            switch_in: Some(items::booster_energy_start),
             switch_in_priority: -2,
             update: Some(ItemUpdate::BoosterEnergy),
             take_refusal: Some(TakeRefusal::Paradox),
@@ -979,7 +974,7 @@ pub fn definition(item: ItemId) -> ItemBehavior {
         },
         ItemId::AIR_BALLOON => ItemBehavior {
             damaging_hit_reaction: Some(OrderedHandler::new(
-                crate::effects::abilities::UNORDERED_REACTION,
+                UNORDERED_REACTION,
                 air_balloon::damaging_hit_reaction as DamagingHitReactionHandler,
             )),
             switch_in: Some(air_balloon::start),

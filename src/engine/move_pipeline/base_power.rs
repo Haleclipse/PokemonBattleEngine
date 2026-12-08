@@ -1,16 +1,19 @@
 //! The BasePower stage (DESIGN.md §22.5, §22.7): the move's own formula, then every chain
 //! participant, highest priority first.
 
-use crate::dex::ResolvedMove;
-use crate::effects;
-use crate::effects::moves::BasePower;
-use crate::ids::PokemonId;
-use crate::rules::{DamageBonusStage, Fraction, TypeItemStage};
-use crate::state::VolatileConditionKind;
-
+use crate::dex::{PokemonType, ResolvedMove};
+use crate::effects::moves::{BasePower, DrawnPower, PowerFormula, ROLLING_MAX_HITS};
 use crate::engine::damage::{chain_modifiers, fraction_4096, showdown_modify};
-use crate::engine::environment;
-use crate::engine::{BasePowerContext, ModifierSource, ModifierStage, TraceEvent};
+use crate::engine::{
+    BasePowerContext, BattleContext, ModifierSource, ModifierStage, MoveUse, TraceEvent,
+    environment, two_turn,
+};
+use crate::ids::{AbilityId, ItemId, PokemonId, SideId};
+use crate::rules::{DamageBonusStage, Fraction, MeFirstBoost, TypeItemStage};
+use crate::state::{
+    FieldConditionKind, NonVolatileStatus, RandomRequestKind, VolatileConditionKind,
+};
+use crate::{effects, engine};
 
 use super::MovePipeline;
 
@@ -27,7 +30,7 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         target: PokemonId,
         move_def: &ResolvedMove,
-        actor_item: Option<crate::ids::ItemId>,
+        actor_item: Option<ItemId>,
     ) -> BasePower {
         let value = self.formula_base_power(actor, target, move_def);
         let participants = self.base_power_participants(actor, target, move_def, actor_item);
@@ -74,25 +77,24 @@ impl<'a> MovePipeline<'a> {
         move_def: &ResolvedMove,
     ) -> BasePower {
         let mut value = BasePower(match self.drawn {
-            Some(crate::effects::moves::DrawnPower::Power(power)) => power,
+            Some(DrawnPower::Power(power)) => power,
             _ => move_def.base_power,
         });
         // The move's own formula (Showdown `basePowerCallback`, §22.7) sets the starting value.
         if let Some(formula) = move_def.behavior.power_formula {
             // Fury Cutter counts this use first (§15.18) — its first hit (Showdown `move.hit ===
             // 1`): Parental Bond's second hit reads the chain as the first left it.
-            if formula == crate::effects::moves::PowerFormula::FuryCutter
+            if formula == PowerFormula::FuryCutter
                 && (self.hit == 1
                     || self
                         .state
                         .pokemon(actor)
                         .is_none_or(|p| p.volatiles.fury_cutter().is_none()))
             {
-                crate::engine::BattleContext::new(self.state, self.rules, self.trace)
-                    .advance_fury_cutter(actor);
+                BattleContext::new(self.state, self.rules, self.trace).advance_fury_cutter(actor);
             }
             let before = value;
-            value = BasePower(crate::engine::formula_power(
+            value = BasePower(engine::formula_power(
                 self.state,
                 self.rules,
                 self.dex,
@@ -100,7 +102,7 @@ impl<'a> MovePipeline<'a> {
                 target,
                 move_def,
                 formula,
-                crate::engine::MoveUse {
+                MoveUse {
                     hit: self.hit,
                     prioritized_by: self.prioritized_by,
                     member: self.hit_member(),
@@ -117,13 +119,11 @@ impl<'a> MovePipeline<'a> {
             // Rollout / Ice Ball's `basePowerCallback` counts the hit as it computes the power
             // (§15.12): only a hit that reached the damage calculation — past the hit gate, on
             // the target or its Substitute — keeps the chain going; not while asleep.
-            if formula == crate::effects::moves::PowerFormula::Rolling
+            if formula == PowerFormula::Rolling
                 && let Some(pokemon) = self.state.pokemon_mut(actor)
-                && !pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
+                && !pokemon.has_status(NonVolatileStatus::Sleep)
             {
-                pokemon
-                    .volatiles
-                    .advance_rolling(crate::effects::moves::ROLLING_MAX_HITS);
+                pokemon.volatiles.advance_rolling(ROLLING_MAX_HITS);
             }
         }
         // Gen 7's Rollout storage (issues.md I212; the oracle's `rolloutstorage` `onBasePower`,
@@ -137,7 +137,7 @@ impl<'a> MovePipeline<'a> {
                 .volatiles
                 .contains(VolatileConditionKind::DefenseCurl);
             let raw = match self.drawn {
-                Some(crate::effects::moves::DrawnPower::Power(power)) => power,
+                Some(DrawnPower::Power(power)) => power,
                 _ => move_def.base_power,
             };
             let before = value;
@@ -151,7 +151,7 @@ impl<'a> MovePipeline<'a> {
                 to: u32::from(value.0),
             });
             if spent {
-                crate::engine::BattleContext::new(self.state, self.rules, self.trace)
+                BattleContext::new(self.state, self.rules, self.trace)
                     .end_volatile(actor, VolatileConditionKind::RolloutStorage);
             }
         }
@@ -168,22 +168,19 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         target: PokemonId,
         move_def: &ResolvedMove,
-        actor_item: Option<crate::ids::ItemId>,
+        actor_item: Option<ItemId>,
     ) -> Vec<(i16, ModifierSource, PowerParticipant)> {
         use PowerParticipant as Participant;
         let mut participants: Vec<(i16, ModifierSource, Participant)> = Vec::new();
         let user_ability = self.state.pokemon(actor).and_then(|p| {
-            crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+            engine::ability_running_with(self.state, self.rules, p, |b| {
                 b.base_power_boost.is_some() || b.base_power.is_some()
             })
         });
         // The target's ability as data (`onSourceBasePower`: Gen 3-4 Thick Fat).
         if let Some(ability) = self.state.pokemon(target).and_then(|p| {
-            crate::engine::ability_running_with(self.state, self.rules, p, |b| {
-                b.foe_base_power.is_some()
-            })
-        }) && let Some(boost) =
-            crate::engine::ability_behavior(self.rules, ability).foe_base_power
+            engine::ability_running_with(self.state, self.rules, p, |b| b.foe_base_power.is_some())
+        }) && let Some(boost) = engine::ability_behavior(self.rules, ability).foe_base_power
             && let Some(modifier) =
                 boost.modifier_for(self.state, self.rules, target, actor, move_def)
         {
@@ -198,8 +195,7 @@ impl<'a> MovePipeline<'a> {
         }
         // The user's ability as data (Iron Fist, Tough Claws, Gen 3-4 Blaze).
         if let Some(ability) = user_ability
-            && let Some(boost) =
-                crate::engine::ability_behavior(self.rules, ability).base_power_boost
+            && let Some(boost) = engine::ability_behavior(self.rules, ability).base_power_boost
             && let Some(modifier) =
                 boost.modifier_for(self.state, self.rules, actor, target, move_def)
         {
@@ -213,10 +209,10 @@ impl<'a> MovePipeline<'a> {
             ));
         }
         if let Some(ability) = user_ability
-            && let Some(ordered) = crate::engine::ability_behavior(self.rules, ability).base_power
+            && let Some(ordered) = engine::ability_behavior(self.rules, ability).base_power
         {
             participants.push((
-                if ability == crate::ids::AbilityId::TECHNICIAN {
+                if ability == AbilityId::TECHNICIAN {
                     self.rules.damage.technician_priority
                 } else {
                     ordered.priority
@@ -230,11 +226,11 @@ impl<'a> MovePipeline<'a> {
         }
         for ally in self.active_allies(actor) {
             if let Some(ability) = self.state.pokemon(ally).and_then(|p| {
-                crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                engine::ability_running_with(self.state, self.rules, p, |b| {
                     b.ally_base_power.is_some()
                 })
             }) && let Some(ordered) =
-                crate::engine::ability_behavior(self.rules, ability).ally_base_power
+                engine::ability_behavior(self.rules, ability).ally_base_power
             {
                 participants.push((
                     ordered.priority,
@@ -249,11 +245,10 @@ impl<'a> MovePipeline<'a> {
         // Steely Spirit (`onAllyBasePower` as data): the holder's own moves and its partners'.
         for holder in std::iter::once(actor).chain(self.active_allies(actor)) {
             if let Some(ability) = self.state.pokemon(holder).and_then(|p| {
-                crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                engine::ability_running_with(self.state, self.rules, p, |b| {
                     b.team_base_power.is_some()
                 })
-            }) && let Some(boost) =
-                crate::engine::ability_behavior(self.rules, ability).team_base_power
+            }) && let Some(boost) = engine::ability_behavior(self.rules, ability).team_base_power
                 && let Some(modifier) =
                     boost.modifier_for(self.state, self.rules, holder, target, move_def)
             {
@@ -268,11 +263,10 @@ impl<'a> MovePipeline<'a> {
         // move's aura, whoever uses the move; weakened while an Aura Break is active (its
         // `onAnyTryPrimaryHit` marks the move before it hits). Showdown also skips a move aimed
         // at its user, which no damaging move is.
-        if let Some((holder, ability)) = crate::engine::active_holder(self.state, self.rules, |b| {
+        if let Some((holder, ability)) = engine::active_holder(self.state, self.rules, |b| {
             b.aura == Some(move_def.move_type)
         }) {
-            let broken =
-                crate::engine::active_holder(self.state, self.rules, |b| b.aura_break).is_some();
+            let broken = engine::active_holder(self.state, self.rules, |b| b.aura_break).is_some();
             participants.push((
                 20,
                 ModifierSource::AbilityInstance { holder, ability },
@@ -284,7 +278,7 @@ impl<'a> MovePipeline<'a> {
             ));
         }
         // Charge (`onBasePowerPriority` 9): an Electric move's power doubled.
-        if move_def.move_type == crate::dex::PokemonType::Electric
+        if move_def.move_type == PokemonType::Electric
             && self
                 .state
                 .pokemon(actor)
@@ -297,7 +291,7 @@ impl<'a> MovePipeline<'a> {
             ));
         }
         // Me First (`onBasePowerPriority` 12, Gen 5+): the move the caller took over is ×1.5.
-        if self.rules.conditions.calls.me_first_boost == Some(crate::rules::MeFirstBoost::BasePower)
+        if self.rules.conditions.calls.me_first_boost == Some(MeFirstBoost::BasePower)
             && self
                 .state
                 .pokemon(actor)
@@ -323,18 +317,18 @@ impl<'a> MovePipeline<'a> {
         if let Some(item) = actor_item
             && (self.rules.damage.type_item_stage == TypeItemStage::BasePower
                 || !matches!(
-                    crate::engine::item_behavior(self.rules, item).base_power_boost,
+                    engine::item_behavior(self.rules, item).base_power_boost,
                     Some(effects::items::BasePowerBoost {
                         filter: effects::items::BoostFilter::MoveType(_),
                         ..
                     })
                 ))
-            && let Some(boost) = crate::engine::item_behavior(self.rules, item).base_power_boost
+            && let Some(boost) = engine::item_behavior(self.rules, item).base_power_boost
         {
             let species = self
                 .state
                 .pokemon(actor)
-                .and_then(|p| crate::engine::item_species(self.rules, p));
+                .and_then(|p| engine::item_species(self.rules, p));
             if boost.filter.admits(species, move_def) {
                 participants.push((
                     boost.priority,
@@ -372,14 +366,14 @@ impl<'a> MovePipeline<'a> {
         let field_rules = self.rules.conditions.field;
         for (field, volatile, move_type) in [
             (
-                crate::state::FieldConditionKind::MudSport,
+                FieldConditionKind::MudSport,
                 VolatileConditionKind::MudSport,
-                crate::dex::PokemonType::Electric,
+                PokemonType::Electric,
             ),
             (
-                crate::state::FieldConditionKind::WaterSport,
+                FieldConditionKind::WaterSport,
                 VolatileConditionKind::WaterSport,
-                crate::dex::PokemonType::Fire,
+                PokemonType::Fire,
             ),
         ] {
             if move_def.move_type != move_type {
@@ -394,7 +388,7 @@ impl<'a> MovePipeline<'a> {
                 ));
                 continue;
             }
-            let holders = [crate::ids::SideId::P1, crate::ids::SideId::P2]
+            let holders = [SideId::P1, SideId::P2]
                 .into_iter()
                 .flat_map(|side| self.state.side(side).active.iter().flatten().copied())
                 .filter(|holder| {
@@ -426,7 +420,7 @@ impl<'a> MovePipeline<'a> {
                         effectiveness,
                     )
             };
-            if crate::engine::power_condition_holds(
+            if engine::power_condition_holds(
                 self.state,
                 self.rules,
                 actor,
@@ -447,7 +441,7 @@ impl<'a> MovePipeline<'a> {
         // (R-M8-166).
         if let Some(ability) = self.type_changer
             && self.state.pokemon(actor).is_some_and(|pokemon| {
-                crate::engine::has_ability(self.state, self.rules, pokemon, ability)
+                engine::has_ability(self.state, self.rules, pokemon, ability)
             })
         {
             participants.push((
@@ -463,7 +457,7 @@ impl<'a> MovePipeline<'a> {
         // critical-hit check (Showdown `getDamage`).
         if let Some(chance) = move_def.behavior.power_chance
             && self.state.rng.roll_ratio_for(
-                crate::state::RandomRequestKind::PowerChance,
+                RandomRequestKind::PowerChance,
                 chance.numerator,
                 chance.denominator,
             )
@@ -482,7 +476,7 @@ impl<'a> MovePipeline<'a> {
         }
         // Gen 2 and Gen 4 double Gust / Earthquake against a hiding target at this stage.
         let hiding_bonus = self.state.pokemon(target).map_or(Fraction::ONE, |t| {
-            crate::engine::two_turn::damage_bonus(
+            two_turn::damage_bonus(
                 self.rules,
                 self.dex,
                 t,
@@ -501,7 +495,7 @@ impl<'a> MovePipeline<'a> {
             ));
         }
         // Gen 4 doubles a `minimize` move's power against a Minimized target (the cartridge).
-        if crate::engine::minimize_bonus(self.state, self.rules, target, move_def)
+        if engine::minimize_bonus(self.state, self.rules, target, move_def)
             == Some(DamageBonusStage::BasePower)
         {
             participants.push((

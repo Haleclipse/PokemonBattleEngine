@@ -1,14 +1,16 @@
 //! The engine's ways into an ability's behavior: switching in and out, a hit's reactions, an
 //! item eaten, a status set, the offense modified.
 
+use crate::dex::{MoveCategory, PokemonType};
+use crate::engine::{
+    BattleContext, DamageRequest, EffectSource, HealRequest, OffensiveStatContext, TryHitContext,
+    TryHitResult, TrySetStatusContext, TrySetStatusResult,
+};
+use crate::ids::{ItemId, PokemonId};
+use crate::state::NonVolatileStatus;
+
 use super::behavior::AbilityBehavior;
 use super::{berserk, trace, types};
-use crate::engine::{
-    BattleContext, EffectSource, OffensiveStatContext, TryHitContext, TryHitResult,
-    TrySetStatusContext, TrySetStatusResult,
-};
-use crate::ids::PokemonId;
-use crate::state::NonVolatileStatus;
 
 /// Showdown `onEatItem` (the berry eaten, still held): Cheek Pouch heals its share of the
 /// holder's HP (`heal`: truncated, at least 1; `TryHeal` refuses it under Heal Block); Ripen notes
@@ -19,7 +21,7 @@ pub fn ate_item(
     ctx: &mut BattleContext<'_>,
     behavior: &AbilityBehavior,
     holder: PokemonId,
-    item: crate::ids::ItemId,
+    item: ItemId,
     taken: bool,
 ) {
     if behavior.chews_the_cud && !taken {
@@ -32,7 +34,7 @@ pub fn ate_item(
         && let (Some(ability), Some(max_hp)) = (ctx.ability_of(holder), ctx.base_max_hp(holder))
     {
         let amount = share.apply_u16(max_hp).max(1);
-        ctx.apply_heal(crate::engine::HealRequest {
+        ctx.apply_heal(HealRequest {
             target: holder,
             amount,
             source: EffectSource::Ability {
@@ -46,11 +48,7 @@ pub fn ate_item(
 
 /// Showdown `onDamage` without a say in the damage: Berserk / Anger Shell note whether a move's
 /// single strike hurt the holder.
-pub fn damaged(
-    ctx: &mut BattleContext<'_>,
-    behavior: &AbilityBehavior,
-    request: &crate::engine::DamageRequest,
-) {
+pub fn damaged(ctx: &mut BattleContext<'_>, behavior: &AbilityBehavior, request: &DamageRequest) {
     if behavior.half_hp_boosts.is_some() {
         berserk::damaged(ctx, request);
     }
@@ -65,8 +63,8 @@ pub fn damaged(
 pub struct MoveDamage {
     pub attacker: PokemonId,
     /// The move's type and category as it was used.
-    pub move_type: crate::dex::PokemonType,
-    pub category: crate::dex::MoveCategory,
+    pub move_type: PokemonType,
+    pub category: MoveCategory,
     /// What the move took from the holder's HP over all its hits.
     pub to_holder: u16,
     /// What it took over all its targets (`move.totalDamage`).

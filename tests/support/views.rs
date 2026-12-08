@@ -17,9 +17,10 @@
 
 use std::collections::BTreeSet;
 
-use pokemon_battle_engine::ids::{PokemonId, SideId};
+use pokemon_battle_engine::ids::{ItemId, PokemonId, SideId};
+use pokemon_battle_engine::spec::Generation;
 use pokemon_battle_engine::state::{Gender, Stat};
-use pokemon_battle_engine::view::{Hp, Observer, PokemonView, Seen};
+use pokemon_battle_engine::view::{FieldView, Hp, Observer, PokemonView, Seen, SideView};
 use serde_json::Value;
 
 use super::scenario::{Compiled, ReplayReport};
@@ -147,7 +148,7 @@ fn label(compiled: &Compiled, id: PokemonId) -> String {
 fn side_diffs(
     compiled: &Compiled,
     own: bool,
-    side: &pokemon_battle_engine::view::SideView<'_>,
+    side: &SideView<'_>,
     client: &Value,
     at: &str,
     diffs: &mut Diffs,
@@ -274,7 +275,7 @@ fn side_diffs(
 /// sheets shown, its sheet: species, level, gender, item, ability, moves, Tera type.
 fn preview_diffs(
     compiled: &Compiled,
-    side: &pokemon_battle_engine::view::SideView<'_>,
+    side: &SideView<'_>,
     preview: &Value,
     at: &str,
     diffs: &mut Diffs,
@@ -318,7 +319,7 @@ fn preview_diffs(
             ("level", member.level().to_string()),
             ("gender", gender(member.gender()).to_string()),
         ];
-        let seen_item = |item: Seen<pokemon_battle_engine::ids::ItemId>| match item {
+        let seen_item = |item: Seen<ItemId>| match item {
             Seen::Known(item) => dex
                 .item_by_id(item)
                 .map(|i| to_id(&i.name))
@@ -492,8 +493,7 @@ fn pokemon_diffs(
         );
     }
     // Gen 1's one Special stage: @pkmn/client keeps it as `spa` (the protocol boosts both).
-    let gen1 = compiled.engine.omniscient_view().generation()
-        == pokemon_battle_engine::spec::Generation::Gen1;
+    let gen1 = compiled.engine.omniscient_view().generation() == Generation::Gen1;
     // Stages copied from one of the observer's own (Psych Up …), which @pkmn/client's own team
     // has not right, or from a side whose Illusion it guessed at (`views.mjs`, R-M11-162).
     let copied = seen["boosts_from_own"].as_bool().unwrap_or(false);
@@ -582,8 +582,7 @@ fn pokemon_diffs(
     let swapped_unseen = seen["ability_swapped_unseen"].as_bool().unwrap_or(false)
         || seen["ability_copied_stale"].as_bool().unwrap_or(false)
         || (seen["transformed_into_own"].as_bool().unwrap_or(false)
-            && compiled.engine.omniscient_view().generation()
-                < pokemon_battle_engine::spec::Generation::Gen7);
+            && compiled.engine.omniscient_view().generation() < Generation::Gen7);
     if let Seen::Known(ability) = pokemon.ability()
         && !swapped_unseen
         && !worn
@@ -879,13 +878,7 @@ fn move_id(id: &str) -> String {
 
 /// The field as the view shows it; the weather and the terrain, which it shows as they are, named
 /// as the engine's frame names them.
-fn field_diffs(
-    field: &pokemon_battle_engine::view::FieldView<'_>,
-    client: &Value,
-    rust: &Value,
-    at: &str,
-    diffs: &mut Diffs,
-) {
+fn field_diffs(field: &FieldView<'_>, client: &Value, rust: &Value, at: &str, diffs: &mut Diffs) {
     let weather = rust["weather"]["kind"].as_str().map(to_id);
     let client_weather = client["weather"]
         .as_str()

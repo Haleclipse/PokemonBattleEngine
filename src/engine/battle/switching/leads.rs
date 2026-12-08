@@ -1,12 +1,13 @@
 //! The leads' switch-in at the start of the battle (Showdown `start`), and their speed ties.
 
+use crate::engine;
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::context::{BattleContext, PendingFaints};
 use crate::engine::execution::PendingExecution;
 use crate::engine::stats;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{PokemonId, SideId};
-use crate::state::BattlePhase;
+use crate::state::{ActiveSlots, BattlePhase};
 
 impl BattleEngine {
     internal!(
@@ -24,13 +25,12 @@ impl BattleEngine {
         // Each lead's `switchIn`, side by side and slot by slot (Showdown's `start`): its
         // `BeforeSwitchIn` (Illusion) sees only the leads in before it — a Neutralizing Gas
         // holder among the later ones is not on the field yet.
-        let leads: Vec<crate::state::ActiveSlots> = [SideId::P1, SideId::P2]
+        let leads: Vec<ActiveSlots> = [SideId::P1, SideId::P2]
             .iter()
             .map(|side| std::mem::take(&mut self.state.side_mut(*side).active))
             .collect();
         for (side, slots) in [SideId::P1, SideId::P2].into_iter().zip(&leads) {
-            self.state.side_mut(side).active =
-                crate::state::ActiveSlots::repeated(None, slots.len());
+            self.state.side_mut(side).active = ActiveSlots::repeated(None, slots.len());
         }
         for (side, slots) in [SideId::P1, SideId::P2].into_iter().zip(&leads) {
             for (slot, lead) in slots.iter().enumerate() {
@@ -43,8 +43,7 @@ impl BattleEngine {
                     context.take_disguise(*lead);
                     context.species_before_switch_in(*lead);
                     if let Some(position) = self.rules.topology.position(side, slot as u8)
-                        && let Some(sighting) =
-                            self.state.pokemon(*lead).map(crate::engine::sighting_of)
+                        && let Some(sighting) = self.state.pokemon(*lead).map(engine::sighting_of)
                     {
                         let seen_as = self.seen_as(*lead);
                         self.trace.push(TraceEvent::LeadSentOut {

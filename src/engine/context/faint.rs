@@ -1,11 +1,13 @@
 //! The faint events of Showdown's `faintMessages` (DESIGN.md §20.2, R128): `runEvent('Faint')`
 //! as each queued faint is processed, and `runEvent('AfterFaint')` once the queue is empty.
 
+use crate::effects::abilities::AnyFaintHandler;
+use crate::engine;
+use crate::engine::{EffectSource, TraceEvent};
 use crate::ids::PokemonId;
 use crate::state::{FaintCause, Stat, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::{EffectSource, TraceEvent};
 
 impl<'a> BattleContext<'a> {
     /// Showdown `runEvent('Faint', pokemon, source, effect)`, after the `faint` message and
@@ -28,13 +30,13 @@ impl<'a> BattleContext<'a> {
         // The handlers are gathered first (Showdown `runEvent` finds them before running any): an
         // ability one of them gives starts nothing more in this event.
         let side = self.side_of(cause.target);
-        let listeners: Vec<(PokemonId, crate::effects::abilities::AnyFaintHandler)> = self
+        let listeners: Vec<(PokemonId, AnyFaintHandler)> = self
             .active_pokemon()
             .into_iter()
             .flat_map(|holder| {
                 let behavior = self
                     .running_ability(holder)
-                    .map(|ability| crate::engine::ability_behavior(self.rules, ability));
+                    .map(|ability| engine::ability_behavior(self.rules, ability));
                 let ally = holder != cause.target && self.side_of(holder) == side;
                 [
                     behavior.and_then(|behavior| behavior.any_faint),
@@ -263,9 +265,10 @@ impl<'a> BattleContext<'a> {
         let Some(source) = cause.source else {
             return;
         };
-        let Some(handler) = self.running_ability(source).and_then(|ability| {
-            crate::engine::ability_behavior(self.rules, ability).source_after_faint
-        }) else {
+        let Some(handler) = self
+            .running_ability(source)
+            .and_then(|ability| engine::ability_behavior(self.rules, ability).source_after_faint)
+        else {
             return;
         };
         handler(self, source, cause, i8::try_from(length).unwrap_or(i8::MAX));

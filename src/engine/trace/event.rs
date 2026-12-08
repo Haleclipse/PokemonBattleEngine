@@ -9,11 +9,12 @@ use crate::engine::modifier::{ModifierSource, ModifierStage};
 use crate::engine::mutation::StatChangeBlockReason;
 use crate::engine::status::StatusBlockReason;
 use crate::engine::two_turn::ChargeSkipCause;
-use crate::ids::{MoveId, PokemonId, PositionId, SideId};
-use crate::rules::{DeclaredTarget, Fraction, ResolvedTarget, SemiInvulnerableKind};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, SpeciesId};
+use crate::rules::{DeclaredTarget, Fraction, ResidualKind, ResolvedTarget, SemiInvulnerableKind};
 use crate::state::{
-    BattleOutcome, BattlePhase, FieldConditionKind, NonVolatileStatus, SideConditionKind, Stat,
-    TerrainKind, VolatileConditionKind, WeatherKind,
+    BattleOutcome, BattlePhase, CallSource, FieldConditionKind, NonVolatileStatus, PokemonTypes,
+    QueueRequest, SideConditionKind, Sighting, Stat, TerrainKind, VolatileConditionKind,
+    VolatileSet, WeatherKind,
 };
 
 use super::reasons::{
@@ -53,7 +54,7 @@ pub enum TraceEvent {
     /// A move asked to move a Pokémon's pending action (After You, Quash: `-activate|target|move:
     /// …`); the queue changes once the action is over.
     QueueChangeRequested {
-        request: crate::state::QueueRequest,
+        request: QueueRequest,
     },
     /// A faint in a Gen 1-3 singles battle cancelled these Pokémon's remaining actions
     /// (`FaintTurnEffect`).
@@ -72,7 +73,7 @@ pub enum TraceEvent {
     /// everyone sees it (DESIGN.md §47.0 item 12).
     AbilityActivated {
         source: PokemonId,
-        ability: crate::ids::AbilityId,
+        ability: AbilityId,
     },
     /// An ability at work that shows itself to no one but its holder's side: Showdown says
     /// nothing (Magic Guard), marks the line `[silent]` (Natural Cure's cure), or shows it to its
@@ -80,13 +81,13 @@ pub enum TraceEvent {
     /// ability (As One's Unnerve).
     AbilityAtWork {
         holder: PokemonId,
-        ability: crate::ids::AbilityId,
+        ability: AbilityId,
     },
     /// Showdown `setAbility` (DESIGN.md §41.3), and what its line names (§47.0 item 16).
     AbilityChanged {
         pokemon: PokemonId,
-        from: crate::ids::AbilityId,
-        to: crate::ids::AbilityId,
+        from: AbilityId,
+        to: AbilityId,
         line: AbilityChangeLine,
     },
     /// Illusion's `onEnd`: the holder is seen as itself (`replace`, `-end|…|Illusion`), no
@@ -95,14 +96,14 @@ pub enum TraceEvent {
     IllusionEnded {
         holder: PokemonId,
         disguise: PokemonId,
-        sighting: crate::state::Sighting,
-        shown: crate::state::Sighting,
+        sighting: Sighting,
+        shown: Sighting,
     },
     /// Showdown `transformInto` (`-transform|user|target`, Imposter's `[from] ability:`).
     Transformed {
         user: PokemonId,
         into: PokemonId,
-        by: Option<crate::ids::AbilityId>,
+        by: Option<AbilityId>,
         /// The moves it took, which its side sees in its requests (DESIGN.md §47.0 item 13).
         copied: [Option<MoveId>; 4],
     },
@@ -111,7 +112,7 @@ pub enum TraceEvent {
     /// leaves the ability as it was (`FormeChangeKind::PermanentKeepingAbility`).
     FormeChanged {
         pokemon: PokemonId,
-        species: crate::ids::SpeciesId,
+        species: SpeciesId,
         permanent: bool,
         keeps_ability: bool,
         source: EffectSource,
@@ -122,11 +123,11 @@ pub enum TraceEvent {
     AbilitiesSwapped {
         source: PokemonId,
         target: PokemonId,
-        named: Option<(crate::ids::AbilityId, crate::ids::AbilityId)>,
+        named: Option<(AbilityId, AbilityId)>,
     },
     ItemActivated {
         holder: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
     },
     MechanicActivated {
         side: SideId,
@@ -152,12 +153,12 @@ pub enum TraceEvent {
         actor: PokemonId,
         base: MoveId,
         z_move: MoveId,
-        crystal: Option<crate::ids::ItemId>,
+        crystal: Option<ItemId>,
     },
     /// Terastallization (DESIGN.md §44.6): Showdown's `-terastallize|p|Type`.
     Terastallized {
         pokemon: PokemonId,
-        tera_type: crate::dex::PokemonType,
+        tera_type: PokemonType,
     },
     BeforeMoveResolved {
         actor: PokemonId,
@@ -196,7 +197,7 @@ pub enum TraceEvent {
     /// as the Pokémon faints (the details change is silent).
     FormeRegressed {
         pokemon: PokemonId,
-        species: crate::ids::SpeciesId,
+        species: SpeciesId,
     },
     /// Mega Evolution or Ultra Burst (DESIGN.md §44.3): the `detailschange` and `-mega` /
     /// `-burst` the forme change makes, and what the frames' species then read.
@@ -204,9 +205,9 @@ pub enum TraceEvent {
     /// forme's `requiredItem`, none for Mega Rayquaza (R-M10-62).
     MegaEvolved {
         pokemon: PokemonId,
-        species: crate::ids::SpeciesId,
+        species: SpeciesId,
         ultra: bool,
-        item: Option<crate::ids::ItemId>,
+        item: Option<ItemId>,
     },
     /// Dancer danced along (`-activate|dancer|ability: Dancer`, DESIGN.md §42.9).
     DancerActivated {
@@ -226,7 +227,7 @@ pub enum TraceEvent {
     /// Ally Switch traded two Pokémon's slots (`-swap`, DESIGN.md §42.4): the user's and its
     /// partner's.
     PositionsSwapped {
-        side: crate::ids::SideId,
+        side: SideId,
         pokemon: [PokemonId; 2],
     },
     /// Mimic or Sketch rewrote a move slot (DESIGN.md §42.5).
@@ -264,7 +265,7 @@ pub enum TraceEvent {
         declared_target: Option<DeclaredTarget>,
         /// The effect that made the Pokémon use this move (Metronome, Magic Coat …): the
         /// `[from]` of its log line (DESIGN.md §42.1).
-        called_by: Option<crate::state::CallSource>,
+        called_by: Option<CallSource>,
         /// The move of its own the action uses, as its line shows it (DESIGN.md §47.0 item 13):
         /// the move itself, or the one a status Z-Move (`Z-…`) or a signature one was made from;
         /// none for a call, a lock's later turn, a two-turn move's attack, Struggle, and a
@@ -283,14 +284,14 @@ pub enum TraceEvent {
     /// `-start … typechange`).
     TypesChanged {
         pokemon: PokemonId,
-        types: crate::state::PokemonTypes,
+        types: PokemonTypes,
         source: EffectSource,
     },
     /// A type was added to the Pokémon's (Showdown `addType`, `-start … typeadd`: Forest's Curse,
     /// Trick-or-Treat), or copied with its types (Reflect Type).
     TypeAdded {
         pokemon: PokemonId,
-        type_: crate::dex::PokemonType,
+        type_: PokemonType,
         source: EffectSource,
     },
     /// PP given back to a move slot (Leppa Berry, Mystery Berry).
@@ -426,7 +427,7 @@ pub enum TraceEvent {
         actor: PokemonId,
         target: PokemonId,
         move_id: MoveId,
-        chance: crate::rules::Fraction,
+        chance: Fraction,
         critical: bool,
     },
     WeatherModifierResolved {
@@ -554,7 +555,7 @@ pub enum TraceEvent {
     /// (Natural Gift's `setItem('')`, no message: `seen` false).
     ItemConsumed {
         holder: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
         seen: bool,
     },
     /// An item taken from its holder (Showdown `takeItem`: Knock Off's `-enditem`, the theft's
@@ -562,7 +563,7 @@ pub enum TraceEvent {
     /// (Sticky Barb passing to a contact move's user).
     ItemTaken {
         holder: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
         taker: PokemonId,
         move_id: Option<MoveId>,
         seen: bool,
@@ -572,7 +573,7 @@ pub enum TraceEvent {
     /// itself).
     ItemReceived {
         receiver: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
         from: PokemonId,
         seen: bool,
     },
@@ -581,21 +582,21 @@ pub enum TraceEvent {
     /// `-activate|target|move: Poltergeist|item`).
     ItemAnnounced {
         holder: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
         by: Option<EffectSource>,
     },
     /// A swap left the holder empty-handed, which a line shows (Trick's `-enditem|holder|item|
     /// [silent]|[from] move: Trick` for the side given nothing; its takes say nothing).
     ItemSwappedAway {
         holder: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
     },
     /// Frisk named a foe's item (Showdown `-item|holder|item|[from] ability: Frisk|[of] by`).
     /// Gen 4-5's line leaves the holder out: `identified` says whether everyone can tell it
     /// all the same (the one foe standing).
     ItemRevealed {
         holder: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
         by: PokemonId,
         identified: bool,
     },
@@ -603,12 +604,12 @@ pub enum TraceEvent {
     /// eat the one it ate before again.
     ItemEaten {
         holder: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
     },
     /// The holder got an item back (Harvest: `-item … [from] ability: Harvest`).
     ItemRestored {
         holder: PokemonId,
-        item: crate::ids::ItemId,
+        item: ItemId,
         source: EffectSource,
     },
     StatusApplied {
@@ -676,7 +677,7 @@ pub enum TraceEvent {
     /// the generation's, so a trace shows why Leftovers healed before poison ticked.
     ResidualEffect {
         holder: PokemonId,
-        kind: crate::rules::ResidualKind,
+        kind: ResidualKind,
         order: u8,
         sub_order: u8,
     },
@@ -716,17 +717,17 @@ pub enum TraceEvent {
         from: PokemonId,
         to: PokemonId,
         stages: bool,
-        volatiles: crate::state::VolatileSet,
+        volatiles: VolatileSet,
         /// The kinds the hand-over lets through (Baton Pass's the generation's, Shed Tail's its
         /// Substitute): what observers saw on `from` goes on by kind, a trap whose trapper left
         /// unseen too (R-M10-41).
-        lets_through: crate::state::VolatileSet,
+        lets_through: VolatileSet,
     },
     /// Revival Blessing brought the fainted Pokémon back (`-heal|p2: Noibat|53/107|[from] move:
     /// Revival Blessing`): what observers see of it off the field, its HP, no status, as itself.
     Revived {
         pokemon: PokemonId,
-        sighting: crate::state::Sighting,
+        sighting: Sighting,
     },
     /// Showdown `pokemon.faint()` (Explosion, Memento, Final Gambit; Perish Song's count): the
     /// HP went to 0 with no damage dealt.
@@ -759,7 +760,7 @@ pub enum TraceEvent {
     ContactReactionChecked {
         holder: PokemonId,
         attacker: PokemonId,
-        ability: crate::ids::AbilityId,
+        ability: AbilityId,
         triggered: bool,
     },
     /// Shed Skin rolled at the end of the turn.
@@ -901,7 +902,7 @@ pub enum TraceEvent {
         /// The Pokémon observers see come in: `incoming`, or the disguise its Illusion shows.
         seen_as: PokemonId,
         /// `incoming` as it comes in, its own species included (DESIGN.md §48.4.5).
-        sighting: crate::state::Sighting,
+        sighting: Sighting,
     },
     /// A lead takes its place as the battle starts (Showdown `start`'s `|switch|`, DESIGN.md
     /// R-M10-16): what `Switched` is for a Pokémon that comes in later.
@@ -911,7 +912,7 @@ pub enum TraceEvent {
         /// The Pokémon observers see come in: the lead, or the disguise its Illusion shows.
         seen_as: PokemonId,
         /// The lead as it comes in, its own species included (DESIGN.md §48.4.5).
-        sighting: crate::state::Sighting,
+        sighting: Sighting,
     },
     /// The Pokémon is leaving the field (before its `SwitchOut`): what observers last see of it
     /// — under `seen_as`, the disguise, for an Illusion's holder — before a heal it takes as it
@@ -919,7 +920,7 @@ pub enum TraceEvent {
     LeftTheField {
         pokemon: PokemonId,
         seen_as: PokemonId,
-        sighting: crate::state::Sighting,
+        sighting: Sighting,
     },
     /// The Pokémon fainted where it stood: `sighting` is what observers saw of it as it fell — its
     /// Tera among it, which the faint takes away (`delete pokemon.terastallized`) while Showdown's
@@ -927,7 +928,7 @@ pub enum TraceEvent {
     Fainted {
         pokemon: PokemonId,
         position: PositionId,
-        sighting: crate::state::Sighting,
+        sighting: Sighting,
     },
     /// A rule ended the battle at the turn's end (DESIGN.md §45.7); `BattleFinished` follows.
     BattleEndedByRule {

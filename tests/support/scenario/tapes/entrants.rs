@@ -1,8 +1,9 @@
 //! The entrants' and the leads' ability draws: Frisk, Forewarn, Trace.
 
 use pokemon_battle_engine::dex::{ResolvedDex, ResolvedMove};
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::engine::TraceEvent;
-use pokemon_battle_engine::ids::{MoveId, PokemonId, SideId};
+use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId};
 use pokemon_battle_engine::rules::ResolvedRules;
 use pokemon_battle_engine::state::{BattleState, RandomOverride, RandomRequestKind};
 use serde_json::Value;
@@ -47,10 +48,7 @@ pub(in crate::support::scenario) fn frisk_reveals(
     compiled: &Compiled,
     state: &BattleState,
     oracle_frame: &Value,
-) -> Vec<(
-    Option<PokemonId>,
-    Option<pokemon_battle_engine::ids::ItemId>,
-)> {
+) -> Vec<(Option<PokemonId>, Option<ItemId>)> {
     oracle_frame["events"]
         .as_array()
         .into_iter()
@@ -134,8 +132,7 @@ pub(in crate::support::scenario) fn lead_ability_tape(
                 continue;
             };
             if leads.contains(&holder) {
-                let candidates =
-                    pokemon_battle_engine::engine::trace_candidates(&seen, &compiled.rules, holder);
+                let candidates = engine::trace_candidates(&seen, &compiled.rules, holder);
                 if candidates.len() >= 2
                     && let Some(index) = candidates.iter().position(|c| *c == foe)
                 {
@@ -163,12 +160,10 @@ pub(in crate::support::scenario) fn lead_ability_tape(
             if let (Some(user), Some(target)) = (
                 args.first().and_then(|text| id(text)),
                 args.get(1).and_then(|text| id(text)),
-            ) && let Some((ability, moves)) = seen.pokemon(target).map(|target| {
-                (
-                    pokemon_battle_engine::engine::raw_ability(target),
-                    target.move_slots().to_vec(),
-                )
-            }) && let Some(pokemon) = seen.pokemon_mut(user)
+            ) && let Some((ability, moves)) = seen
+                .pokemon(target)
+                .map(|target| (engine::raw_ability(target), target.move_slots().to_vec()))
+                && let Some(pokemon) = seen.pokemon_mut(user)
             {
                 pokemon.change_ability(ability);
                 pokemon.moves = moves.into();
@@ -212,8 +207,7 @@ pub(in crate::support::scenario) fn lead_ability_tape(
     if frisk_draws {
         for &holder in leads {
             let native = state.pokemon(holder).is_some_and(|pokemon| {
-                pokemon_battle_engine::engine::ability_active(state, &compiled.rules, pokemon)
-                    == Some(pokemon_battle_engine::ids::AbilityId::FRISK)
+                engine::ability_active(state, &compiled.rules, pokemon) == Some(AbilityId::FRISK)
             });
             if !(native || traced_frisk.contains(&holder)) || frisked.contains(&holder) {
                 continue;
@@ -272,7 +266,7 @@ pub(in crate::support::scenario) fn forewarn_pick(
         .find_map(|arg| arg.strip_prefix("[of] "))
         .and_then(&id);
     let named = dex.move_by_name(args.get(2)?)?.id;
-    let candidates = pokemon_battle_engine::engine::forewarn_candidates(state, rules, holder);
+    let candidates = engine::forewarn_candidates(state, rules, holder);
     if candidates.len() < 2 {
         return None;
     }
@@ -329,9 +323,7 @@ pub(in crate::support::scenario) fn frisk_draws(
         .iter()
         .filter_map(|&holder| {
             let pokemon = state.pokemon(holder)?;
-            if pokemon_battle_engine::engine::ability_active(state, &compiled.rules, pokemon)
-                != Some(pokemon_battle_engine::ids::AbilityId::FRISK)
-            {
+            if engine::ability_active(state, &compiled.rules, pokemon) != Some(AbilityId::FRISK) {
                 return None;
             }
             let foes: Vec<PokemonId> = state
@@ -412,17 +404,17 @@ pub(in crate::support::scenario) fn handed_over_frisk_draws(
             index as u16,
         ));
     }
-    let frisk = pokemon_battle_engine::ids::AbilityId::FRISK;
+    let frisk = AbilityId::FRISK;
     let copied_frisk = move_def.is_some_and(|m| m.id == MoveId::TRANSFORM)
         && !named.contains(&actor)
         && state
             .pokemon(actor)
-            .is_some_and(|user| pokemon_battle_engine::engine::raw_ability(user) != frisk)
+            .is_some_and(|user| engine::raw_ability(user) != frisk)
         && fates
             .iter()
             .find_map(|(target, fate)| (*fate == TargetFate::Hit).then_some(*target).flatten())
             .and_then(|target| state.pokemon(target))
-            .is_some_and(|target| pokemon_battle_engine::engine::raw_ability(target) == frisk);
+            .is_some_and(|target| engine::raw_ability(target) == frisk);
     if copied_frisk {
         let foes = foes_of(actor);
         if foes.len() >= 2
@@ -464,11 +456,7 @@ pub(in crate::support::scenario) fn entrant_ability_tape(
         }
     }
     entering.sort_by_key(|(holder, _)| {
-        std::cmp::Reverse(pokemon_battle_engine::engine::entry_speed(
-            &at_entry,
-            &compiled.rules,
-            *holder,
-        ))
+        std::cmp::Reverse(engine::entry_speed(&at_entry, &compiled.rules, *holder))
     });
     entering
         .into_iter()
@@ -556,7 +544,7 @@ pub(in crate::support::scenario) fn trace_draws(
         .filter_map(|args| args.first().and_then(|text| id(text)))
     {
         if let Some(pokemon) = seen.pokemon_mut(holder) {
-            pokemon.change_ability(pokemon_battle_engine::ids::AbilityId::TRACE);
+            pokemon.change_ability(AbilityId::TRACE);
         }
     }
     let mut tape = Vec::new();
@@ -573,8 +561,7 @@ pub(in crate::support::scenario) fn trace_draws(
             || before
                 .pokemon(holder)
                 .is_some_and(|pokemon| pokemon.ability_state.trace_seek);
-        let candidates =
-            pokemon_battle_engine::engine::trace_candidates(&seen, &compiled.rules, holder);
+        let candidates = engine::trace_candidates(&seen, &compiled.rules, holder);
         // The field as an entrant's Trace first looked at it: a foe that comes in later in the
         // step is not there yet, the Pokémon it replaces still is.
         let mut at_entry = seen.clone();
@@ -595,8 +582,7 @@ pub(in crate::support::scenario) fn trace_draws(
                 at_entry.side_mut(side).active[slot] = previous;
             }
         }
-        let first_look =
-            pokemon_battle_engine::engine::trace_candidates(&at_entry, &compiled.rules, holder);
+        let first_look = engine::trace_candidates(&at_entry, &compiled.rules, holder);
         // The line names a foe not there at that first look: Trace drew a foe whose ability
         // `setAbility` refuses (Gen 9 Gulp Missile: `cantsuppress` without `notrace`) and kept
         // looking, to copy the named foe at an `Update` once it had come in. It looked twice
@@ -610,7 +596,7 @@ pub(in crate::support::scenario) fn trace_draws(
                             .rules
                             .conditions()
                             .cant_suppress
-                            .contains(&pokemon_battle_engine::engine::raw_ability(pokemon))
+                            .contains(&engine::raw_ability(pokemon))
                     })
                 })
             {

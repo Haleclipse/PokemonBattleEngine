@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{MoveId, PokemonId};
-use crate::inline_vec::InlineVec;
+use crate::inline_vec::{InlineVec, IntoIter};
+use crate::state::MoveSlotState;
 use crate::state::pokemon::MAX_MOVES;
 
 use super::learn::Knowledge;
@@ -54,7 +55,7 @@ const DISTINCT_INLINE: usize = 32;
 
 /// `Knowledge::distinct`'s moves: gathered inline, or (beyond `DISTINCT_INLINE`) scanned.
 enum Distinct<'a> {
-    Gathered(crate::inline_vec::IntoIter<(MoveId, u16), DISTINCT_INLINE>),
+    Gathered(IntoIter<(MoveId, u16), DISTINCT_INLINE>),
     Scanned(Box<dyn Iterator<Item = (MoveId, u16)> + 'a>),
 }
 
@@ -301,7 +302,7 @@ impl Knowledge {
     pub fn observed_slot_uses(
         &self,
         pokemon: PokemonId,
-        slots: &[crate::state::MoveSlotState],
+        slots: &[MoveSlotState],
     ) -> [u16; MAX_MOVES] {
         let transformed = self.transformed_into(pokemon).is_some();
         let mut own = [0u16; MAX_MOVES];

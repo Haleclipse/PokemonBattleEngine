@@ -2,12 +2,22 @@
 //! Wish, Perish Song, Nightmare, Curse, Salt Cure, Syrup Bomb, Yawn, the weather, a partial
 //! trap, Leech Seed, Gen 2's thaw, the major statuses and Gen 1-2's after-own-action residual.
 
+use crate::dex::PokemonType;
+use crate::effects::abilities::WeatherEffect;
+use crate::engine;
+use crate::engine::{
+    BattleContext, CureReason, DamageAmount, DamageApplication, DamageFlags, DamageKind,
+    DamageRequest, EffectSource, HealDrain, HealRequest, PendingFaints, StatChangeCause,
+    StatChangeRequest, TraceEvent, two_turn, weather,
+};
+use crate::ids::{MoveId, PokemonId, SideId};
+use crate::rules::{StatusResidualTiming, ToxicModel};
+use crate::state::{
+    NonVolatileStatus, RandomRequestKind, Stat, VolatileConditionKind, WeatherKind, WeatherState,
+};
+
 use super::BattleEngine;
 use super::residual::ResidualRun;
-use crate::engine::{BattleContext, DamageApplication, EffectSource, PendingFaints, TraceEvent};
-use crate::ids::{PokemonId, SideId};
-use crate::rules::{StatusResidualTiming, ToxicModel};
-use crate::state::{NonVolatileStatus, RandomRequestKind, VolatileConditionKind, WeatherKind};
 
 impl BattleEngine {
     /// Every Wish whose slot holds no standing Pokémon: one residual off, gone at the last.
@@ -83,12 +93,12 @@ impl BattleEngine {
             max_hp / 2
         };
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-        ctx.apply_heal(crate::engine::HealRequest {
+        ctx.apply_heal(HealRequest {
             target: holder,
             amount,
             source: EffectSource::Move {
                 pokemon: wish.source,
-                move_id: crate::ids::MoveId::WISH,
+                move_id: MoveId::WISH,
             },
             direct: false,
         });
@@ -130,12 +140,12 @@ impl BattleEngine {
             return;
         };
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target: holder,
-            amount: crate::engine::DamageAmount((max_hp / 4).max(1)),
-            kind: crate::engine::DamageKind::Residual,
+            amount: DamageAmount((max_hp / 4).max(1)),
+            kind: DamageKind::Residual,
             source: EffectSource::Volatile(VolatileConditionKind::Nightmare),
-            flags: crate::engine::DamageFlags::default(),
+            flags: DamageFlags::default(),
         });
     }
 
@@ -146,12 +156,12 @@ impl BattleEngine {
             return;
         };
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target: holder,
-            amount: crate::engine::DamageAmount((max_hp / 4).max(1)),
-            kind: crate::engine::DamageKind::Residual,
+            amount: DamageAmount((max_hp / 4).max(1)),
+            kind: DamageKind::Residual,
             source: EffectSource::Volatile(VolatileConditionKind::Curse),
-            flags: crate::engine::DamageFlags::default(),
+            flags: DamageFlags::default(),
         });
     }
 
@@ -161,22 +171,20 @@ impl BattleEngine {
         let Some((max_hp, soaked)) = self.state.pokemon(holder).map(|p| {
             (
                 p.base_max_hp(),
-                crate::engine::types_of(&self.state, &self.rules, p)
-                    .contains(crate::dex::PokemonType::Water)
-                    || crate::engine::types_of(&self.state, &self.rules, p)
-                        .contains(crate::dex::PokemonType::Steel),
+                engine::types_of(&self.state, &self.rules, p).contains(PokemonType::Water)
+                    || engine::types_of(&self.state, &self.rules, p).contains(PokemonType::Steel),
             )
         }) else {
             return;
         };
         let divisor = if soaked { 4 } else { 8 };
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target: holder,
-            amount: crate::engine::DamageAmount((max_hp / divisor).max(1)),
-            kind: crate::engine::DamageKind::Residual,
+            amount: DamageAmount((max_hp / divisor).max(1)),
+            kind: DamageKind::Residual,
             source: EffectSource::Volatile(VolatileConditionKind::SaltCure),
-            flags: crate::engine::DamageFlags::default(),
+            flags: DamageFlags::default(),
         });
     }
 
@@ -205,15 +213,15 @@ impl BattleEngine {
             return;
         }
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-        ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
+        ctx.try_change_stat_stage(StatChangeRequest {
             target: holder,
-            stat: crate::state::Stat::Speed,
+            stat: Stat::Speed,
             stages: -1,
             source: EffectSource::Move {
                 pokemon: source,
-                move_id: crate::ids::MoveId::SYRUP_BOMB,
+                move_id: MoveId::SYRUP_BOMB,
             },
-            cause: crate::engine::StatChangeCause::Move,
+            cause: StatChangeCause::Move,
         });
     }
 
@@ -273,7 +281,7 @@ impl BattleEngine {
         // event while `suppressingWeather`; sandstorm, hail and snow skip the event itself).
         // The `Update` that follows it from Gen 7 then has nothing to act on either: the
         // weather is the residual's first step.
-        if crate::engine::weather::suppressed(&self.state, &self.rules) {
+        if weather::suppressed(&self.state, &self.rules) {
             return;
         }
         self.run_weather_event(weather);
@@ -285,9 +293,9 @@ impl BattleEngine {
     }
 
     /// Showdown `eachEvent('Weather')`, the weather in effect.
-    fn run_weather_event(&mut self, weather: crate::state::WeatherState) {
+    fn run_weather_event(&mut self, weather: WeatherState) {
         let rules = self.rules.weather;
-        let immune_types: Option<&[crate::dex::PokemonType]> = match weather.kind {
+        let immune_types: Option<&[PokemonType]> = match weather.kind {
             WeatherKind::Sandstorm => Some(rules.sandstorm_immune_types),
             WeatherKind::Snow if rules.hail_damages => Some(rules.hail_immune_types),
             WeatherKind::Sun | WeatherKind::Rain | WeatherKind::Snow | WeatherKind::StrongWinds => {
@@ -325,18 +333,17 @@ impl BattleEngine {
             if pokemon.is_fainted() {
                 continue;
             }
-            let ability = crate::engine::ability_handlers(&self.state, &self.rules, pokemon);
+            let ability = engine::ability_handlers(&self.state, &self.rules, pokemon);
             let weather_proof = ability.weather_and_powder_immune
                 || ability.weather_immunity == Some(weather.kind)
-                || crate::engine::item_handler(&self.state, &self.rules, target, |b| {
+                || engine::item_handler(&self.state, &self.rules, target, |b| {
                     b.weather_and_powder_immune
                 });
             let shielded = immune_types
                 .iter()
-                .any(|t| crate::engine::types_of(&self.state, &self.rules, pokemon).contains(*t))
+                .any(|t| engine::types_of(&self.state, &self.rules, pokemon).contains(*t))
                 || weather_proof
-                || crate::engine::two_turn::hiding(pokemon)
-                    .is_some_and(|kind| kind.sheltered_from_weather());
+                || two_turn::hiding(pokemon).is_some_and(|kind| kind.sheltered_from_weather());
             if shielded {
                 self.trace.push(TraceEvent::WeatherImmune {
                     target,
@@ -353,12 +360,12 @@ impl BattleEngine {
                 damage,
             });
             let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-            ctx.apply_damage(crate::engine::DamageRequest {
+            ctx.apply_damage(DamageRequest {
                 target,
-                amount: crate::engine::DamageAmount(damage),
-                kind: crate::engine::DamageKind::Weather,
+                amount: DamageAmount(damage),
+                kind: DamageKind::Weather,
                 source: EffectSource::Weather(weather.kind),
-                flags: crate::engine::DamageFlags::default(),
+                flags: DamageFlags::default(),
             });
         }
     }
@@ -369,14 +376,11 @@ impl BattleEngine {
         let Some(pokemon) = self.state.pokemon(holder) else {
             return;
         };
-        let (ability, max_hp) = (crate::engine::raw_ability(pokemon), pokemon.base_max_hp());
-        let reactions = crate::engine::ability_handler(&self.state, &self.rules, pokemon, |b| {
-            b.weather_reactions
-        });
+        let (ability, max_hp) = (engine::raw_ability(pokemon), pokemon.base_max_hp());
+        let reactions =
+            engine::ability_handler(&self.state, &self.rules, pokemon, |b| b.weather_reactions);
         for reaction in reactions {
-            if crate::engine::weather_for(&self.state, &self.rules, holder)
-                != Some(reaction.weather)
-            {
+            if engine::weather_for(&self.state, &self.rules, holder) != Some(reaction.weather) {
                 continue;
             }
             let source = EffectSource::Ability {
@@ -385,27 +389,27 @@ impl BattleEngine {
             };
             let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
             match reaction.effect {
-                crate::effects::abilities::WeatherEffect::Heal(divisor) => {
-                    ctx.apply_heal(crate::engine::HealRequest {
+                WeatherEffect::Heal(divisor) => {
+                    ctx.apply_heal(HealRequest {
                         target: holder,
                         amount: (max_hp / divisor.max(1)).max(1),
                         source,
                         direct: false,
                     });
                 }
-                crate::effects::abilities::WeatherEffect::Damage(divisor) => {
-                    ctx.apply_damage(crate::engine::DamageRequest {
+                WeatherEffect::Damage(divisor) => {
+                    ctx.apply_damage(DamageRequest {
                         target: holder,
-                        amount: crate::engine::DamageAmount((max_hp / divisor.max(1)).max(1)),
-                        kind: crate::engine::DamageKind::Residual,
+                        amount: DamageAmount((max_hp / divisor.max(1)).max(1)),
+                        kind: DamageKind::Residual,
                         source,
-                        flags: crate::engine::DamageFlags::default(),
+                        flags: DamageFlags::default(),
                     });
                 }
-                crate::effects::abilities::WeatherEffect::CureStatus => {
+                WeatherEffect::CureStatus => {
                     if ctx.has_status(holder) {
                         ctx.ability_activated(holder, ability);
-                        ctx.cure_status(holder, crate::engine::CureReason::Ability(ability));
+                        ctx.cure_status(holder, CureReason::Ability(ability));
                     }
                 }
             }
@@ -471,12 +475,12 @@ impl BattleEngine {
         };
         let amount = (max_hp / divisor.max(1)).max(1);
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target: holder,
-            amount: crate::engine::DamageAmount(amount),
-            kind: crate::engine::DamageKind::Residual,
+            amount: DamageAmount(amount),
+            kind: DamageKind::Residual,
             source: EffectSource::Volatile(VolatileConditionKind::PartiallyTrapped),
-            flags: crate::engine::DamageFlags::default(),
+            flags: DamageFlags::default(),
         });
     }
 
@@ -535,12 +539,12 @@ impl BattleEngine {
             0
         } else {
             let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-            match ctx.apply_damage(crate::engine::DamageRequest {
+            match ctx.apply_damage(DamageRequest {
                 target: holder,
-                amount: crate::engine::DamageAmount(amount),
-                kind: crate::engine::DamageKind::Residual,
+                amount: DamageAmount(amount),
+                kind: DamageKind::Residual,
                 source: EffectSource::Volatile(VolatileConditionKind::LeechSeed),
-                flags: crate::engine::DamageFlags::default(),
+                flags: DamageFlags::default(),
             }) {
                 DamageApplication::Hp { amount, .. } => amount.0,
                 _ => 0,
@@ -553,14 +557,14 @@ impl BattleEngine {
         }
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
         ctx.drain_heal(
-            crate::engine::HealRequest {
+            HealRequest {
                 target: receiver,
                 amount: healed,
                 source: EffectSource::Volatile(VolatileConditionKind::LeechSeed),
                 direct: false,
             },
             holder,
-            crate::engine::HealDrain::LeechSeed,
+            HealDrain::LeechSeed,
         );
     }
 
@@ -581,7 +585,7 @@ impl BattleEngine {
             chance.denominator,
         ) {
             let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-            ctx.cure_status(holder, crate::engine::CureReason::Thawed);
+            ctx.cure_status(holder, CureReason::Thawed);
         }
     }
 
@@ -695,9 +699,8 @@ impl BattleEngine {
                 let damage = (max_hp / self.rules.status.burn_residual_divisor.max(1)).max(1);
                 // Heatproof (`onDamage`): half of it, still at least 1.
                 let halved = self.state.pokemon(pokemon_id).is_some_and(|p| {
-                    crate::engine::ability_handler(&self.state, &self.rules, p, |b| {
-                        b.halves_status_damage
-                    }) == Some(NonVolatileStatus::Burn)
+                    engine::ability_handler(&self.state, &self.rules, p, |b| b.halves_status_damage)
+                        == Some(NonVolatileStatus::Burn)
                 });
                 if halved { (damage / 2).max(1) } else { damage }
             }
@@ -727,12 +730,12 @@ impl BattleEngine {
             damage,
         });
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target: pokemon_id,
-            amount: crate::engine::DamageAmount(damage),
-            kind: crate::engine::DamageKind::Residual,
+            amount: DamageAmount(damage),
+            kind: DamageKind::Residual,
             source: EffectSource::Status(status),
-            flags: crate::engine::DamageFlags::default(),
+            flags: DamageFlags::default(),
         });
     }
 }

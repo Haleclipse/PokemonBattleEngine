@@ -207,9 +207,7 @@ fn thunder_wave_fails_against_an_already_paralysed_target() {
         ("Jolteon", "Thunder Wave"),
         ("Snorlax", "Tackle"),
         |_, b| {
-            b.status = Some(pokemon_battle_engine::state::StatusState::new(
-                NonVolatileStatus::Paralysis,
-            ));
+            b.status = Some(StatusState::new(NonVolatileStatus::Paralysis));
         },
     );
     let mut tape = vec![RandomOverride::bool(RandomRequestKind::Accuracy, true)];

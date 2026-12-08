@@ -3,14 +3,17 @@
 
 use std::collections::BTreeMap;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::ResolvedMove;
 use pokemon_battle_engine::engine::{
-    BattleSnapshot, EngineStep, MechanicChoice, TraceEvent, two_turn,
+    BattleSnapshot, BeforeMoveBlockReason, EngineStep, MechanicChoice, MoveFailReason, TraceEvent,
+    two_turn,
 };
 use pokemon_battle_engine::ids::{MoveId, PokemonId};
-use pokemon_battle_engine::rules::{DeclaredTarget, HitStepOrder, TargetPattern};
-use pokemon_battle_engine::state::RandomOverride;
+use pokemon_battle_engine::rules::{
+    DeclaredTarget, HitStepOrder, ResolvedTarget, ResolvedTargets, TargetPattern,
+};
+use pokemon_battle_engine::state::{RandomOverride, VolatileConditionKind};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 use crate::support::REPLAY_CONTEXT;
 use crate::support::scenario::model::{
@@ -64,10 +67,10 @@ pub(super) fn action_step(
             event,
             TraceEvent::MoveFailed {
                 actor: failed,
-                reason: pokemon_battle_engine::engine::MoveFailReason::BeforeMove(
-                    pokemon_battle_engine::engine::BeforeMoveBlockReason::SkyDropped
-                        | pokemon_battle_engine::engine::BeforeMoveBlockReason::Commanding
-                ) | pokemon_battle_engine::engine::MoveFailReason::Desync,
+                reason: MoveFailReason::BeforeMove(
+                    BeforeMoveBlockReason::SkyDropped
+                        | BeforeMoveBlockReason::Commanding
+                ) | MoveFailReason::Desync,
                 ..
             } if *failed == actor
         )
@@ -341,9 +344,7 @@ fn action_move<'d>(
         encored.or_else(|| intended.get(&actor).map(|(id, _)| *id))
     })
     // Gen 1: a user locked into its binding move uses it, whatever it chose (§30.9).
-    .map(|id| {
-        pokemon_battle_engine::engine::binding_locked_move(&before.state, actor).unwrap_or(id)
-    })
+    .map(|id| engine::binding_locked_move(&before.state, actor).unwrap_or(id))
     .and_then(|id| compiled.dex.move_by_id(id));
     // An action the engine runs with another move than the one chosen — Instruct's injected
     // action repeats the target's last move (DESIGN.md §42.9): the move the probe used at the
@@ -402,7 +403,7 @@ fn action_move<'d>(
         .get(&actor)
         .filter(|mechanic| **mechanic == MechanicChoice::ZMove)
         .and_then(|_| {
-            pokemon_battle_engine::engine::z_move_execution(
+            engine::z_move_execution(
                 &before.state,
                 &compiled.rules,
                 &compiled.dex,
@@ -414,24 +415,13 @@ fn action_move<'d>(
     // A Dynamaxed Pokémon's move is its Max Move (DESIGN.md §44.5), the engine's own
     // resolution again.
     let max_move = {
-        let modified = z_move.clone().or(dex_move.cloned()).map(|def| {
-            pokemon_battle_engine::engine::modified_move(
-                &before.state,
-                &compiled.rules,
-                actor,
-                &def,
-                false,
-            )
-            .0
-        });
+        let modified = z_move
+            .clone()
+            .or(dex_move.cloned())
+            .map(|def| engine::modified_move(&before.state, &compiled.rules, actor, &def, false).0);
         modified.and_then(|modified| {
-            pokemon_battle_engine::engine::max_move_execution(
-                &before.state,
-                &compiled.dex,
-                actor,
-                &modified,
-            )
-            .map(|max| max.move_def)
+            engine::max_move_execution(&before.state, &compiled.dex, actor, &modified)
+                .map(|max| max.move_def)
         })
     };
     // Showdown `runMove` aims a Max or Z action by the move it runs (`getTarget(pokemon,
@@ -453,28 +443,15 @@ fn action_move<'d>(
         .filter(|called| called.user == decision.user)
         .and(chosen_move)
         .map(|caller| {
-            pokemon_battle_engine::engine::modified_move(
-                &before.state,
-                &compiled.rules,
-                actor,
-                caller,
-                false,
-            )
-            .0
-            .ignores_ability
+            engine::modified_move(&before.state, &compiled.rules, actor, caller, false)
+                .0
+                .ignores_ability
         });
     let move_def = max_move.or(z_move).or(dex_move.cloned()).map(|mut def| {
         if let Some(ignores) = caller_ignores {
             def.ignores_ability = ignores;
         }
-        pokemon_battle_engine::engine::modified_move(
-            &before.state,
-            &compiled.rules,
-            actor,
-            &def,
-            false,
-        )
-        .0
+        engine::modified_move(&before.state, &compiled.rules, actor, &def, false).0
     });
     (
         Aim {
@@ -526,7 +503,7 @@ fn action_fates(
                 // The declared target is gone (fainted earlier this turn): the engine
                 // retargets, and Showdown's `move` event below names where it went.
                 .or_else(|| {
-                    Some(pokemon_battle_engine::rules::ResolvedTargets {
+                    Some(ResolvedTargets {
                         targets: Default::default(),
                     })
                 })
@@ -536,9 +513,7 @@ fn action_fates(
                 .targets
                 .iter()
                 .filter_map(|t| match t {
-                    pokemon_battle_engine::rules::ResolvedTarget::Pokemon(p) if *p != actor => {
-                        Some(*p)
-                    }
+                    ResolvedTarget::Pokemon(p) if *p != actor => Some(*p),
                     _ => None,
                 })
                 .collect();
@@ -737,7 +712,7 @@ fn action_fates(
             // (`engine::redirector_cancels_smart_target`, R-M8-169).
             let held = declared
                 .and_then(|target| {
-                    pokemon_battle_engine::engine::deciding_redirector(
+                    engine::deciding_redirector(
                         &before.state,
                         &compiled.rules,
                         &compiled.dex,
@@ -746,19 +721,10 @@ fn action_fates(
                         Some(target),
                     )
                 })
-                .is_some_and(|(_, by)| {
-                    pokemon_battle_engine::engine::redirector_cancels_smart_target(by)
-                });
+                .is_some_and(|(_, by)| engine::redirector_cancels_smart_target(by));
             let split = declared
                 .filter(|_| !held)
-                .map(|target| {
-                    pokemon_battle_engine::engine::smart_targets(
-                        &before.state,
-                        &compiled.rules,
-                        actor,
-                        target,
-                    )
-                })
+                .map(|target| engine::smart_targets(&before.state, &compiled.rules, actor, target))
                 .unwrap_or_default();
             if split.len() > 1 {
                 split
@@ -767,19 +733,13 @@ fn action_fates(
                         let struck = decision.hit_targets.iter().any(|who| {
                             who.as_ref().and_then(|w| who_to_id(&before.state, w)) == Some(id)
                         });
-                        let blocked = pokemon_battle_engine::engine::type_immunity(
-                            &before.state,
-                            &compiled.rules,
-                            id,
-                            def,
-                        )
-                        .1
-                        .is_some()
-                            || before.state.pokemon(id).is_some_and(|p| {
-                                p.volatiles.contains(
-                                    pokemon_battle_engine::state::VolatileConditionKind::Protect,
-                                )
-                            });
+                        let blocked =
+                            engine::type_immunity(&before.state, &compiled.rules, id, def)
+                                .1
+                                .is_some()
+                                || before.state.pokemon(id).is_some_and(|p| {
+                                    p.volatiles.contains(VolatileConditionKind::Protect)
+                                });
                         let fate = if struck {
                             TargetFate::Hit
                         } else if blocked {
@@ -815,24 +775,12 @@ fn striking_move(
     // a tie as its hint says (the plan reads contact reactions off the category's contact).
     let move_def = move_def.map(|def| match fates.first().and_then(|(target, _)| *target) {
         Some(target) if def.behavior.category_by_estimate => {
-            let physical = pokemon_battle_engine::engine::physical_by_estimate(
-                &before.state,
-                &compiled.rules,
-                actor,
-                target,
-                &def,
-            )
-            .unwrap_or(decision.physical_hint == Some(true));
+            let physical =
+                engine::physical_by_estimate(&before.state, &compiled.rules, actor, target, &def)
+                    .unwrap_or(decision.physical_hint == Some(true));
             match dex_move {
                 Some(dex_def) if physical => {
-                    pokemon_battle_engine::engine::modified_move(
-                        &before.state,
-                        &compiled.rules,
-                        actor,
-                        dex_def,
-                        true,
-                    )
-                    .0
+                    engine::modified_move(&before.state, &compiled.rules, actor, dex_def, true).0
                 }
                 _ => def,
             }
@@ -844,7 +792,7 @@ fn striking_move(
     // several targets.
 
     move_def.map(|def| {
-        pokemon_battle_engine::engine::prepared_move(
+        engine::prepared_move(
             &before.state,
             &compiled.rules,
             actor,

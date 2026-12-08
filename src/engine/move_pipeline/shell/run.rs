@@ -3,13 +3,15 @@
 
 use std::ops::ControlFlow;
 
-use crate::dex::{PrimaryEffect, ResolvedMove};
+use crate::dex::{PrimaryEffect, ResolvedMove, SelfDestruct};
+use crate::engine;
 use crate::engine::{
-    BattleContext, BattleError, MoveExecution, MoveFailReason, MovePipeline, TraceEvent,
+    BattleContext, BattleError, BeforeMoveBlockReason, CanMoveResult, MoveExecution,
+    MoveFailReason, MovePipeline, TraceEvent, before_move, choice,
 };
 use crate::ids::{MoveId, MoveSlot, PokemonId};
-use crate::rules::DeclaredTarget;
-use crate::state::{MoveResult, VolatileConditionKind};
+use crate::rules::{DeclaredTarget, FuryCutterModel, ResolvedTargets};
+use crate::state::{BattleState, MoveResult, VolatileConditionKind};
 
 use super::finish::MoveEnd;
 
@@ -27,7 +29,7 @@ pub(super) struct MoveRunInput {
     pub(super) action_target: Option<DeclaredTarget>,
     /// An Encore turned the action into this move (`OverrideAction`).
     pub(super) overridden: bool,
-    pub(super) resolved: Option<crate::rules::ResolvedTargets>,
+    pub(super) resolved: Option<ResolvedTargets>,
     pub(super) struggling: bool,
 }
 
@@ -41,7 +43,7 @@ pub(super) struct MoveRun {
     pub(super) declared_target: Option<DeclaredTarget>,
     pub(super) action_target: Option<DeclaredTarget>,
     pub(super) overridden: bool,
-    pub(super) resolved: Option<crate::rules::ResolvedTargets>,
+    pub(super) resolved: Option<ResolvedTargets>,
     pub(super) struggling: bool,
     /// Gen 1: the binding lock goes on against the Pokémon it caught.
     pub(super) continuing_bind: bool,
@@ -219,7 +221,7 @@ impl MovePipeline<'_> {
         let original_target = self.original_target.take();
         let tracks_target = move_def.tracks_target
             || self.state.pokemon(actor).is_some_and(|user| {
-                crate::engine::ability_handler(self.state, self.rules, user, |b| b.move_edit)
+                engine::ability_handler(self.state, self.rules, user, |b| b.move_edit)
                     .is_some_and(|edit| edit.tracks_target)
             });
         // A move an Encore put in the chosen one's place tracks nothing: Showdown's
@@ -247,7 +249,7 @@ impl MovePipeline<'_> {
         if move_id != MoveId::FURY_CUTTER
             && matches!(
                 self.rules.conditions.fury_cutter.model,
-                crate::rules::FuryCutterModel::Count {
+                FuryCutterModel::Count {
                     another_move_ends_it: true,
                     ..
                 }
@@ -256,7 +258,7 @@ impl MovePipeline<'_> {
             BattleContext::new(self.state, self.rules, self.trace).end_fury_cutter(actor);
         }
         let can_move = if self.skips_before_move {
-            crate::engine::CanMoveResult::Allow
+            CanMoveResult::Allow
         } else {
             self.before_move(actor, &move_def, self.z_power.is_some())
         };
@@ -265,7 +267,7 @@ impl MovePipeline<'_> {
             own_move: self.shown_own_move(move_id),
             result: can_move,
         });
-        if let crate::engine::CanMoveResult::Blocked(reason) = can_move {
+        if let CanMoveResult::Blocked(reason) = can_move {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
@@ -282,9 +284,9 @@ impl MovePipeline<'_> {
             if !charged
                 && !matches!(
                     reason,
-                    crate::engine::BeforeMoveBlockReason::Sleep
-                        | crate::engine::BeforeMoveBlockReason::WakingTurn
-                        | crate::engine::BeforeMoveBlockReason::Recharge
+                    BeforeMoveBlockReason::Sleep
+                        | BeforeMoveBlockReason::WakingTurn
+                        | BeforeMoveBlockReason::Recharge
                 )
             {
                 self.metronome_takes_back(actor, move_id);
@@ -310,9 +312,9 @@ impl MovePipeline<'_> {
                 || (self.rules.conditions.sleep_or_freeze_clears_last_move
                     && matches!(
                         reason,
-                        crate::engine::BeforeMoveBlockReason::Sleep
-                            | crate::engine::BeforeMoveBlockReason::WakingTurn
-                            | crate::engine::BeforeMoveBlockReason::Freeze
+                        BeforeMoveBlockReason::Sleep
+                            | BeforeMoveBlockReason::WakingTurn
+                            | BeforeMoveBlockReason::Freeze
                     ));
             if clears_last_move && let Some(pokemon) = self.state.pokemon_mut(actor) {
                 pokemon.last_move = None;
@@ -320,13 +322,12 @@ impl MovePipeline<'_> {
                 pokemon.last_move_base = None;
             }
             self.move_aborted(actor, reason);
-            self.recharged = reason == crate::engine::BeforeMoveBlockReason::Recharge;
+            self.recharged = reason == BeforeMoveBlockReason::Recharge;
             // Showdown's BeforeMove handlers return `false` (the move failed, for Stomping
             // Tantrum) — except the recharge turn's `null`: there was nothing to choose.
             let result = if matches!(
                 reason,
-                crate::engine::BeforeMoveBlockReason::Recharge
-                    | crate::engine::BeforeMoveBlockReason::SkyDropped
+                BeforeMoveBlockReason::Recharge | BeforeMoveBlockReason::SkyDropped
             ) {
                 MoveResult::Neither
             } else {
@@ -356,7 +357,7 @@ impl MovePipeline<'_> {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
-                reason: MoveFailReason::BeforeMove(crate::engine::BeforeMoveBlockReason::LostFocus),
+                reason: MoveFailReason::BeforeMove(BeforeMoveBlockReason::LostFocus),
                 shown: true,
                 named: actor,
             });
@@ -381,7 +382,7 @@ impl MovePipeline<'_> {
                 .queued_moves
                 .iter()
                 .any(|queued| queued.actor == actor && queued.recharge)
-            && !crate::engine::choice::recharging(self.state, actor);
+            && !choice::recharging(self.state, actor);
         // Showdown `runMove`: a move with no PP left as its turn comes (Spite or Eerie Spell took
         // it after it was chosen) does not happen — `cant|user|nopp|move`, a failure for Stomping
         // Tantrum, before anything the move itself does (§15.15). A locked turn spends none.
@@ -448,7 +449,7 @@ impl MovePipeline<'_> {
         } = run;
         // As `try_move` read them: whether the move faints its user whatever it meets
         // (Explosion and its kin), and how many Pokémon it targets.
-        let always = move_def.self_destruct == Some(crate::dex::SelfDestruct::Always);
+        let always = move_def.self_destruct == Some(SelfDestruct::Always);
         let pokemon_target_count = targets.pokemon_count();
 
         let (move_def, pledge_condition) =
@@ -492,19 +493,14 @@ impl MovePipeline<'_> {
 
     /// Showdown's `MoveAborted` after a BeforeMove check stopped `actor`'s move (an action's or a
     /// dance's full `runMove`): Bide and a two-turn move in progress end.
-    pub(super) fn move_aborted(
-        &mut self,
-        actor: PokemonId,
-        reason: crate::engine::BeforeMoveBlockReason,
-    ) {
+    pub(super) fn move_aborted(&mut self, actor: PokemonId, reason: BeforeMoveBlockReason) {
         // Gen 2+ Bide's `onMoveAborted`: stopped, the holder lets it go (§15.10); Gen 1 only
         // after a full paralysis or a confusion self-hit (the gen1 `par` / `confusion`;
         // pokered `MonHurtItselfOrFullyParalysed` clears `STORING_ENERGY`).
         if !self.rules.conditions.retaliation.bide.gen1
             || matches!(
                 reason,
-                crate::engine::BeforeMoveBlockReason::Paralysis
-                    | crate::engine::BeforeMoveBlockReason::Confusion
+                BeforeMoveBlockReason::Paralysis | BeforeMoveBlockReason::Confusion
             )
         {
             // Gen 1's has no `onEnd`: gone with no word; Gen 2+'s `-end … [silent]`.
@@ -553,17 +549,15 @@ impl MovePipeline<'_> {
         actor: PokemonId,
         move_def: &ResolvedMove,
         is_z: bool,
-    ) -> crate::engine::CanMoveResult {
+    ) -> CanMoveResult {
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
         ctx.end_volatile(actor, VolatileConditionKind::Grudge);
         ctx.end_volatile(actor, VolatileConditionKind::GlaiveRush);
         self.rage_before_move(actor);
-        let can_move = crate::engine::before_move::resolve(
+        let can_move = before_move::resolve(
             self.state, self.rules, self.dex, self.trace, actor, move_def, is_z,
         );
-        if move_def.id != MoveId::DESTINY_BOND
-            || matches!(can_move, crate::engine::CanMoveResult::Blocked(_))
-        {
+        if move_def.id != MoveId::DESTINY_BOND || matches!(can_move, CanMoveResult::Blocked(_)) {
             BattleContext::new(self.state, self.rules, self.trace)
                 .end_volatile(actor, VolatileConditionKind::DestinyBond);
         }
@@ -608,11 +602,7 @@ impl MovePipeline<'_> {
 
 /// Whether a hit reached a body or a Substitute (Showdown: some target's damage is not `false`).
 /// Whether the Pokémon's own move slots lack `move_id` (a locked move a caller brought in).
-fn p_has_no_slot(
-    state: &crate::state::BattleState,
-    pokemon: crate::ids::PokemonId,
-    move_id: MoveId,
-) -> bool {
+fn p_has_no_slot(state: &BattleState, pokemon: PokemonId, move_id: MoveId) -> bool {
     state.pokemon(pokemon).is_some_and(|pokemon| {
         !pokemon
             .move_slots()

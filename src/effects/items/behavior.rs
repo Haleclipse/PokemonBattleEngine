@@ -1,19 +1,21 @@
 //! `ItemBehavior`: an item's typed behavior, the handlers it holds and the values its fields take
 //! (DESIGN.md §25.1).
 
-use super::components::COMPONENTS;
-use crate::dex::{MoveCategory, PokemonType};
-use crate::effects;
+use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
 use crate::effects::abilities::AccuracyBoost;
-use crate::effects::{ResidualParticipant, SwitchHandler};
+use crate::effects::{FractionalPriority, ResidualParticipant, SwitchHandler};
 use crate::engine::{
     AfterHitHandler, BattleContext, DamageResolutionHandler, DamagingHitReactionHandler,
-    EffectSource, OffensiveStatContext, OrderedHandler, TryHitContext, TryHitResult,
-    TrySetStatusContext, TrySetStatusResult, TryStatChangeHandler,
+    EffectSource, OffensiveStatContext, OrderedHandler, STAGED_STATS, StatChangeRequest,
+    StatChangeResult, TryHitContext, TryHitResult, TrySetStatusContext, TrySetStatusResult,
+    TryStatChangeHandler,
 };
 use crate::ids::{MoveId, PokemonId, SpeciesId};
-use crate::rules::{BerryHeal, BerryRules, Fraction, HpShare};
-use crate::state::{NonVolatileStatus, Stat};
+use crate::rules::{BerryHeal, BerryRules, Fraction, HpShare, ResolvedRules, StatusBerryTiming};
+use crate::state::{NonVolatileStatus, PokemonState, Stat, TerrainKind, VolatileConditionKind};
+use crate::{effects, engine};
+
+use super::components::COMPONENTS;
 
 /// The holder's move is decided and about to run (a Choice item locks onto it).
 /// Showdown: `onModifyMove` (Gen 4: `onAfterMove`).
@@ -63,7 +65,7 @@ impl BoostFilter {
     /// the species (Gen 3-4) or the base species (Gen 5+); the forme index is ignored, so a
     /// Pikachu in a cap and an Alolan Marowak count, and no other forme exists where the
     /// species is checked.
-    pub fn admits(&self, species: Option<SpeciesId>, move_def: &crate::dex::ResolvedMove) -> bool {
+    pub fn admits(&self, species: Option<SpeciesId>, move_def: &ResolvedMove) -> bool {
         match *self {
             Self::MoveType(move_type) => move_def.move_type == move_type,
             Self::Category(category) => move_def.category == category,
@@ -111,16 +113,12 @@ pub enum SpeciesCheck {
 
 impl StatBoost {
     /// The 4096-based modifier for `holder`, when it is one the item is for.
-    pub fn modifier_for(
-        &self,
-        rules: &crate::rules::ResolvedRules,
-        holder: &crate::state::PokemonState,
-    ) -> Option<u32> {
+    pub fn modifier_for(&self, rules: &ResolvedRules, holder: &PokemonState) -> Option<u32> {
         let species = match self.check {
-            SpeciesCheck::ByGeneration => crate::engine::item_species(rules, holder),
+            SpeciesCheck::ByGeneration => engine::item_species(rules, holder),
             SpeciesCheck::Untransformed => (holder.transform.is_none()
                 || rules.stats.metal_powder_ignores_transform)
-                .then(|| crate::engine::species_of(holder))
+                .then(|| engine::species_of(holder))
                 .flatten(),
         };
         (self.species.is_empty() || is_one_of(species, self.species)).then_some(self.numerator)
@@ -175,17 +173,12 @@ pub struct FinalDamageBoost {
 
 /// Showdown `onAfterBoost` of the holder's item, after its ability's: the request, and what came
 /// of it — whether or not the stage moved (Adrenaline Orb).
-pub type ItemAfterBoostHandler = for<'a> fn(
-    &mut BattleContext<'a>,
-    PokemonId,
-    crate::engine::StatChangeRequest,
-    crate::engine::StatChangeResult,
-);
+pub type ItemAfterBoostHandler =
+    for<'a> fn(&mut BattleContext<'a>, PokemonId, StatChangeRequest, StatChangeResult);
 
 /// Showdown `onAfterMoveSecondarySelf` on the user's item: once after a damaging move that
 /// landed (Life Orb's recoil).
-pub type AfterMoveSelfHandler =
-    for<'a> fn(&mut BattleContext<'a>, PokemonId, &crate::dex::ResolvedMove);
+pub type AfterMoveSelfHandler = for<'a> fn(&mut BattleContext<'a>, PokemonId, &ResolvedMove);
 
 #[derive(Clone, Copy, Default)]
 pub struct ItemBehavior {
@@ -215,13 +208,13 @@ pub struct ItemBehavior {
     pub refuses_ability_change: bool,
     /// Showdown `onPlate` (the snapshot's `plate`): the type this Plate (or type Z-Crystal)
     /// gives its holder's Multitype and its Judgment (DESIGN.md §43.4).
-    pub plate: Option<crate::dex::PokemonType>,
+    pub plate: Option<PokemonType>,
     /// Showdown `onMemory` (the snapshot's `memory`): the type this Memory gives its holder's
     /// RKS System (Silvally) and its Multi-Attack (DESIGN.md §43.4).
-    pub memory: Option<crate::dex::PokemonType>,
+    pub memory: Option<PokemonType>,
     /// Showdown `onDrive` (the snapshot's `drive`): the type this Drive gives Techno Blast
     /// (DESIGN.md §43.4).
-    pub drive: Option<crate::dex::PokemonType>,
+    pub drive: Option<PokemonType>,
     /// Protective Pads (`checkMoveMakesContact`, DESIGN.md §43.4): the holder's contact moves
     /// count as no contact — for every reaction against it that asks
     /// (`engine::move_makes_contact`), but not for the items and abilities that read the move's
@@ -299,11 +292,11 @@ pub struct ItemBehavior {
     /// and costs the attacker an eighth of its max HP, a quarter with the holder's Ripen
     /// (`damaging_hit_reaction`: `hit_items::recoil_on_hit`;
     /// `BerryRules::recoil_berries_need_the_attacker`).
-    pub recoil_berry: Option<crate::dex::MoveCategory>,
+    pub recoil_berry: Option<MoveCategory>,
     /// Enigma Berry (`onTryEatItem`; its `onHit` is `on_hit`): a super effective hit makes the
     /// holder eat it and restore this share of its max HP — refused with the heal (`TryHeal`:
     /// Heal Block) (`hit_items::heal_on_super_effective_hit`).
-    pub super_effective_heal: Option<crate::rules::Fraction>,
+    pub super_effective_heal: Option<Fraction>,
     /// Showdown `onHit` of the holder's item (`runEvent('Hit')`, after its ability's: a damaging
     /// hit on the holder's HP, before the secondaries and `DamagingHit`): Enigma Berry.
     pub on_hit: Option<DamagingHitReactionHandler>,
@@ -323,21 +316,21 @@ pub struct ItemBehavior {
     pub ejects_after_a_drop: bool,
     /// Showdown `onAnySwitchIn` (priority, handler): after a Pokémon's switch-in handlers, by
     /// their priority (White Herb −2) — `BattleEngine::run_any_switch_in`.
-    pub any_switch_in: Option<(i8, crate::effects::SwitchHandler)>,
+    pub any_switch_in: Option<(i8, SwitchHandler)>,
     /// Showdown `onAnyAfterMove`: after any Pokémon's move (`MovePipeline::any_after_move`).
-    pub any_after_move: Option<crate::effects::SwitchHandler>,
+    pub any_after_move: Option<SwitchHandler>,
     /// Showdown `onAnyAfterTerastallization` (Mirror Herb): after any Pokémon Terastallized
     /// (`BattleEngine::run_after_terastallization`, DESIGN.md §44.6).
-    pub any_after_terastallization: Option<crate::effects::SwitchHandler>,
+    pub any_after_terastallization: Option<SwitchHandler>,
     /// Showdown `onAnyAfterMega` (DESIGN.md §44.3): White Herb, Eject Pack and Mirror Herb run
     /// the same handler as their `onAnyAfterMove`.
-    pub any_after_mega: Option<crate::effects::SwitchHandler>,
+    pub any_after_mega: Option<SwitchHandler>,
     /// White Herb (`onUse`): its use sets the holder's lowered stats back to 0
     /// (`stage_items::restore_lowered_stats`).
     pub restores_lowered_stats: bool,
     /// Shell Bell (`onAfterMoveSecondarySelf`, priority −1): the holder heals this share of the
     /// damage its move dealt (`ConditionRules::shell_bell`; `MovePipeline::shell_bell`).
-    pub heals_off_damage_dealt: Option<crate::rules::Fraction>,
+    pub heals_off_damage_dealt: Option<Fraction>,
     /// Big Root (`onTryHeal`, priority 1: ahead of Heal Block and Liquid Ooze): a drain, Leech
     /// Seed, Ingrain, Aqua Ring or Strength Sap heals the holder more
     /// (`BattleContext::big_root`, `ConditionRules::big_root_truncates`).
@@ -347,7 +340,7 @@ pub struct ItemBehavior {
     pub reciprocates_infatuation: bool,
     /// Kee Berry, Maranga Berry (`onAfterMoveSecondary` → `eatItem`): a move of this category
     /// that hit the holder makes it eat the berry (`after_hit`: `hit_items::eat_after_a_hit`).
-    pub eaten_after_a_hit: Option<crate::dex::MoveCategory>,
+    pub eaten_after_a_hit: Option<MoveCategory>,
     /// TryBoost stage of a stat change (Clear Amulet …).
     pub try_stat_change: Option<TryStatChangeHandler>,
     /// Leftovers, Black Sludge, the status orbs: take part in the residual schedule.
@@ -365,14 +358,14 @@ pub struct ItemBehavior {
     /// The volatile the item's own `condition` is (Showdown `item.condition`, Metronome's
     /// `metronome`): a Pokémon holding that one that no longer holds the item loses it when
     /// its handlers next check (`!pokemon.hasItem(...)`).
-    pub condition: Option<crate::state::VolatileConditionKind>,
+    pub condition: Option<VolatileConditionKind>,
     /// Showdown `onModifyCritRatio` (Scope Lens, Razor Claw +1).
     pub crit_ratio_boost: u8,
     /// Showdown `onModifyCritRatio` for a species (Leek, Stick, Lucky Punch): +2 stages — Gen 2
     /// sets the stage instead (`DamageRules::species_crit_item_sets_stage`).
     pub species_crit_boost: Option<SpeciesCritBoost>,
     /// Showdown `onFractionalPriority` (Quick Claw, Lagging Tail, Full Incense).
-    pub fractional_priority: Option<crate::effects::FractionalPriority>,
+    pub fractional_priority: Option<FractionalPriority>,
     /// Showdown `onModifyAtk` as data (Light Ball, Thick Club).
     pub attack_boost: Option<StatBoost>,
     /// Showdown `onModifySpA` as data (Light Ball, Deep Sea Tooth, Gen 3-6 Soul Dew).
@@ -475,7 +468,7 @@ pub struct UsedOnHit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UsedOnHitWhen {
     /// A move of this type (Absorb Bulb, Cell Battery, Luminous Moss, Snowball).
-    MoveType(crate::dex::PokemonType),
+    MoveType(PokemonType),
     /// A super-effective hit that is not a fixed damage (Weakness Policy).
     SuperEffective,
 }
@@ -491,7 +484,7 @@ pub struct UsedOnField {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldItemWhen {
     /// This terrain (the seeds).
-    Terrain(crate::state::TerrainKind),
+    Terrain(TerrainKind),
     /// Trick Room (Room Service).
     TrickRoom,
 }
@@ -523,7 +516,7 @@ pub enum EatEffect {
     /// Cures the eater's status when it is one of these (`if (pokemon.status === …)
     /// pokemon.cureStatus()`): the berry's own trigger always holds when its holder eats it at
     /// an `Update`; one eaten otherwise (Bug Bite, Stuff Cheeks) may find nothing to cure.
-    CureStatus(&'static [crate::state::NonVolatileStatus]),
+    CureStatus(&'static [NonVolatileStatus]),
     /// Ends the holder's confusion (`removeVolatile('confusion')`).
     CureConfusion,
     /// Cures any status, then ends confusion (Lum Berry, Miracle Berry).
@@ -536,10 +529,10 @@ pub enum EatEffect {
     /// A confusion berry (Figy, Wiki, Mago, Aguav, Iapapa): restores the generation's share
     /// (`BerryRules::confusion_berry_heal`), then confuses a holder whose nature lowers this
     /// stat. Its `onTryEatItem` refuses it as `Heal`'s does.
-    ConfusionBerryHeal(crate::state::Stat),
+    ConfusionBerryHeal(Stat),
     /// Raises the stat one stage (`this.boost(...)`: Liechi, Ganlon, Salac, Petaya, Apicot
     /// Berry).
-    Boost(crate::state::Stat),
+    Boost(Stat),
     /// Lansat Berry: Focus Energy (`addVolatile('focusenergy')`).
     FocusEnergy,
     /// Starf Berry: one of the five stats below +6, drawn (`this.sample(...)`), rises two
@@ -558,13 +551,13 @@ impl EatEffect {
     /// Whether the effect has room on `pokemon` (`BerryRules::stat_berries_need_room`): a
     /// stat below +6, no Focus Energy yet, one of Starf Berry's five stats below +6. Every other
     /// effect always has.
-    pub fn has_room(self, pokemon: &crate::state::PokemonState) -> bool {
+    pub fn has_room(self, pokemon: &PokemonState) -> bool {
         match self {
             Self::Boost(stat) => pokemon.stages.get(stat) < 6,
             Self::FocusEnergy => !pokemon
                 .volatiles
-                .contains(crate::state::VolatileConditionKind::FocusEnergy),
-            Self::RandomBoost => crate::engine::STAGED_STATS
+                .contains(VolatileConditionKind::FocusEnergy),
+            Self::RandomBoost => STAGED_STATS
                 .iter()
                 .take(5)
                 .any(|stat| pokemon.stages.get(*stat) < 6),
@@ -623,23 +616,13 @@ impl EatTrigger {
     /// (`StatusBerryTiming::InflictionOrTurnEnd`, issues.md I33), Gen 2-3's PP berries
     /// (`BerryRules::pp_berries_at_turn_end`, I49).
     pub fn at_turn_end(self, berries: &BerryRules) -> bool {
-        (self.cures()
-            && berries.status_berries == crate::rules::StatusBerryTiming::InflictionOrTurnEnd)
+        (self.cures() && berries.status_berries == StatusBerryTiming::InflictionOrTurnEnd)
             || (matches!(self, Self::MoveOutOfPp) && berries.pp_berries_at_turn_end)
     }
 
     /// Whether it holds for `pokemon`; `gluttony`: its ability is Gluttony.
-    pub fn holds(
-        self,
-        pokemon: &crate::state::PokemonState,
-        berries: &BerryRules,
-        gluttony: bool,
-    ) -> bool {
-        let confused = || {
-            pokemon
-                .volatiles
-                .contains(crate::state::VolatileConditionKind::Confusion)
-        };
+    pub fn holds(self, pokemon: &PokemonState, berries: &BerryRules, gluttony: bool) -> bool {
+        let confused = || pokemon.volatiles.contains(VolatileConditionKind::Confusion);
         match self {
             Self::Status(statuses) => pokemon
                 .status

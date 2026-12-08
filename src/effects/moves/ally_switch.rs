@@ -5,6 +5,7 @@
 use crate::engine::{BattleContext, ConditionApplyError};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
+use crate::state::RandomRequestKind;
 
 /// Gen 9's `onPrepareHit`: `randomChance(1, counter)` while a counter stands; the counter
 /// advances (×3) as the move goes ahead.
@@ -25,7 +26,7 @@ pub fn try_switch(ctx: &mut BattleContext<'_>, user: PokemonId) -> Result<(), Co
         ctx.bump_ally_switch(user);
         return Ok(());
     };
-    let success = ctx.chance_for(crate::state::RandomRequestKind::ProtectSuccess, 1, counter);
+    let success = ctx.chance_for(RandomRequestKind::ProtectSuccess, 1, counter);
     if !success {
         ctx.drop_ally_switch(user);
         return Err(ConditionApplyError::NothingToDo);

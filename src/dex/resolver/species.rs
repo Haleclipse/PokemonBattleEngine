@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::data::{self, DexSnapshot};
 use crate::dex::{BaseStats, FormeKind, PokemonType, ResolvedAbility, ResolvedSpecies};
-use crate::ids::SpeciesId;
+use crate::ids::{MoveId, SpeciesId};
 use crate::state::{Gender, PokemonTypes};
 
 /// Every species of the generation (DESIGN.md §27.1): types, base stats, abilities by id,
@@ -21,7 +21,7 @@ pub(super) fn resolve_species(
     let move_by_name = snapshot
         .moves
         .iter()
-        .map(|move_| (move_.id.clone(), crate::ids::MoveId(move_.eid)))
+        .map(|move_| (move_.id.clone(), MoveId(move_.eid)))
         .collect::<BTreeMap<_, _>>();
 
     snapshot

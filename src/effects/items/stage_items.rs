@@ -6,12 +6,12 @@
 
 use crate::effects::{ResidualHandler, ResidualParticipant};
 use crate::engine::{
-    BattleContext, EffectSource, StatChangeCause, StatChangeRequest, StatChangeResult,
+    BattleContext, EffectSource, STAGED_STATS, StatChangeCause, StatChangeRequest, StatChangeResult,
 };
 use crate::ids::{AbilityId, ItemId, PokemonId};
 use crate::rules::ResidualKind;
 
-use super::{ItemAfterBoostHandler, ItemBehavior};
+use super::{FlingEffect, ItemAfterBoostHandler, ItemBehavior};
 
 pub(super) fn white_herb() -> ItemBehavior {
     ItemBehavior {
@@ -25,7 +25,7 @@ pub(super) fn white_herb() -> ItemBehavior {
             handler: restore_lowered_stats as ResidualHandler,
         }),
         restores_lowered_stats: true,
-        fling_effect: Some(crate::effects::items::FlingEffect::ClearLoweredStages),
+        fling_effect: Some(FlingEffect::ClearLoweredStages),
         ..ItemBehavior::default()
     }
 }
@@ -53,7 +53,7 @@ pub fn restore_lowered_stats(ctx: &mut BattleContext<'_>, holder: PokemonId) {
 
 /// Whether any of `pokemon`'s stat stages is below 0.
 fn has_lowered_stage(ctx: &BattleContext<'_>, pokemon: PokemonId) -> bool {
-    crate::engine::STAGED_STATS
+    STAGED_STATS
         .into_iter()
         .any(|stat| ctx.stage(pokemon, stat) < 0)
 }

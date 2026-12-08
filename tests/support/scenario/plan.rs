@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
     DexResolver, FollowUp, MoveCategory, MultiHit, Nature, PokemonSet, PrimaryEffect, ResolvedDex,
-    ResolvedMove, SecondaryEffect, SecondaryTarget, SecondaryTrigger, StatSpread, StatusMoveEffect,
-    build_pokemon,
+    ResolvedMove, SecondaryEffect, SecondaryTarget, SecondaryTrigger, SelfDestruct, StatSpread,
+    StatusMoveEffect, build_pokemon,
 };
+use pokemon_battle_engine::effects::moves;
 use pokemon_battle_engine::engine::{
     ActionChoice, BattleRequest, BattleSnapshot, EngineStep, ForcedReplacement, ForcedSwitchChoice,
     MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice, SideChoice, SlotChoice,
@@ -19,14 +19,16 @@ use pokemon_battle_engine::events::EventMode;
 use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
-    DeclaredTarget, HitStepOrder, ResidualKind, ResolvedRules, RulesResolver, TargetPattern,
+    DeclaredTarget, HitStepOrder, ResidualKind, ResolvedRules, RulesResolver, SelfDestructTiming,
+    TargetPattern,
 };
 use pokemon_battle_engine::session::{OpenTeamSheets, SessionFormat, TeamChoice, TeamSlot};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
-    ActiveMove, BattleRng, BattleState, Gender, NonVolatileStatus, RandomOverride,
+    ActiveMove, BattleRng, BattleState, Gender, NonVolatileStatus, PokemonTypes, RandomOverride,
     RandomRequestKind, SideState, VolatileCondition, VolatileConditionKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -299,7 +301,7 @@ pub(super) fn accuracy_draws(
 ) -> bool {
     match target {
         None => {
-            !pokemon_battle_engine::engine::sure_hit(state, rules, actor, move_def)
+            !engine::sure_hit(state, rules, actor, move_def)
                 && move_def.accuracy.is_some_and(|accuracy| accuracy < 100)
         }
         Some(id) => accuracy_in_move(state, rules, actor, id, move_def) < 10_000,
@@ -313,7 +315,7 @@ pub(super) fn accuracy_in_move(
     target: PokemonId,
     move_def: &ResolvedMove,
 ) -> u32 {
-    pokemon_battle_engine::engine::accuracy_basis_points(
+    engine::accuracy_basis_points(
         &move_under_way(state, rules, actor, move_def),
         rules,
         actor,
@@ -344,18 +346,16 @@ pub(super) fn move_under_way(
         base_move: None,
         prankster_boosted: false,
     });
-    if let Some(type_) =
-        pokemon_battle_engine::engine::protean_type(&state, rules, actor, move_def.move_type)
+    if let Some(type_) = engine::protean_type(&state, rules, actor, move_def.move_type)
         && let Some(user) = state.pokemon_mut(actor)
     {
-        user.set_types(pokemon_battle_engine::state::PokemonTypes::mono(type_));
+        user.set_types(PokemonTypes::mono(type_));
     }
     // Explosion and its kin (`selfdestruct: 'always'`, Gen 2-9): the user is down before the hit
     // steps, and its abilities with it — an Unaware user no longer hides its target's evasion
     // from the accuracy check (R-M8-146).
-    if move_def.self_destruct == Some(pokemon_battle_engine::dex::SelfDestruct::Always)
-        && rules.conditions().self_faint.timing
-            != pokemon_battle_engine::rules::SelfDestructTiming::AfterMove
+    if move_def.self_destruct == Some(SelfDestruct::Always)
+        && rules.conditions().self_faint.timing != SelfDestructTiming::AfterMove
         && let Some(user) = state.pokemon_mut(actor)
     {
         user.hp = 0;
@@ -365,7 +365,7 @@ pub(super) fn move_under_way(
 
 pub(super) fn rolls_stall(rules: &ResolvedRules, move_def: &ResolvedMove) -> bool {
     move_def.flags.stalling
-        && pokemon_battle_engine::effects::moves::custom(move_def.id).is_some_and(|primary| {
+        && moves::custom(move_def.id).is_some_and(|primary| {
             primary.source_callbacks.contains(&"onPrepareHit")
                 || (rules.conditions().guards_roll_stall
                     && matches!(move_def.id, MoveId::WIDE_GUARD | MoveId::QUICK_GUARD))
@@ -387,9 +387,7 @@ pub(super) fn called_at_random(
         return false;
     }
     dex.move_by_name(from.trim_start_matches("move: "))
-        .is_none_or(|caller| {
-            pokemon_battle_engine::engine::called_move_aims_at_random(rules, caller.id)
-        })
+        .is_none_or(|caller| engine::called_move_aims_at_random(rules, caller.id))
 }
 
 /// The priority chances an instructed use rolls as Instruct builds it (`resolveAction`'s
@@ -410,7 +408,7 @@ pub(super) fn instructed_chance_tape(
         .and_then(|name| compiled.dex.move_by_name(name))
         .map(|def| def.category);
     let (mut fractional, chances) =
-        pokemon_battle_engine::engine::fractional_priority(state, &compiled.rules, user, category);
+        engine::fractional_priority(state, &compiled.rules, user, category);
     let mut rolls = Vec::new();
     for chance in chances {
         if chance == PriorityChance::QuickClaw && fractional > 0 {

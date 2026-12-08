@@ -1,10 +1,12 @@
 //! The residual's order: each instance's key (order, speed, sub-order, slot), the speed the
 //! schedules read, the speed ties Showdown's `speedSort` draws.
 
-use crate::engine::battle::durations::DurationHandler;
+use crate::engine;
+use crate::engine::battle::durations::{DurationHandler, DurationInstance};
 use crate::engine::battle::engine::BattleEngine;
+use crate::engine::weather;
 use crate::ids::{PokemonId, SideId};
-use crate::rules::ResidualKind;
+use crate::rules::{OnField, ResidualKind};
 use crate::state::WeatherKind;
 
 #[derive(Debug, Clone, Copy)]
@@ -25,7 +27,7 @@ pub(in crate::engine::battle) struct ResidualInstance {
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ResidualHandler {
     Instance(ResidualInstance),
-    Duration(crate::engine::battle::durations::DurationInstance),
+    Duration(DurationInstance),
 }
 
 impl ResidualHandler {
@@ -55,7 +57,7 @@ impl ResidualHandler {
 /// past them — the order their `SpeedTie` decisions are drawn.
 pub(super) fn residual_tie_groups(
     instances: &[ResidualInstance],
-    durations: &[crate::engine::battle::durations::DurationInstance],
+    durations: &[DurationInstance],
 ) -> Vec<(usize, usize)> {
     let keys: Vec<Option<(u8, u32, u8)>> = instances
         .iter()
@@ -113,7 +115,7 @@ fn tie_groups(speeds: &[u32]) -> Vec<(usize, usize)> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResidualTies {
     /// Tied residual handlers (holder, kind, tie group), in the order their decisions are drawn.
-    pub handlers: Vec<(PokemonId, crate::rules::ResidualKind, usize)>,
+    pub handlers: Vec<(PokemonId, ResidualKind, usize)>,
     /// Tied duration-only handlers (handler, tie group), drawn after `handlers`; a tie group may
     /// hold both kinds.
     pub durations: Vec<(DurationHandler, usize)>,
@@ -131,7 +133,7 @@ impl BattleEngine {
             .iter()
             .find(|(id, _)| *id == pokemon)
             .map_or_else(
-                || crate::engine::residual_speed(&self.state, &self.rules, pokemon),
+                || engine::residual_speed(&self.state, &self.rules, pokemon),
                 |(_, speed)| *speed,
             )
     }
@@ -172,7 +174,7 @@ impl BattleEngine {
                     ))
                 })
                 .collect();
-            let suppressed = crate::engine::weather::suppressed(&self.state, &self.rules);
+            let suppressed = weather::suppressed(&self.state, &self.rules);
             let chips = self.state.field.weather.is_some_and(|weather| {
                 weather.turns_remaining != 1
                     && !suppressed
@@ -199,8 +201,8 @@ impl BattleEngine {
         }
     );
 
-    pub(in crate::engine::battle) fn active_pokemon(&self) -> crate::rules::OnField {
-        let mut active = crate::rules::OnField::new();
+    pub(in crate::engine::battle) fn active_pokemon(&self) -> OnField {
+        let mut active = OnField::new();
         for side in [SideId::P1, SideId::P2] {
             active.extend(self.state.side(side).active.iter().copied().flatten());
         }

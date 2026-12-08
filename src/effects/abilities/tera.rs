@@ -67,58 +67,41 @@ pub fn ogerpon_tera_forme(species: SpeciesId) -> Option<SpeciesId> {
 
 /// Embody Aspect's four variants (the `-Tera` forme's own ability, `onStart`): the stat each
 /// raises, once.
-pub(super) fn embody_aspect_teal(
-    ctx: &mut crate::engine::BattleContext<'_>,
-    holder: crate::ids::PokemonId,
-) {
+pub(super) fn embody_aspect_teal(ctx: &mut BattleContext<'_>, holder: PokemonId) {
+    embody_aspect(ctx, holder, SpeciesId::OGERPON_TEAL_TERA, Stat::Speed);
+}
+
+pub(super) fn embody_aspect_wellspring(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     embody_aspect(
         ctx,
         holder,
-        crate::ids::SpeciesId::OGERPON_TEAL_TERA,
-        crate::state::Stat::Speed,
+        SpeciesId::OGERPON_WELLSPRING_TERA,
+        Stat::SpecialDefense,
     );
 }
 
-pub(super) fn embody_aspect_wellspring(
-    ctx: &mut crate::engine::BattleContext<'_>,
-    holder: crate::ids::PokemonId,
-) {
+pub(super) fn embody_aspect_hearthflame(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     embody_aspect(
         ctx,
         holder,
-        crate::ids::SpeciesId::OGERPON_WELLSPRING_TERA,
-        crate::state::Stat::SpecialDefense,
+        SpeciesId::OGERPON_HEARTHFLAME_TERA,
+        Stat::Attack,
     );
 }
 
-pub(super) fn embody_aspect_hearthflame(
-    ctx: &mut crate::engine::BattleContext<'_>,
-    holder: crate::ids::PokemonId,
-) {
+pub(super) fn embody_aspect_cornerstone(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     embody_aspect(
         ctx,
         holder,
-        crate::ids::SpeciesId::OGERPON_HEARTHFLAME_TERA,
-        crate::state::Stat::Attack,
-    );
-}
-
-pub(super) fn embody_aspect_cornerstone(
-    ctx: &mut crate::engine::BattleContext<'_>,
-    holder: crate::ids::PokemonId,
-) {
-    embody_aspect(
-        ctx,
-        holder,
-        crate::ids::SpeciesId::OGERPON_CORNERSTONE_TERA,
-        crate::state::Stat::Defense,
+        SpeciesId::OGERPON_CORNERSTONE_TERA,
+        Stat::Defense,
     );
 }
 
 /// Teraform Zero's `onAfterTerastallization`: for Terapagos-Stellar, the weather and the terrain
 /// go (announced only when either was up).
 pub(super) fn teraform_zero(ctx: &mut BattleContext<'_>, holder: PokemonId) {
-    let stellar = ctx.is_species(holder, crate::ids::SpeciesId::TERAPAGOS_STELLAR);
+    let stellar = ctx.is_species(holder, SpeciesId::TERAPAGOS_STELLAR);
     if !stellar {
         return;
     }

@@ -1,17 +1,19 @@
 //! An action's ordering: its move, its priority (`ModifyPriority`, fractional priority), Quick
 //! Claw and Custap Berry (Showdown `getActionSpeed`).
 
-use crate::dex::MoveCategory;
+use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
 use crate::effects::PriorityBoost;
+use crate::engine;
 use crate::engine::action::ActionOrder;
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::battle::ordering::{ActionPriority, PreparedAction};
 use crate::engine::battle::{binding, ordering};
 use crate::engine::choice::{ActionChoice, MechanicChoice, SlotChoice};
 use crate::engine::error::BattleError;
-use crate::engine::stats;
-use crate::ids::PokemonId;
-use crate::state::{RandomRequestKind, SelectedMove, VolatileConditionKind};
+use crate::engine::{BattleContext, context, environment, stats};
+use crate::ids::{ItemId, MoveId, MoveSlot, PokemonId};
+use crate::rules::HpShare;
+use crate::state::{NonVolatileStatus, RandomRequestKind, SelectedMove, VolatileConditionKind};
 
 impl BattleEngine {
     /// The ordering of one declared action before its priority chances are rolled: action
@@ -93,8 +95,8 @@ impl BattleEngine {
             ActionChoice::Move { .. }
                 if self.rules.conditions.switching.binding_locks_user
                     && self.state.pokemon(actor).is_some_and(|pokemon| {
-                        !pokemon.has_status(crate::state::NonVolatileStatus::Freeze)
-                            && !pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
+                        !pokemon.has_status(NonVolatileStatus::Freeze)
+                            && !pokemon.has_status(NonVolatileStatus::Sleep)
                             && ((pokemon
                                 .volatiles
                                 .contains(VolatileConditionKind::PartiallyTrapped)
@@ -120,8 +122,8 @@ impl BattleEngine {
                     .action_order
                     .sleeping_frozen_act_with_last_selected
                     && self.state.pokemon(actor).is_some_and(|pokemon| {
-                        pokemon.has_status(crate::state::NonVolatileStatus::Freeze)
-                            || pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
+                        pokemon.has_status(NonVolatileStatus::Freeze)
+                            || pokemon.has_status(NonVolatileStatus::Sleep)
                     }) =>
             {
                 let selected = self
@@ -149,21 +151,15 @@ impl BattleEngine {
                 // A Dynamaxed Pokémon's move is its Max Move, and `getActionSpeed` reads the
                 // priority of the move it will use — `dex.moves.get(maxMove.id).priority`, which
                 // Max Guard has at +4 (DESIGN.md §44.5).
-                let modified = crate::engine::modified_move_cow(
-                    &self.state,
-                    &self.rules,
-                    actor,
-                    move_def,
-                    false,
-                )
-                .0;
+                let modified =
+                    engine::modified_move_cow(&self.state, &self.rules, actor, move_def, false).0;
                 // A damaging move's Z-Move orders by its own priority too (`getActionSpeed`:
                 // `dex.moves.get(zMove.id).priority`, 0 — Black Hole Eclipse from Sucker Punch
                 // goes at 0, though as it runs it keeps the base move's, R-M9-35); a status
                 // move's Z version is the move itself.
                 let z_ordering = (mechanic == Some(MechanicChoice::ZMove))
                     .then(|| {
-                        crate::engine::z_move_execution(
+                        engine::z_move_execution(
                             &self.state,
                             &self.rules,
                             &self.dex,
@@ -178,7 +174,7 @@ impl BattleEngine {
                     || self.state.pokemon(actor).is_some_and(|pokemon| {
                         pokemon.volatiles.contains(VolatileConditionKind::Dynamax)
                     }))
-                .then(|| crate::engine::max_move_for(&self.dex, &modified))
+                .then(|| engine::max_move_for(&self.dex, &modified))
                 .flatten()
                 .and_then(|max| self.dex.move_by_id(max))
                 .or(z_ordering)
@@ -211,8 +207,8 @@ impl BattleEngine {
     pub(in crate::engine::battle) fn action_move(
         &self,
         actor: PokemonId,
-        slot: crate::ids::MoveSlot,
-    ) -> Option<crate::ids::MoveId> {
+        slot: MoveSlot,
+    ) -> Option<MoveId> {
         let pokemon = self.state.pokemon(actor)?;
         match pokemon
             .hard_lock()
@@ -231,15 +227,15 @@ impl BattleEngine {
         let Some(pokemon) = self.state.pokemon(actor) else {
             return false;
         };
-        let gluttony = crate::engine::gluttony(&self.state, &self.rules, pokemon);
-        crate::engine::item_handler(&self.state, &self.rules, actor, |b| b.pinch_priority)
+        let gluttony = engine::gluttony(&self.state, &self.rules, pokemon);
+        engine::item_handler(&self.state, &self.rules, actor, |b| b.pinch_priority)
             && self.rules.conditions.berries.reached(
-                crate::rules::HpShare::Pinch,
+                HpShare::Pinch,
                 pokemon.hp,
                 pokemon.max_hp,
                 gluttony,
             )
-            && !crate::engine::context::unnerved_by_a_foe(&self.state, &self.rules, actor)
+            && !context::unnerved_by_a_foe(&self.state, &self.rules, actor)
     }
 
     /// A Custap Berry that went off (`PreparedAction::custap`) puts the action first in its
@@ -250,8 +246,7 @@ impl BattleEngine {
             self.state.custap_ready.push(actor);
             return true;
         }
-        let mut ctx =
-            crate::engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
+        let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
         match ctx.eat_item(actor) {
             Some(item) => {
                 ctx.item_activated(actor, item);
@@ -265,31 +260,25 @@ impl BattleEngine {
     /// status move, which is then `pranksterBoosted`; Gale Wings +1 for a Flying move (from
     /// Gen 7 at full HP); Triage +3 for a healing move — after the move's own (Grassy Glide +1
     /// in Grassy Terrain for a grounded user).
-    fn modified_priority(
-        &self,
-        actor: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
-    ) -> (i8, bool) {
+    fn modified_priority(&self, actor: PokemonId, move_def: &ResolvedMove) -> (i8, bool) {
         let mut priority = move_def.priority;
         let Some(pokemon) = self.state.pokemon(actor) else {
             return (priority, false);
         };
         if let Some(terrain) = move_def.behavior.terrain_priority
             && self.state.field.terrain.map(|t| t.kind) == Some(terrain)
-            && crate::engine::environment::grounded(&self.state, &self.rules, pokemon)
+            && environment::grounded(&self.state, &self.rules, pokemon)
         {
             priority += 1;
         }
         let mut prankster = false;
-        match crate::engine::ability_handler(&self.state, &self.rules, pokemon, |b| {
-            b.modify_priority
-        }) {
+        match engine::ability_handler(&self.state, &self.rules, pokemon, |b| b.modify_priority) {
             Some(PriorityBoost::Prankster) if move_def.category == MoveCategory::Status => {
                 priority += 1;
                 prankster = true;
             }
             Some(PriorityBoost::GaleWings)
-                if move_def.move_type == crate::dex::PokemonType::Flying
+                if move_def.move_type == PokemonType::Flying
                     && (!self.rules.action_order.gale_wings_full_hp
                         || pokemon.hp == pokemon.max_hp) =>
             {
@@ -349,8 +338,8 @@ impl BattleEngine {
             .iter()
             .find(|pokemon| {
                 !pokemon.is_fainted()
-                    && crate::engine::held_item_id(&self.state, &self.rules, pokemon.id())
-                        == Some(crate::ids::ItemId::QUICK_CLAW)
+                    && engine::held_item_id(&self.state, &self.rules, pokemon.id())
+                        == Some(ItemId::QUICK_CLAW)
             })
             .map(|pokemon| pokemon.id())
     }

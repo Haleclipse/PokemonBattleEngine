@@ -1,9 +1,11 @@
 //! The critical-hit check (DESIGN.md §22.6).
 
 use crate::dex::ResolvedMove;
+use crate::engine;
 use crate::engine::damage::CriticalHit;
 use crate::engine::move_pipeline::pipeline::MovePipeline;
 use crate::engine::trace::TraceEvent;
+use crate::engine::{CriticalRoll, protections};
 use crate::ids::PokemonId;
 use crate::rules::Fraction;
 use crate::state::RandomRequestKind;
@@ -18,12 +20,11 @@ impl<'a> MovePipeline<'a> {
         target: PokemonId,
         move_def: &ResolvedMove,
     ) -> CriticalHit {
-        let roll =
-            crate::engine::critical_roll(self.state, self.rules, self.dex, actor, target, move_def);
+        let roll = engine::critical_roll(self.state, self.rules, self.dex, actor, target, move_def);
         let (chance, landed) = match roll {
-            crate::engine::CriticalRoll::Never => (Fraction::ZERO, false),
-            crate::engine::CriticalRoll::Always => (Fraction::ONE, true),
-            crate::engine::CriticalRoll::Chance(numerator, denominator) => (
+            CriticalRoll::Never => (Fraction::ZERO, false),
+            CriticalRoll::Always => (Fraction::ONE, true),
+            CriticalRoll::Chance(numerator, denominator) => (
                 Fraction::new(numerator, denominator),
                 self.state
                     .rng
@@ -35,12 +36,12 @@ impl<'a> MovePipeline<'a> {
         // Face against a physical move only (`move.category !== 'Physical'`), neither for a move
         // that strikes a Substitute in front of it (R-M10-78).
         let blocked = self.state.pokemon(target).is_some_and(|t| {
-            let handlers = crate::engine::ability_handlers(self.state, self.rules, t);
+            let handlers = engine::ability_handlers(self.state, self.rules, t);
             handlers.blocks_critical_hit
                 || handlers.absorbing.is_some_and(|absorbing| {
                     absorbing.answers_before_the_hit(self.state, self.rules, target, move_def)
                 })
-        }) || crate::engine::protections::lucky_chant(self.state, target);
+        }) || protections::lucky_chant(self.state, target);
         let critical = CriticalHit(landed && !blocked);
         self.trace.push(TraceEvent::CriticalChecked {
             actor,

@@ -1,6 +1,6 @@
 //! Showdown `setStatus` and a sleep of a set length, for Rest (DESIGN.md §20.2, R170).
 
-use crate::engine::StatusApplyResult;
+use crate::engine::{StatusApplyResult, status};
 use crate::ids::PokemonId;
 use crate::state::NonVolatileStatus;
 
@@ -15,9 +15,7 @@ impl<'a> BattleContext<'a> {
         status: NonVolatileStatus,
         source: EffectSource,
     ) -> StatusApplyResult {
-        crate::engine::status::replace_status(
-            self.state, self.rules, self.trace, target, status, source,
-        )
+        status::replace_status(self.state, self.rules, self.trace, target, status, source)
     }
 
     /// `target`'s sleep lasts `turns` from now (Showdown `statusState.time` and `startTime`, which

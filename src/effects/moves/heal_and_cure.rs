@@ -3,6 +3,7 @@
 //! Heart (the user: +1 Special Attack and Special Defense and its status) and Strength Sap (the
 //! user heals by the target's Attack, which then falls).
 
+use crate::engine;
 use crate::engine::{
     BattleContext, ConditionApplyError, CureReason, EffectSource, HealDrain, HealRequest,
     HealResult, StatChangeCause, StatChangeRequest, StatChangeResult,
@@ -72,7 +73,7 @@ fn heal_and_cure_allies(
         let healed = heal(
             ctx,
             target,
-            crate::engine::showdown_modify(u32::from(max_hp), 1024),
+            engine::showdown_modify(u32::from(max_hp), 1024),
             by(user, move_id),
         );
         let cured = ctx.cure_status(target, CureReason::Move(move_id));

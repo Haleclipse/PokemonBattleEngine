@@ -1,11 +1,16 @@
 //! Confusion as it starts: a move's, a berry's, Berserk Gene's, and how long it lasts.
 
+use crate::engine;
 use crate::engine::context::battle_context::BattleContext;
 use crate::engine::context::effect_source::EffectSource;
 use crate::engine::context::error::ConditionApplyError;
+use crate::engine::protections::Culprit;
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
-use crate::state::{RandomRequestKind, TerrainKind, VolatileConditionKind};
+use crate::engine::{StatChangeCause, StatChangeRequest, protections};
+use crate::ids::{ItemId, PokemonId};
+use crate::state::{
+    RandomRequestKind, SideConditionKind, Stat, TerrainKind, VolatileConditionKind,
+};
 
 /// How long a confusion lasts (Showdown `effectState.time`).
 #[derive(Debug, Clone, Copy)]
@@ -38,19 +43,19 @@ impl BattleContext<'_> {
     /// doing (`addVolatile('confusion')`, the event's target the source: Safeguard does not stop
     /// it).
     pub fn use_berserk_gene(&mut self, holder: PokemonId) {
-        let item = crate::ids::ItemId::BERSERK_GENE;
+        let item = ItemId::BERSERK_GENE;
         if self.consume_item(holder).is_none() {
             return;
         }
-        self.try_change_stat_stage(crate::engine::StatChangeRequest {
+        self.try_change_stat_stage(StatChangeRequest {
             target: holder,
-            stat: crate::state::Stat::Attack,
+            stat: Stat::Attack,
             stages: 2,
             source: EffectSource::Item {
                 pokemon: holder,
                 item,
             },
-            cause: crate::engine::StatChangeCause::Item,
+            cause: StatChangeCause::Item,
         });
         // Gen 2's `confusion.onStart`: `time = 256` from the gene, nothing drawn.
         let _ = self.start_confusion(holder, holder, ConfusionTime::Fixed(256));
@@ -60,7 +65,7 @@ impl BattleContext<'_> {
     /// Tempo: `-immune|target|confusion`; the confusion was its `blocks_volatiles`).
     pub fn confusion_move_hit(&mut self, target: PokemonId) {
         if let Some(ability) = self.running_ability(target)
-            && crate::engine::ability_behavior(self.rules, ability).announces_blocked_confusion
+            && engine::ability_behavior(self.rules, ability).announces_blocked_confusion
         {
             self.volatile_blocked_by(target, VolatileConditionKind::Confusion, target, ability);
         }
@@ -75,8 +80,7 @@ impl BattleContext<'_> {
         source: PokemonId,
     ) -> Result<(), ConditionApplyError> {
         let lifecycle = self.rules.status.lifecycle;
-        let culprit =
-            crate::engine::protections::Culprit::by_move(self.state, self.rules, source, target);
+        let culprit = Culprit::by_move(self.state, self.rules, source, target);
         self.start_confusion_by(
             target,
             source,
@@ -102,7 +106,7 @@ impl BattleContext<'_> {
     pub(in crate::engine::context) fn confuse_berry_eater(
         &mut self,
         eater: PokemonId,
-        culprit: crate::engine::protections::Culprit,
+        culprit: Culprit,
     ) -> Result<(), ConditionApplyError> {
         let lifecycle = self.rules.status.lifecycle;
         let time = ConfusionTime::Drawn(lifecycle.confusion_time_min, lifecycle.confusion_time_max);
@@ -115,8 +119,7 @@ impl BattleContext<'_> {
         source: PokemonId,
         time: ConfusionTime,
     ) -> Result<(), ConditionApplyError> {
-        let culprit =
-            crate::engine::protections::Culprit::by_move(self.state, self.rules, source, target);
+        let culprit = Culprit::by_move(self.state, self.rules, source, target);
         self.start_confusion_by(target, source, culprit, time, false)
     }
 
@@ -124,7 +127,7 @@ impl BattleContext<'_> {
         &mut self,
         target: PokemonId,
         source: PokemonId,
-        culprit: crate::engine::protections::Culprit,
+        culprit: Culprit,
         time: ConfusionTime,
         by_status_move: bool,
     ) -> Result<(), ConditionApplyError> {
@@ -154,11 +157,11 @@ impl BattleContext<'_> {
             return Err(ConditionApplyError::Immune);
         }
         // Safeguard (`onTryAddVolatile`), before the duration is drawn: someone else's doing.
-        if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
+        if protections::safeguard_refuses(self.state, target, culprit) {
             if by_status_move {
                 self.trace.push(TraceEvent::SideConditionActivated {
                     pokemon: target,
-                    kind: crate::state::SideConditionKind::Safeguard,
+                    kind: SideConditionKind::Safeguard,
                 });
             }
             return Err(ConditionApplyError::Immune);

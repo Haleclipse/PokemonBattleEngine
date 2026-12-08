@@ -3,6 +3,7 @@
 //! Bide, the Metronome item's count, Focus Punch's focus, Shell Trap.
 
 use crate::ids::{MoveId, PokemonId, PositionId};
+use crate::rules::SemiInvulnerableKind;
 
 use super::kinds::{
     BideState, ROLLOUT_STORED_UP_TO, RampageState, UproarState, VolatileCondition,
@@ -18,7 +19,7 @@ impl VolatileState {
         move_id: MoveId,
         turns: u8,
         target: Option<PositionId>,
-        hides: Option<crate::rules::SemiInvulnerableKind>,
+        hides: Option<SemiInvulnerableKind>,
     ) -> bool {
         if self.contains(VolatileConditionKind::TwoTurnMove) {
             return false;
@@ -35,7 +36,7 @@ impl VolatileState {
 
     /// Gen 1 Fly / Dig's hiding starts (`addVolatile('invulnerability')`); false when the
     /// Pokémon is hidden already.
-    pub fn set_invulnerability(&mut self, kind: crate::rules::SemiInvulnerableKind) -> bool {
+    pub fn set_invulnerability(&mut self, kind: SemiInvulnerableKind) -> bool {
         if self.contains(VolatileConditionKind::Invulnerability) {
             return false;
         }
@@ -80,7 +81,7 @@ impl VolatileState {
     }
 
     /// Where Gen 1 Fly / Dig's hiding keeps the Pokémon, if it does.
-    pub fn invulnerability(&self) -> Option<crate::rules::SemiInvulnerableKind> {
+    pub fn invulnerability(&self) -> Option<SemiInvulnerableKind> {
         self.entries.iter().find_map(|entry| match entry {
             VolatileCondition::Invulnerability { kind } => Some(*kind),
             _ => None,
@@ -208,13 +209,13 @@ impl VolatileState {
     }
 
     /// Where the charge the Pokémon is in keeps it out of reach, if it does.
-    pub fn charging_hides(&self) -> Option<crate::rules::SemiInvulnerableKind> {
+    pub fn charging_hides(&self) -> Option<SemiInvulnerableKind> {
         self.charge_hiding().map(|(kind, _)| kind)
     }
 
     /// The hiding move's own condition while the Pokémon charges (Showdown `fly`, `dig` …):
     /// where it hides and its count.
-    pub fn charge_hiding(&self) -> Option<(crate::rules::SemiInvulnerableKind, u8)> {
+    pub fn charge_hiding(&self) -> Option<(SemiInvulnerableKind, u8)> {
         self.entries.iter().find_map(|entry| match entry {
             VolatileCondition::TwoTurnMove {
                 charging: true,

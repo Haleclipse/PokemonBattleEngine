@@ -1,11 +1,14 @@
 //! `BattleContext`'s pseudo-weathers (DESIGN.md §23.4): Gravity, Wonder Room, Ion Deluge, Mud
 //! Sport, Water Sport, Fairy Lock.
 
+use crate::engine::{CureReason, EffectSource, HealRequest, TraceEvent};
 use crate::ids::{MoveId, PokemonId};
-use crate::state::{FieldConditionKind, VolatileConditionKind};
+use crate::rules::SlotHealRules;
+use crate::state::{
+    FieldConditionKind, SelectedMove, SlotHeal, SlotHealKind, VolatileConditionKind, WishState,
+};
 
 use super::{BattleContext, ConditionApplyError};
-use crate::engine::TraceEvent;
 
 impl<'a> BattleContext<'a> {
     /// Showdown `addPseudoWeather` for a condition without `onFieldRestart`: false when it is
@@ -90,7 +93,7 @@ impl<'a> BattleContext<'a> {
         let Some(side) = self.side_of(pokemon) else {
             return;
         };
-        self.state.side_mut(side).last_selected_move = Some(crate::state::SelectedMove::CannotMove);
+        self.state.side_mut(side).last_selected_move = Some(SelectedMove::CannotMove);
         if self.state.pending_movers.contains(&pokemon) {
             self.state.cannot_move.push(pokemon);
         }
@@ -118,7 +121,7 @@ impl<'a> BattleContext<'a> {
         if side.wishes.iter().any(|wish| wish.slot == slot) {
             return Err(ConditionApplyError::AlreadyActive);
         }
-        side.wishes.push(crate::state::WishState {
+        side.wishes.push(WishState {
             slot,
             source: user,
             amount,
@@ -134,7 +137,7 @@ impl<'a> BattleContext<'a> {
     pub fn wish_for_the_next(
         &mut self,
         user: PokemonId,
-        kind: crate::state::SlotHealKind,
+        kind: SlotHealKind,
     ) -> Result<(), ConditionApplyError> {
         let Some(position) = self.state.active_position(user, &self.rules.topology) else {
             return Err(ConditionApplyError::InvalidTarget);
@@ -147,9 +150,9 @@ impl<'a> BattleContext<'a> {
         }
         let rule = self.rules.conditions.self_faint.slot_heal;
         let turns_remaining = match rule {
-            crate::rules::SlotHealRules::Immediate => Some(1),
-            crate::rules::SlotHealRules::NextEntrant => Some(2),
-            crate::rules::SlotHealRules::WhenNeeded => None,
+            SlotHealRules::Immediate => Some(1),
+            SlotHealRules::NextEntrant => Some(2),
+            SlotHealRules::WhenNeeded => None,
         };
         let slot = usize::from(spec.slot);
         let side = self.state.side_mut(spec.side);
@@ -165,13 +168,13 @@ impl<'a> BattleContext<'a> {
             self.fail_quietly();
             return Err(ConditionApplyError::AlreadyActive);
         }
-        side.slot_heals.push(crate::state::SlotHeal {
+        side.slot_heals.push(SlotHeal {
             slot,
             kind,
             user,
             turns_remaining,
         });
-        if rule == crate::rules::SlotHealRules::Immediate {
+        if rule == SlotHealRules::Immediate {
             side.refill_mid_turn = Some(slot);
         }
         Ok(())
@@ -203,19 +206,19 @@ impl<'a> BattleContext<'a> {
                 // Gen 4 (the gen4 mod's `onSwitchIn`: `target.switchFlag = true`): a newcomer the
                 // hazards knocked out leaves the heal to one more replacement, asked for at once
                 // (R-M8-136).
-                if rule == crate::rules::SlotHealRules::Immediate {
+                if rule == SlotHealRules::Immediate {
                     self.state.side_mut(spec.side).refill_mid_turn = Some(slot);
                 }
                 return;
             };
             let needs = entrant.hp < entrant.max_hp
                 || entrant.status.is_some()
-                || (kind == crate::state::SlotHealKind::LunarDance
+                || (kind == SlotHealKind::LunarDance
                     && entrant
                         .move_slots()
                         .iter()
                         .any(|slot| slot.pp < slot.max_pp));
-            if rule == crate::rules::SlotHealRules::WhenNeeded && !needs {
+            if rule == SlotHealRules::WhenNeeded && !needs {
                 index += 1;
                 continue;
             }
@@ -224,18 +227,14 @@ impl<'a> BattleContext<'a> {
             // The condition is gone: the next one now sits at this index (no step).
             // `target.heal(target.maxhp)`: `pokemon.heal`, no `TryHeal` (DESIGN.md R-M8-91).
             if amount > 0 {
-                self.apply_heal(crate::engine::HealRequest {
+                self.apply_heal(HealRequest {
                     target: pokemon,
                     amount,
-                    source: crate::engine::EffectSource::Move {
+                    source: EffectSource::Move {
                         pokemon,
                         move_id: match kind {
-                            crate::state::SlotHealKind::HealingWish => {
-                                crate::ids::MoveId::HEALING_WISH
-                            }
-                            crate::state::SlotHealKind::LunarDance => {
-                                crate::ids::MoveId::LUNAR_DANCE
-                            }
+                            SlotHealKind::HealingWish => MoveId::HEALING_WISH,
+                            SlotHealKind::LunarDance => MoveId::LUNAR_DANCE,
                         },
                     },
                     direct: true,
@@ -247,21 +246,17 @@ impl<'a> BattleContext<'a> {
                     .state
                     .pokemon(pokemon)
                     .map_or((0, 0), |p| (p.hp, p.max_hp));
-                self.trace.push(crate::engine::TraceEvent::HealApplied {
+                self.trace.push(TraceEvent::HealApplied {
                     target: pokemon,
                     amount: 0,
                     hp_before: hp,
                     hp_after: hp,
                     max_hp,
-                    source: crate::engine::EffectSource::Move {
+                    source: EffectSource::Move {
                         pokemon,
                         move_id: match kind {
-                            crate::state::SlotHealKind::HealingWish => {
-                                crate::ids::MoveId::HEALING_WISH
-                            }
-                            crate::state::SlotHealKind::LunarDance => {
-                                crate::ids::MoveId::LUNAR_DANCE
-                            }
+                            SlotHealKind::HealingWish => MoveId::HEALING_WISH,
+                            SlotHealKind::LunarDance => MoveId::LUNAR_DANCE,
                         },
                     },
                 });
@@ -279,12 +274,12 @@ impl<'a> BattleContext<'a> {
             // `target.clearStatus()`: no line of its own — the heal's health shows the status
             // gone, which an event of its own says here (DESIGN.md §48.4.5).
             let healer = match kind {
-                crate::state::SlotHealKind::HealingWish => crate::ids::MoveId::HEALING_WISH,
-                crate::state::SlotHealKind::LunarDance => crate::ids::MoveId::LUNAR_DANCE,
+                SlotHealKind::HealingWish => MoveId::HEALING_WISH,
+                SlotHealKind::LunarDance => MoveId::LUNAR_DANCE,
             };
-            self.cure_status(pokemon, crate::engine::CureReason::Move(healer));
+            self.cure_status(pokemon, CureReason::Move(healer));
             if let Some(entrant) = self.state.pokemon_mut(pokemon) {
-                if kind == crate::state::SlotHealKind::LunarDance {
+                if kind == SlotHealKind::LunarDance {
                     for slot in entrant.move_slots_mut() {
                         slot.pp = slot.max_pp;
                     }

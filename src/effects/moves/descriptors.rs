@@ -1,15 +1,23 @@
 //! Each move's behavior (`definition`): one lookup per move, a table, with the small
 //! constructors it is written with.
 
+use crate::dex::{
+    ChargeSkip, FixedDamage, PokemonType, Retaliation, SecondaryEffect, SecondaryRequirement,
+    TwoTurnSpec,
+};
+use crate::ids::{AbilityId, MoveId, SpeciesId};
+use crate::rules::{DamageBonusStage, Fraction, SemiInvulnerableKind};
+use crate::state::{
+    FieldConditionKind, NonVolatileStatus, SideConditionKind, Stat, TerrainKind,
+    VolatileConditionKind, WeatherKind,
+};
+
 use super::behavior::{
     AfterHitEffect, Announcement, HitOrSubEffect, HitTrap, ItemGift, ItemTake, MaxMoveEffect,
     MoveBehavior, OwnType, PowerBoost, PowerChance, PowerCondition, PowerFormula, RandomPower,
     SecondaryOnHit, TargetHeal, TargetHealWhen, TargetRule, TryImmunity, TryUse, TypeEffectiveness,
     WeatherAccuracy, WeatherHeal, ZTerrain,
 };
-use crate::dex::{ChargeSkip, TwoTurnSpec};
-use crate::ids::MoveId;
-use crate::rules::{DamageBonusStage, Fraction, SemiInvulnerableKind};
 
 /// A Max Move's behavior: its `self.onHit` alone.
 fn max_effect(effect: MaxMoveEffect) -> MoveBehavior {
@@ -50,18 +58,18 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         },
         MoveId::MISTY_EXPLOSION => MoveBehavior {
             power_boost: Some(PowerBoost {
-                condition: PowerCondition::GroundedInTerrain(crate::state::TerrainKind::Misty),
+                condition: PowerCondition::GroundedInTerrain(TerrainKind::Misty),
                 modifier: 6144,
             }),
             stopped_by_damp: true,
             ..MoveBehavior::default()
         },
         MoveId::FINAL_GAMBIT => MoveBehavior {
-            damage_override: Some(crate::dex::FixedDamage::UserHp),
+            damage_override: Some(FixedDamage::UserHp),
             ..MoveBehavior::default()
         },
         MoveId::FLYING_PRESS => MoveBehavior {
-            effectiveness: Some(TypeEffectiveness::AlsoAs(crate::dex::PokemonType::Flying)),
+            effectiveness: Some(TypeEffectiveness::AlsoAs(PokemonType::Flying)),
             ..MoveBehavior::default()
         },
         MoveId::THOUSAND_ARROWS => MoveBehavior {
@@ -69,13 +77,11 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::FREEZE_DRY => MoveBehavior {
-            effectiveness: Some(TypeEffectiveness::SuperEffectiveOn(
-                crate::dex::PokemonType::Water,
-            )),
+            effectiveness: Some(TypeEffectiveness::SuperEffectiveOn(PokemonType::Water)),
             ..MoveBehavior::default()
         },
         MoveId::TOXIC => MoveBehavior {
-            sure_hit_user_type: Some(crate::dex::PokemonType::Poison),
+            sure_hit_user_type: Some(PokemonType::Poison),
             ..MoveBehavior::default()
         },
         MoveId::ERUPTION | MoveId::WATER_SPOUT | MoveId::DRAGON_ENERGY => {
@@ -99,24 +105,22 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::ENDEAVOR => MoveBehavior {
-            damage_override: Some(crate::dex::FixedDamage::TargetHpMinusUserHp),
+            damage_override: Some(FixedDamage::TargetHpMinusUserHp),
             try_use: Some(TryUse::UserHpBelowTarget),
             try_immunity: Some(TryImmunity::UserHpBelowTarget),
             ..MoveBehavior::default()
         },
         MoveId::BURNING_JEALOUSY => MoveBehavior {
             secondary_on_hit: Some(SecondaryOnHit {
-                effect: crate::dex::SecondaryEffect::Status(crate::state::NonVolatileStatus::Burn),
-                requires: Some(crate::dex::SecondaryRequirement::TargetStatsRaisedThisTurn),
+                effect: SecondaryEffect::Status(NonVolatileStatus::Burn),
+                requires: Some(SecondaryRequirement::TargetStatsRaisedThisTurn),
             }),
             ..MoveBehavior::default()
         },
         MoveId::ALLURING_VOICE => MoveBehavior {
             secondary_on_hit: Some(SecondaryOnHit {
-                effect: crate::dex::SecondaryEffect::Volatile(
-                    crate::state::VolatileConditionKind::Confusion,
-                ),
-                requires: Some(crate::dex::SecondaryRequirement::TargetStatsRaisedThisTurn),
+                effect: SecondaryEffect::Volatile(VolatileConditionKind::Confusion),
+                requires: Some(SecondaryRequirement::TargetStatsRaisedThisTurn),
             }),
             ..MoveBehavior::default()
         },
@@ -182,20 +186,20 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::DARK_VOID => MoveBehavior {
-            try_use: Some(TryUse::UserSpecies(crate::ids::SpeciesId::DARKRAI)),
+            try_use: Some(TryUse::UserSpecies(SpeciesId::DARKRAI)),
             ..MoveBehavior::default()
         },
         // Hyperspace Fury: Hoopa-Unbound only (`-fail`; Hoopa itself is told `[forme]`).
         MoveId::HYPERSPACE_FURY => MoveBehavior {
-            try_use: Some(TryUse::UserSpecies(crate::ids::SpeciesId::HOOPA_UNBOUND)),
+            try_use: Some(TryUse::UserSpecies(SpeciesId::HOOPA_UNBOUND)),
             ..MoveBehavior::default()
         },
         // Aura Wheel: Morpeko's own move, Dark in its Hangry forme, Electric otherwise.
         MoveId::AURA_WHEEL => MoveBehavior {
-            try_use: Some(TryUse::UserSpeciesFamily(crate::ids::SpeciesId::MORPEKO)),
+            try_use: Some(TryUse::UserSpeciesFamily(SpeciesId::MORPEKO)),
             own_type: Some(OwnType::UserSpecies(&[(
-                crate::ids::SpeciesId::MORPEKO_HANGRY,
-                crate::dex::PokemonType::Dark,
+                SpeciesId::MORPEKO_HANGRY,
+                PokemonType::Dark,
             )])),
             ..MoveBehavior::default()
         },
@@ -219,30 +223,12 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         MoveId::IVY_CUDGEL => MoveBehavior {
             type_animation: Some(true),
             own_type: Some(OwnType::UserSpecies(&[
-                (
-                    crate::ids::SpeciesId::OGERPON_WELLSPRING,
-                    crate::dex::PokemonType::Water,
-                ),
-                (
-                    crate::ids::SpeciesId::OGERPON_WELLSPRING_TERA,
-                    crate::dex::PokemonType::Water,
-                ),
-                (
-                    crate::ids::SpeciesId::OGERPON_HEARTHFLAME,
-                    crate::dex::PokemonType::Fire,
-                ),
-                (
-                    crate::ids::SpeciesId::OGERPON_HEARTHFLAME_TERA,
-                    crate::dex::PokemonType::Fire,
-                ),
-                (
-                    crate::ids::SpeciesId::OGERPON_CORNERSTONE,
-                    crate::dex::PokemonType::Rock,
-                ),
-                (
-                    crate::ids::SpeciesId::OGERPON_CORNERSTONE_TERA,
-                    crate::dex::PokemonType::Rock,
-                ),
+                (SpeciesId::OGERPON_WELLSPRING, PokemonType::Water),
+                (SpeciesId::OGERPON_WELLSPRING_TERA, PokemonType::Water),
+                (SpeciesId::OGERPON_HEARTHFLAME, PokemonType::Fire),
+                (SpeciesId::OGERPON_HEARTHFLAME_TERA, PokemonType::Fire),
+                (SpeciesId::OGERPON_CORNERSTONE, PokemonType::Rock),
+                (SpeciesId::OGERPON_CORNERSTONE_TERA, PokemonType::Rock),
             ])),
             ..MoveBehavior::default()
         },
@@ -268,17 +254,17 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::PSYWAVE => MoveBehavior {
-            damage_override: Some(crate::dex::FixedDamage::Psywave),
+            damage_override: Some(FixedDamage::Psywave),
             ..MoveBehavior::default()
         },
         MoveId::TRIPLE_KICK => formula(PowerFormula::PerHit(10)),
         MoveId::TRIPLE_AXEL => formula(PowerFormula::PerHit(20)),
         MoveId::TRI_ATTACK => MoveBehavior {
             secondary_on_hit: Some(SecondaryOnHit {
-                effect: crate::dex::SecondaryEffect::RandomStatus([
-                    crate::state::NonVolatileStatus::Burn,
-                    crate::state::NonVolatileStatus::Paralysis,
-                    crate::state::NonVolatileStatus::Freeze,
+                effect: SecondaryEffect::RandomStatus([
+                    NonVolatileStatus::Burn,
+                    NonVolatileStatus::Paralysis,
+                    NonVolatileStatus::Freeze,
                 ]),
                 requires: None,
             }),
@@ -287,24 +273,21 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         },
         MoveId::DIRE_CLAW => MoveBehavior {
             secondary_on_hit: Some(SecondaryOnHit {
-                effect: crate::dex::SecondaryEffect::RandomStatus([
-                    crate::state::NonVolatileStatus::Poison,
-                    crate::state::NonVolatileStatus::Paralysis,
-                    crate::state::NonVolatileStatus::Sleep,
+                effect: SecondaryEffect::RandomStatus([
+                    NonVolatileStatus::Poison,
+                    NonVolatileStatus::Paralysis,
+                    NonVolatileStatus::Sleep,
                 ]),
                 requires: None,
             }),
             ..MoveBehavior::default()
         },
         MoveId::CHATTER => MoveBehavior {
-            secondaries_need_user_species: Some(crate::ids::SpeciesId::CHATOT),
+            secondaries_need_user_species: Some(SpeciesId::CHATOT),
             ..MoveBehavior::default()
         },
         MoveId::RELIC_SONG => MoveBehavior {
-            forme_toggle: Some((
-                crate::ids::SpeciesId::MELOETTA,
-                crate::ids::SpeciesId::MELOETTA_PIROUETTE,
-            )),
+            forme_toggle: Some((SpeciesId::MELOETTA, SpeciesId::MELOETTA_PIROUETTE)),
             ..MoveBehavior::default()
         },
         MoveId::ORDER_UP => MoveBehavior {
@@ -312,7 +295,7 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::FELL_STINGER => MoveBehavior {
-            knock_out_boost: Some(crate::state::Stat::Attack),
+            knock_out_boost: Some(Stat::Attack),
             ..MoveBehavior::default()
         },
         MoveId::DREAM_EATER => MoveBehavior {
@@ -338,7 +321,7 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         // Gen 2 Thief's 100 % secondary `onHit`; Gen 3+ Thief and Covet's `onAfterHit`.
         MoveId::THIEF => MoveBehavior {
             secondary_on_hit: Some(SecondaryOnHit {
-                effect: crate::dex::SecondaryEffect::StealItem,
+                effect: SecondaryEffect::StealItem,
                 requires: None,
             }),
             takes_item: Some(ItemTake::Steal),
@@ -433,9 +416,7 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         },
         MoveId::THROAT_CHOP => MoveBehavior {
             secondary_on_hit: Some(SecondaryOnHit {
-                effect: crate::dex::SecondaryEffect::Volatile(
-                    crate::state::VolatileConditionKind::ThroatChop,
-                ),
+                effect: SecondaryEffect::Volatile(VolatileConditionKind::ThroatChop),
                 requires: None,
             }),
             ..MoveBehavior::default()
@@ -460,17 +441,13 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         },
         MoveId::WATER_SHURIKEN => formula(PowerFormula::AshGreninjaBonus),
         MoveId::WAKE_UP_SLAP => MoveBehavior {
-            power_formula: Some(PowerFormula::DoubledAgainst(
-                crate::state::NonVolatileStatus::Sleep,
-            )),
-            cures_target_status: Some(crate::state::NonVolatileStatus::Sleep),
+            power_formula: Some(PowerFormula::DoubledAgainst(NonVolatileStatus::Sleep)),
+            cures_target_status: Some(NonVolatileStatus::Sleep),
             ..MoveBehavior::default()
         },
         MoveId::SMELLING_SALTS => MoveBehavior {
-            power_formula: Some(PowerFormula::DoubledAgainst(
-                crate::state::NonVolatileStatus::Paralysis,
-            )),
-            cures_target_status: Some(crate::state::NonVolatileStatus::Paralysis),
+            power_formula: Some(PowerFormula::DoubledAgainst(NonVolatileStatus::Paralysis)),
+            cures_target_status: Some(NonVolatileStatus::Paralysis),
             ..MoveBehavior::default()
         },
         MoveId::LOW_KICK | MoveId::GRASS_KNOT => MoveBehavior {
@@ -545,24 +522,24 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         },
         MoveId::HEAL_PULSE => MoveBehavior {
             target_heal: Some(TargetHeal {
-                more_when: TargetHealWhen::UserAbility(crate::ids::AbilityId::MEGA_LAUNCHER),
+                more_when: TargetHealWhen::UserAbility(AbilityId::MEGA_LAUNCHER),
                 modifier: 3072,
             }),
             ..MoveBehavior::default()
         },
         MoveId::FLORAL_HEALING => MoveBehavior {
             target_heal: Some(TargetHeal {
-                more_when: TargetHealWhen::Terrain(crate::state::TerrainKind::Grassy),
+                more_when: TargetHealWhen::Terrain(TerrainKind::Grassy),
                 modifier: 2732,
             }),
             ..MoveBehavior::default()
         },
         MoveId::BURN_UP => MoveBehavior {
-            burns_up: Some(crate::dex::PokemonType::Fire),
+            burns_up: Some(PokemonType::Fire),
             ..MoveBehavior::default()
         },
         MoveId::DOUBLE_SHOCK => MoveBehavior {
-            burns_up: Some(crate::dex::PokemonType::Electric),
+            burns_up: Some(PokemonType::Electric),
             ..MoveBehavior::default()
         },
         MoveId::RECOVER | MoveId::SOFT_BOILED => MoveBehavior {
@@ -578,7 +555,7 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::SUPER_FANG | MoveId::RUINATION | MoveId::NATURES_MADNESS => MoveBehavior {
-            damage_override: Some(crate::dex::FixedDamage::HalfTargetHp),
+            damage_override: Some(FixedDamage::HalfTargetHp),
             ..MoveBehavior::default()
         },
         MoveId::SUCKER_PUNCH | MoveId::THUNDERCLAP => MoveBehavior {
@@ -599,16 +576,14 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::COUNTER => MoveBehavior {
-            turn_start_volatile: Some(crate::state::VolatileConditionKind::Counter),
-            ..retaliation(crate::dex::Retaliation::Counter)
+            turn_start_volatile: Some(VolatileConditionKind::Counter),
+            ..retaliation(Retaliation::Counter)
         },
         MoveId::MIRROR_COAT => MoveBehavior {
-            turn_start_volatile: Some(crate::state::VolatileConditionKind::MirrorCoat),
-            ..retaliation(crate::dex::Retaliation::MirrorCoat)
+            turn_start_volatile: Some(VolatileConditionKind::MirrorCoat),
+            ..retaliation(Retaliation::MirrorCoat)
         },
-        MoveId::METAL_BURST | MoveId::COMEUPPANCE => {
-            retaliation(crate::dex::Retaliation::MetalBurst)
-        }
+        MoveId::METAL_BURST | MoveId::COMEUPPANCE => retaliation(Retaliation::MetalBurst),
         MoveId::FURY_CUTTER => formula(PowerFormula::FuryCutter),
         MoveId::LAST_RESORT => MoveBehavior {
             try_use: Some(TryUse::OtherMovesUsed),
@@ -738,12 +713,10 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         },
         MoveId::SKULL_BASH => MoveBehavior {
             charge_fails_asleep: true,
-            ..charging_boost(crate::state::Stat::Defense, ChargeSkip::Never)
+            ..charging_boost(Stat::Defense, ChargeSkip::Never)
         },
-        MoveId::METEOR_BEAM => charging_boost(crate::state::Stat::SpecialAttack, ChargeSkip::Never),
-        MoveId::ELECTRO_SHOT => {
-            charging_boost(crate::state::Stat::SpecialAttack, ChargeSkip::InRain)
-        }
+        MoveId::METEOR_BEAM => charging_boost(Stat::SpecialAttack, ChargeSkip::Never),
+        MoveId::ELECTRO_SHOT => charging_boost(Stat::SpecialAttack, ChargeSkip::InRain),
         MoveId::BRICK_BREAK | MoveId::PSYCHIC_FANGS => MoveBehavior {
             breaks_screens: true,
             ..MoveBehavior::default()
@@ -751,27 +724,18 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         MoveId::RAGING_BULL => MoveBehavior {
             breaks_screens: true,
             own_type: Some(OwnType::UserSpecies(&[
-                (
-                    crate::ids::SpeciesId::TAUROS_PALDEA_COMBAT,
-                    crate::dex::PokemonType::Fighting,
-                ),
-                (
-                    crate::ids::SpeciesId::TAUROS_PALDEA_BLAZE,
-                    crate::dex::PokemonType::Fire,
-                ),
-                (
-                    crate::ids::SpeciesId::TAUROS_PALDEA_AQUA,
-                    crate::dex::PokemonType::Water,
-                ),
+                (SpeciesId::TAUROS_PALDEA_COMBAT, PokemonType::Fighting),
+                (SpeciesId::TAUROS_PALDEA_BLAZE, PokemonType::Fire),
+                (SpeciesId::TAUROS_PALDEA_AQUA, PokemonType::Water),
             ])),
             ..MoveBehavior::default()
         },
         MoveId::AURORA_VEIL => MoveBehavior {
-            try_use: Some(TryUse::InWeather(crate::state::WeatherKind::Snow)),
+            try_use: Some(TryUse::InWeather(WeatherKind::Snow)),
             ..MoveBehavior::default()
         },
         MoveId::GRASSY_GLIDE => MoveBehavior {
-            terrain_priority: Some(crate::state::TerrainKind::Grassy),
+            terrain_priority: Some(TerrainKind::Grassy),
             ..MoveBehavior::default()
         },
         MoveId::TERRAIN_PULSE => MoveBehavior {
@@ -780,10 +744,10 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         },
         MoveId::EXPANDING_FORCE => MoveBehavior {
             power_boost: Some(PowerBoost {
-                condition: PowerCondition::GroundedInTerrain(crate::state::TerrainKind::Psychic),
+                condition: PowerCondition::GroundedInTerrain(TerrainKind::Psychic),
                 modifier: 6144,
             }),
-            terrain_spread: Some(crate::state::TerrainKind::Psychic),
+            terrain_spread: Some(TerrainKind::Psychic),
             ..MoveBehavior::default()
         },
         MoveId::SECRET_POWER => MoveBehavior {
@@ -802,24 +766,24 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::CHILLY_RECEPTION => MoveBehavior {
-            turn_start_volatile: Some(crate::state::VolatileConditionKind::ChillyReception),
+            turn_start_volatile: Some(VolatileConditionKind::ChillyReception),
             ..MoveBehavior::default()
         },
         // Gen 5+ `priorityChargeCallback` + `beforeMoveCallback`, Gen 3-4 `beforeTurnCallback` +
         // `onTry`: the generation's data keeps one pair.
         MoveId::FOCUS_PUNCH => MoveBehavior {
-            turn_start_volatile: Some(crate::state::VolatileConditionKind::FocusPunch),
+            turn_start_volatile: Some(VolatileConditionKind::FocusPunch),
             lost_focus_stops: true,
             lost_focus_fails: true,
             ..MoveBehavior::default()
         },
         MoveId::BEAK_BLAST => MoveBehavior {
-            turn_start_volatile: Some(crate::state::VolatileConditionKind::BeakBlast),
+            turn_start_volatile: Some(VolatileConditionKind::BeakBlast),
             ends_turn_start_volatile: true,
             ..MoveBehavior::default()
         },
         MoveId::SHELL_TRAP => MoveBehavior {
-            turn_start_volatile: Some(crate::state::VolatileConditionKind::ShellTrap),
+            turn_start_volatile: Some(VolatileConditionKind::ShellTrap),
             needs_armed_trap: true,
             ..MoveBehavior::default()
         },
@@ -845,7 +809,7 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         // (DESIGN.md §15.15).
         MoveId::EERIE_SPELL => MoveBehavior {
             secondary_on_hit: Some(SecondaryOnHit {
-                effect: crate::dex::SecondaryEffect::EerieSpell,
+                effect: SecondaryEffect::EerieSpell,
                 requires: None,
             }),
             ..MoveBehavior::default()
@@ -853,72 +817,33 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         // `secondary: { chance: 100, onHit }`: Shield Dust, Covert Cloak and Sheer Force take it.
         MoveId::ANCHOR_SHOT | MoveId::SPIRIT_SHACKLE => MoveBehavior {
             secondary_on_hit: Some(SecondaryOnHit {
-                effect: crate::dex::SecondaryEffect::Volatile(
-                    crate::state::VolatileConditionKind::Trapped,
-                ),
+                effect: SecondaryEffect::Volatile(VolatileConditionKind::Trapped),
                 requires: None,
             }),
             ..MoveBehavior::default()
         },
         MoveId::GUARDIAN_OF_ALOLA => MoveBehavior {
-            damage_override: Some(crate::dex::FixedDamage::ThreeQuartersTargetHp),
+            damage_override: Some(FixedDamage::ThreeQuartersTargetHp),
             ..MoveBehavior::default()
         },
-        MoveId::MAX_AIRSTREAM => {
-            max_effect(MaxMoveEffect::TeamBoost(&[(crate::state::Stat::Speed, 1)]))
-        }
-        MoveId::MAX_KNUCKLE => {
-            max_effect(MaxMoveEffect::TeamBoost(&[(crate::state::Stat::Attack, 1)]))
-        }
-        MoveId::MAX_OOZE => max_effect(MaxMoveEffect::TeamBoost(&[(
-            crate::state::Stat::SpecialAttack,
-            1,
-        )])),
-        MoveId::MAX_STEELSPIKE => max_effect(MaxMoveEffect::TeamBoost(&[(
-            crate::state::Stat::Defense,
-            1,
-        )])),
-        MoveId::MAX_QUAKE => max_effect(MaxMoveEffect::TeamBoost(&[(
-            crate::state::Stat::SpecialDefense,
-            1,
-        )])),
-        MoveId::MAX_STRIKE => {
-            max_effect(MaxMoveEffect::FoeDrop(&[(crate::state::Stat::Speed, -1)]))
-        }
-        MoveId::MAX_DARKNESS => max_effect(MaxMoveEffect::FoeDrop(&[(
-            crate::state::Stat::SpecialDefense,
-            -1,
-        )])),
-        MoveId::MAX_FLUTTERBY => max_effect(MaxMoveEffect::FoeDrop(&[(
-            crate::state::Stat::SpecialAttack,
-            -1,
-        )])),
-        MoveId::MAX_PHANTASM => {
-            max_effect(MaxMoveEffect::FoeDrop(&[(crate::state::Stat::Defense, -1)]))
-        }
-        MoveId::MAX_WYRMWIND => {
-            max_effect(MaxMoveEffect::FoeDrop(&[(crate::state::Stat::Attack, -1)]))
-        }
-        MoveId::MAX_FLARE => max_effect(MaxMoveEffect::Weather(crate::state::WeatherKind::Sun)),
-        MoveId::MAX_GEYSER => max_effect(MaxMoveEffect::Weather(crate::state::WeatherKind::Rain)),
-        MoveId::MAX_HAILSTORM => {
-            max_effect(MaxMoveEffect::Weather(crate::state::WeatherKind::Snow))
-        }
-        MoveId::MAX_ROCKFALL => {
-            max_effect(MaxMoveEffect::Weather(crate::state::WeatherKind::Sandstorm))
-        }
-        MoveId::MAX_LIGHTNING => {
-            max_effect(MaxMoveEffect::Terrain(crate::state::TerrainKind::Electric))
-        }
-        MoveId::MAX_MINDSTORM => {
-            max_effect(MaxMoveEffect::Terrain(crate::state::TerrainKind::Psychic))
-        }
-        MoveId::MAX_OVERGROWTH => {
-            max_effect(MaxMoveEffect::Terrain(crate::state::TerrainKind::Grassy))
-        }
-        MoveId::MAX_STARFALL => {
-            max_effect(MaxMoveEffect::Terrain(crate::state::TerrainKind::Misty))
-        }
+        MoveId::MAX_AIRSTREAM => max_effect(MaxMoveEffect::TeamBoost(&[(Stat::Speed, 1)])),
+        MoveId::MAX_KNUCKLE => max_effect(MaxMoveEffect::TeamBoost(&[(Stat::Attack, 1)])),
+        MoveId::MAX_OOZE => max_effect(MaxMoveEffect::TeamBoost(&[(Stat::SpecialAttack, 1)])),
+        MoveId::MAX_STEELSPIKE => max_effect(MaxMoveEffect::TeamBoost(&[(Stat::Defense, 1)])),
+        MoveId::MAX_QUAKE => max_effect(MaxMoveEffect::TeamBoost(&[(Stat::SpecialDefense, 1)])),
+        MoveId::MAX_STRIKE => max_effect(MaxMoveEffect::FoeDrop(&[(Stat::Speed, -1)])),
+        MoveId::MAX_DARKNESS => max_effect(MaxMoveEffect::FoeDrop(&[(Stat::SpecialDefense, -1)])),
+        MoveId::MAX_FLUTTERBY => max_effect(MaxMoveEffect::FoeDrop(&[(Stat::SpecialAttack, -1)])),
+        MoveId::MAX_PHANTASM => max_effect(MaxMoveEffect::FoeDrop(&[(Stat::Defense, -1)])),
+        MoveId::MAX_WYRMWIND => max_effect(MaxMoveEffect::FoeDrop(&[(Stat::Attack, -1)])),
+        MoveId::MAX_FLARE => max_effect(MaxMoveEffect::Weather(WeatherKind::Sun)),
+        MoveId::MAX_GEYSER => max_effect(MaxMoveEffect::Weather(WeatherKind::Rain)),
+        MoveId::MAX_HAILSTORM => max_effect(MaxMoveEffect::Weather(WeatherKind::Snow)),
+        MoveId::MAX_ROCKFALL => max_effect(MaxMoveEffect::Weather(WeatherKind::Sandstorm)),
+        MoveId::MAX_LIGHTNING => max_effect(MaxMoveEffect::Terrain(TerrainKind::Electric)),
+        MoveId::MAX_MINDSTORM => max_effect(MaxMoveEffect::Terrain(TerrainKind::Psychic)),
+        MoveId::MAX_OVERGROWTH => max_effect(MaxMoveEffect::Terrain(TerrainKind::Grassy)),
+        MoveId::MAX_STARFALL => max_effect(MaxMoveEffect::Terrain(TerrainKind::Misty)),
         MoveId::GENESIS_SUPERNOVA => MoveBehavior {
             z_terrain: Some(ZTerrain::Psychic),
             ..MoveBehavior::default()
@@ -950,17 +875,13 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
         },
         MoveId::GRAV_APPLE => MoveBehavior {
             power_boost: Some(PowerBoost {
-                condition: PowerCondition::FieldCondition(
-                    crate::state::FieldConditionKind::Gravity,
-                ),
+                condition: PowerCondition::FieldCondition(FieldConditionKind::Gravity),
                 modifier: 6144,
             }),
             ..MoveBehavior::default()
         },
         MoveId::STONE_AXE => MoveBehavior {
-            after_hit: Some(AfterHitEffect::LayHazard(
-                crate::state::SideConditionKind::StealthRock,
-            )),
+            after_hit: Some(AfterHitEffect::LayHazard(SideConditionKind::StealthRock)),
             ..MoveBehavior::default()
         },
         MoveId::FIRE_PLEDGE | MoveId::GRASS_PLEDGE | MoveId::WATER_PLEDGE => MoveBehavior {
@@ -968,9 +889,7 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
             ..MoveBehavior::default()
         },
         MoveId::CEASELESS_EDGE => MoveBehavior {
-            after_hit: Some(AfterHitEffect::LayHazard(
-                crate::state::SideConditionKind::Spikes,
-            )),
+            after_hit: Some(AfterHitEffect::LayHazard(SideConditionKind::Spikes)),
             ..MoveBehavior::default()
         },
         _ => MoveBehavior::default(),
@@ -980,7 +899,7 @@ pub fn definition(move_id: MoveId) -> MoveBehavior {
 /// A retaliating move (DESIGN.md §15.8): its damage (`damageCallback`), its failure with nothing
 /// to answer (`onTry`; Gen 2 Counter has none, its `damageCallback` fails) and where it goes.
 /// A charging move whose `onTryMove` raises its user's `stat` by 1 as it charges.
-fn charging_boost(stat: crate::state::Stat, skip: ChargeSkip) -> MoveBehavior {
+fn charging_boost(stat: Stat, skip: ChargeSkip) -> MoveBehavior {
     MoveBehavior {
         two_turn: Some(TwoTurnSpec {
             skip,
@@ -992,9 +911,9 @@ fn charging_boost(stat: crate::state::Stat, skip: ChargeSkip) -> MoveBehavior {
     }
 }
 
-fn retaliation(kind: crate::dex::Retaliation) -> MoveBehavior {
+fn retaliation(kind: Retaliation) -> MoveBehavior {
     MoveBehavior {
-        damage_override: Some(crate::dex::FixedDamage::Retaliation(kind)),
+        damage_override: Some(FixedDamage::Retaliation(kind)),
         try_use: Some(TryUse::StrikesBack(kind)),
         strikes_back_at: Some(kind),
         ..MoveBehavior::default()

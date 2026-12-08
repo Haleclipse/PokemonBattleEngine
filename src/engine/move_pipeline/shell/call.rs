@@ -1,12 +1,16 @@
 //! The nested runs (DESIGN.md §42.1): a move another move calls, a dance, a reflection run at
 //! once — `run_move` without the action around it.
 
-use crate::dex::PrimaryEffect;
+use crate::dex::{PrimaryEffect, ResolvedMove};
+use crate::engine;
 use crate::engine::move_pipeline::CallFrame;
-use crate::engine::{BattleError, MoveExecution, MoveFailReason, MovePipeline, TraceEvent};
+use crate::engine::{
+    BattleError, CanMoveResult, MoveExecution, MoveFailReason, MovePipeline, TraceEvent,
+    before_move,
+};
 use crate::ids::MoveSlot;
-use crate::rules::{DeclaredTarget, ResolvedTarget};
-use crate::state::MoveResult;
+use crate::rules::{DeclaredTarget, ResolvedTarget, ResolvedTargets};
+use crate::state::{CallTarget, MoveCall, MoveResult};
 
 use super::run::MoveRunInput;
 
@@ -14,10 +18,7 @@ impl MovePipeline<'_> {
     /// The nested run of `call` (DESIGN.md §42.1): like `execute`, without the action layer's
     /// AfterMove events — Showdown's `useMove` runs the move alone and its own end is the
     /// caller's.
-    pub(super) fn execute_called(
-        &mut self,
-        call: crate::state::MoveCall,
-    ) -> Result<MoveExecution, BattleError> {
+    pub(super) fn execute_called(&mut self, call: MoveCall) -> Result<MoveExecution, BattleError> {
         let move_def = self
             .dex
             .move_by_id(call.move_id)
@@ -26,7 +27,7 @@ impl MovePipeline<'_> {
         // Called by a Z status move: a damaging move runs as its Z-Move, Z-powered (R-M9-41).
         let move_def = match self
             .z_call
-            .then(|| crate::engine::called_z_move(self.state, self.dex, call.user, &move_def))
+            .then(|| engine::called_z_move(self.state, self.dex, call.user, &move_def))
             .flatten()
         {
             Some(z_move) => {
@@ -36,8 +37,8 @@ impl MovePipeline<'_> {
             None => move_def,
         };
         let declared = match call.target {
-            crate::state::CallTarget::Random => None,
-            crate::state::CallTarget::Pokemon(target) => self
+            CallTarget::Random => None,
+            CallTarget::Pokemon(target) => self
                 .state
                 .active_position(target, &self.rules.topology)
                 .map(DeclaredTarget),
@@ -57,13 +58,13 @@ impl MovePipeline<'_> {
             call.target,
         ) {
             (Ok(targets), _) => Some(targets),
-            (Err(error), crate::state::CallTarget::Random) => {
+            (Err(error), CallTarget::Random) => {
                 self.fallback_target(call.user, &move_def, declared, error)
             }
             // A caller that names the target (Me First, a reflection) has the move go there even
             // when the move picks its own target at random (`randomNormal`: Uproar, Thrash) —
             // Showdown's `getMoveTargets` keeps a given target that still stands (R-M8-66).
-            (Err(_), crate::state::CallTarget::Pokemon(target)) => self
+            (Err(_), CallTarget::Pokemon(target)) => self
                 .state
                 .pokemon(target)
                 .filter(|pokemon| !pokemon.is_fainted())
@@ -72,7 +73,7 @@ impl MovePipeline<'_> {
                         .active_position(target, &self.rules.topology)
                         .is_some()
                 })
-                .map(|_| crate::rules::ResolvedTargets {
+                .map(|_| ResolvedTargets {
                     targets: [ResolvedTarget::Pokemon(target)].into(),
                 }),
         };
@@ -83,10 +84,10 @@ impl MovePipeline<'_> {
     /// ahead of time for its own announcement).
     pub(super) fn execute_called_with(
         &mut self,
-        call: crate::state::MoveCall,
-        mut move_def: crate::dex::ResolvedMove,
+        call: MoveCall,
+        mut move_def: ResolvedMove,
         declared: Option<DeclaredTarget>,
-        resolved: Option<crate::rules::ResolvedTargets>,
+        resolved: Option<ResolvedTargets>,
     ) -> Result<MoveExecution, BattleError> {
         // Showdown `useMoveInner` (`move.ignoreAbility = sourceEffect.ignoreAbility`): a called
         // move ignores abilities as its caller does, not as its own data says — the calling move
@@ -115,9 +116,7 @@ impl MovePipeline<'_> {
         // end (R-M8-70). A full `runMove` (Dancer) meets them at BeforeMove, below.
         if self.skips_before_move
             && let Some(reason) = self.state.pokemon(call.user).and_then(|pokemon| {
-                crate::engine::before_move::refused_as_the_move_starts(
-                    self.state, pokemon, &move_def,
-                )
+                before_move::refused_as_the_move_starts(self.state, pokemon, &move_def)
             })
         {
             self.trace.push(TraceEvent::MoveFailed {
@@ -139,8 +138,7 @@ impl MovePipeline<'_> {
         // A full `runMove` (Dancer): BeforeMove runs, its volatiles' endings included, and a
         // block is the answer.
         if !self.skips_before_move
-            && let crate::engine::CanMoveResult::Blocked(reason) =
-                self.before_move(call.user, &move_def, false)
+            && let CanMoveResult::Blocked(reason) = self.before_move(call.user, &move_def, false)
         {
             self.trace.push(TraceEvent::MoveFailed {
                 actor: call.user,

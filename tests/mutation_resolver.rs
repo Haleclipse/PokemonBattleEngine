@@ -8,8 +8,8 @@ use std::sync::Arc;
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
 use pokemon_battle_engine::engine::{
-    ActionChoice, EffectSource, EngineStep, SideChoice, SlotChoice, StatChangeBlockReason,
-    TraceEvent,
+    ActionChoice, EffectSource, EngineStep, MoveFailReason, SideChoice, SlotChoice,
+    StatChangeBlockReason, TraceEvent,
 };
 use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
@@ -173,7 +173,7 @@ fn clear_body_refuses_drops_from_others_but_not_its_own() {
         e,
         TraceEvent::MoveFailed {
             actor: P1,
-            reason: pokemon_battle_engine::engine::MoveFailReason::NoEffect,
+            reason: MoveFailReason::NoEffect,
             ..
         }
     )));

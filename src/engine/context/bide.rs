@@ -1,11 +1,13 @@
 //! `BattleContext`'s side of Bide (DESIGN.md §15.10): the volatile as it starts, and the damage
 //! it stores.
 
+use crate::dex::PokemonType;
+use crate::engine;
+use crate::engine::{ConditionApplyError, TraceEvent};
 use crate::ids::PokemonId;
 use crate::state::{RandomRequestKind, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::{ConditionApplyError, TraceEvent};
 
 impl<'a> BattleContext<'a> {
     /// Bide on its user (`addVolatile('bide')`): its `duration` (Gen 2's `durationCallback`
@@ -42,9 +44,8 @@ impl<'a> BattleContext<'a> {
         // damaging moves with a charging turn consume the Gem at the first stage of the move"
         // (Bulbapedia, Gem). Its fixed damage takes no boost, and the release uses no gem
         // (`MovePipeline::use_gem`, R-M11-217).
-        if let Some(item) = crate::engine::held_item_id(self.state, self.rules, user)
-            && crate::engine::item_behavior(self.rules, item).gem
-                == Some(crate::dex::PokemonType::Normal)
+        if let Some(item) = engine::held_item_id(self.state, self.rules, user)
+            && engine::item_behavior(self.rules, item).gem == Some(PokemonType::Normal)
         {
             self.consume_item(user);
         }

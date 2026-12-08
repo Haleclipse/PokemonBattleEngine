@@ -1,10 +1,14 @@
 //! The resolved dex model (DESIGN.md §27): moves, abilities, items and species as the engine
 //! reads them, with each generation's behavior and support classification.
 
-use crate::ids::{AbilityId, ItemId, MoveId, SpeciesId};
-use crate::rules::{Fraction, SemiInvulnerableKind, TargetPattern};
-use crate::state::{NonVolatileStatus, PokemonTypes, Stat, VolatileConditionKind, WeatherKind};
 use serde::{Deserialize, Serialize};
+
+use crate::effects::moves::{MoveBehavior, TargetHeal, WeatherHeal};
+use crate::ids::{AbilityId, ItemId, MoveId, SpeciesId};
+use crate::rules::{DamageBonusStage, Fraction, SemiInvulnerableKind, TargetPattern};
+use crate::state::{
+    Gender, NonVolatileStatus, PassKind, PokemonTypes, Stat, VolatileConditionKind, WeatherKind,
+};
 
 use super::PokemonType;
 
@@ -169,7 +173,7 @@ pub enum StatusMoveEffect {
     /// (§23.1); fails under the same weather.
     Weather(WeatherKind),
     /// Moonlight, Morning Sun, Synthesis, Shore Up: heals by the weather (§22.7).
-    WeatherHeal(crate::effects::moves::WeatherHeal),
+    WeatherHeal(WeatherHeal),
     /// Swagger, Flatter (then confusion), Toxic Thread (then poison): the stat stages first,
     /// then the rest, as Showdown's `runMoveEffects` orders a move's `boosts` before its
     /// `status` and `volatileStatus`.
@@ -180,7 +184,7 @@ pub enum StatusMoveEffect {
     /// (rounded up).
     CureTarget(Fraction),
     /// Heal Pulse, Floral Healing: the target heals (`effects::moves::TargetHeal`).
-    TargetHeal(crate::effects::moves::TargetHeal),
+    TargetHeal(TargetHeal),
     /// Gen 1 Roar, Whirlwind (`forceSwitch: false`): nothing happens, and no accuracy check
     /// comes first (pokered `ResidualEffects1`; issues.md I74).
     Inert,
@@ -217,11 +221,11 @@ pub struct TwoTurnSpec {
     /// Showdown `this.boost(...)` in the move's `onTryMove`: the user's own stat change as it
     /// starts charging, after `-prepare` and before the weather check (Skull Bash's Defense,
     /// Meteor Beam's and Electro Shot's Special Attack).
-    pub charge_boost: Option<(crate::state::Stat, i8)>,
+    pub charge_boost: Option<(Stat, i8)>,
     /// Where the doubling against this hiding place applies where the generation does not say
     /// (`TwoTurnRules::bonus_stage_override`): the condition's `onSourceModifyDamage` (Fly, Dig,
     /// Dive) is the final damage, its `onSourceBasePower` (Bounce) the power.
-    pub bonus_stage: crate::rules::DamageBonusStage,
+    pub bonus_stage: DamageBonusStage,
 }
 
 /// What the engine does when a move's primary effect resolves.
@@ -494,7 +498,7 @@ pub enum SelfSwitch {
     Plain,
     /// `'copyvolatile'` / `'shedtail'` (Baton Pass, Shed Tail): the replacement takes over
     /// what the user hands on (§30.7).
-    Pass(crate::state::PassKind),
+    Pass(PassKind),
 }
 
 /// Showdown `selfdestruct`: when the user of the move faints (DESIGN.md §30.4).
@@ -606,7 +610,7 @@ pub struct ResolvedMove {
     pub smart_target: bool,
     /// Showdown `nonGhostTarget` (Curse): what the move aims at when its user is not a Ghost
     /// type — on the request and as it starts (`engine::modified_move`).
-    pub non_ghost_target: Option<crate::rules::TargetPattern>,
+    pub non_ghost_target: Option<TargetPattern>,
     pub fixed_damage: Option<FixedDamage>,
     /// Showdown `selfdestruct`.
     pub self_destruct: Option<SelfDestruct>,
@@ -623,7 +627,7 @@ pub struct ResolvedMove {
     /// move). Whether it is a generic Z-Move or a signature one is the crystal's business
     /// (`ResolvedItem::z_move_from`, DESIGN.md §44.4). A Z-Move in a move slot is an ordinary move that happens to be one — the crystal
     /// that turns another move into it is the Z-Move mechanic itself (DESIGN.md §44.4).
-    pub z_crystal: Option<crate::ids::ItemId>,
+    pub z_crystal: Option<ItemId>,
     /// Showdown `isMax`: the move *is* a Max Move.
     pub is_max: bool,
     /// Gen 7 (DESIGN.md §44.1): the power of the damaging move's Z-Move — its data's
@@ -641,7 +645,7 @@ pub struct ResolvedMove {
     /// (Gen 2-4 Growth has no `onModifyMove`, so no sun doubling; Gen 3 Blizzard has none, so
     /// no hail accuracy). The engine reads move behaviour from here, never from the global
     /// table. Fly / Dig / Solar Beam's charge is `behavior.two_turn` (§15.5).
-    pub behavior: crate::effects::moves::MoveBehavior,
+    pub behavior: MoveBehavior,
     /// Why `primary_effect` is `Unsupported`; empty otherwise. Each entry names one mechanic,
     /// callback or target pattern the engine has not implemented.
     pub unsupported: Vec<String>,
@@ -690,11 +694,11 @@ pub struct ResolvedItem {
     /// (DESIGN.md §43.4).
     pub drive: Option<PokemonType>,
     /// Showdown `itemUser`: the species a signature Z-Crystal or Mega Stone belongs to.
-    pub item_user: Vec<crate::ids::SpeciesId>,
+    pub item_user: Vec<SpeciesId>,
     /// Showdown `megaStone` (DESIGN.md §44.3): the mega forme this stone gives — the species it
     /// belongs to (`species.baseSpecies`, what the `onTakeItem` check reads) and the forme
     /// (what `canMegaEvo` returns).
-    pub mega_stone: Option<(crate::ids::SpeciesId, crate::ids::SpeciesId)>,
+    pub mega_stone: Option<(SpeciesId, SpeciesId)>,
     /// Every Showdown callback the snapshot declares is covered by a behavior component (or there is
     /// none to cover). A partially implemented item is *not* implemented.
     pub implemented: bool,
@@ -747,12 +751,12 @@ pub struct ResolvedSpecies {
     pub nfe: bool,
     /// The fixed gender every Pokémon of the species has (Showdown `species.gender`), or
     /// `None` when the species has a gender ratio.
-    pub gender: Option<crate::state::Gender>,
+    pub gender: Option<Gender>,
     /// Showdown `cannotDynamax` (DESIGN.md §44.5): Zacian, Zamazenta, Eternatus.
     pub cannot_dynamax: bool,
     /// Showdown `requiredMove` (DESIGN.md §44.3): the move a forme needs — Mega Rayquaza
     /// (a Dragon Ascent in the moves is its whole `canMegaEvo`).
-    pub required_move: Option<crate::ids::MoveId>,
+    pub required_move: Option<MoveId>,
 }
 
 /// Support counts of one generation's dex (`ResolvedDex::support_summary`).

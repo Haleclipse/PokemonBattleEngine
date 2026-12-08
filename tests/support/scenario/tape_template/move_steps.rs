@@ -2,11 +2,14 @@
 //! with their own.
 
 use pokemon_battle_engine::dex::{
-    FollowUp, MoveCategory, PrimaryEffect, ResolvedMove, StatusMoveEffect,
+    FollowUp, MoveCategory, PokemonType, PrimaryEffect, ResolvedMove, StatusMoveEffect,
 };
-use pokemon_battle_engine::engine::two_turn;
+use pokemon_battle_engine::engine;
+use pokemon_battle_engine::engine::{EffectSource, two_turn};
 use pokemon_battle_engine::ids::{MoveId, PokemonId};
-use pokemon_battle_engine::rules::HitStepOrder;
+use pokemon_battle_engine::rules::{
+    ForeseenRoll, HitStepOrder, SpiteAmount, TimedDuration, TimedVolatileRules,
+};
 use pokemon_battle_engine::state::{
     BattleState, NonVolatileStatus, RandomOverride, RandomRequestKind, VolatileConditionKind,
 };
@@ -48,7 +51,7 @@ pub(super) fn plan_move(
         |actor: PokemonId, move_def: &ResolvedMove, target: Option<PokemonId>| match target {
             Some(id) => accuracy_in_move(state, rules, actor, id, move_def) < 10_000,
             None => {
-                !pokemon_battle_engine::engine::sure_hit(state, rules, actor, move_def)
+                !engine::sure_hit(state, rules, actor, move_def)
                     && move_def.accuracy.is_some_and(|accuracy| accuracy < 100)
             }
         };
@@ -60,9 +63,7 @@ pub(super) fn plan_move(
     let rolls_later_accuracy = |target: Option<PokemonId>, hit: usize| match target {
         Some(id) => {
             let mut after = state.clone();
-            pokemon_battle_engine::engine::spend_accuracy_check(
-                &mut after, rules, actor, id, move_def,
-            );
+            engine::spend_accuracy_check(&mut after, rules, actor, id, move_def);
             if oracle.ability_taken_after.is_some_and(|taken| hit >= taken) {
                 take_ability(&mut after, actor, id, oracle.ability_traded);
             }
@@ -78,23 +79,22 @@ pub(super) fn plan_move(
     let accuracy_before_block =
         |actor: PokemonId, move_def: &ResolvedMove, target: Option<PokemonId>| -> Option<bool> {
             let id = target?;
-            if pokemon_battle_engine::engine::ohko_blocked(state, rules, actor, id, move_def)
+            if engine::ohko_blocked(state, rules, actor, id, move_def)
                 || !rolls_accuracy(actor, move_def, target)
             {
                 return None;
             }
             // Gen 7+'s Dark-type immunity to a Prankster status move is the type check's too.
-            let type_immune =
-                pokemon_battle_engine::engine::type_immunity(state, rules, id, move_def)
-                    .1
-                    .is_some()
-                    || pokemon_battle_engine::engine::prankster_immune(
-                        state,
-                        rules,
-                        actor,
-                        id,
-                        move_def.category == MoveCategory::Status,
-                    );
+            let type_immune = engine::type_immunity(state, rules, id, move_def)
+                .1
+                .is_some()
+                || engine::prankster_immune(
+                    state,
+                    rules,
+                    actor,
+                    id,
+                    move_def.category == MoveCategory::Status,
+                );
             // A type-immune target reports `-immune` whether the roll hit or missed; one that
             // TryHit stopped (Volt Absorb on a Ground type) was hit.
             let stopped_at_try_hit = oracle
@@ -104,8 +104,8 @@ pub(super) fn plan_move(
             // A status move's own status immunity (Poison Gas on a Steel type; Toxic Thread's
             // after its Speed drop) only shows when the status lands, after the accuracy check —
             // unless the gate stopped it first (a Grass type against a powder move from Gen 6).
-            let powder_blocked = move_def.flags.powder
-                && pokemon_battle_engine::engine::powder_immunity(state, rules, id).is_some();
+            let powder_blocked =
+                move_def.flags.powder && engine::powder_immunity(state, rules, id).is_some();
             if !type_immune
                 && !powder_blocked
                 && let PrimaryEffect::Status(
@@ -113,7 +113,7 @@ pub(super) fn plan_move(
                     | StatusMoveEffect::StagesThen(_, FollowUp::Status(status)),
                 ) = move_def.primary_effect
                 && ((!stopped_at_try_hit
-                    && pokemon_battle_engine::engine::status_type_immune(state, rules, id, status))
+                    && engine::status_type_immune(state, rules, id, status))
                     // Or an ability refusing the status as it is set (Limber, Pastel Veil):
                     // its `-immune … [from] ability:` comes once the move landed (R277) —
                     // unless a guard (Protect, Max Guard) stopped the move first (R-M8-109), an
@@ -129,16 +129,16 @@ pub(super) fn plan_move(
                         .iter()
                         .any(|who| who_to_id(state, who) == Some(id))
                         && !(stopped_at_try_hit
-                            && pokemon_battle_engine::engine::holders_try_hit(
+                            && engine::holders_try_hit(
                                 state, rules, actor, id, move_def,
                             )
                             .is_some())
-                        && pokemon_battle_engine::engine::ability_refuses_status(
+                        && engine::ability_refuses_status(
                             state,
                             rules,
                             id,
                             status,
-                            pokemon_battle_engine::engine::EffectSource::Move {
+                            EffectSource::Move {
                                 pokemon: actor,
                                 move_id: move_def.id,
                             },
@@ -154,20 +154,14 @@ pub(super) fn plan_move(
                     .and_then(|pokemon| pokemon.volatiles.sky_drop_target())
                     == Some(id)
                 && state.pokemon(id).is_some_and(|pokemon| {
-                    pokemon_battle_engine::engine::has_type(
-                        state,
-                        rules,
-                        pokemon,
-                        pokemon_battle_engine::dex::PokemonType::Flying,
-                    )
+                    engine::has_type(state, rules, pokemon, PokemonType::Flying)
                 })
             {
                 return Some(true);
             }
             // Gen 3 reports the move's own immunity (Dream Eater on an awake target) with the
             // type's; Gen 4 checks it right after a hit.
-            let move_immune =
-                pokemon_battle_engine::engine::move_immune(state, rules, actor, id, move_def);
+            let move_immune = engine::move_immune(state, rules, actor, id, move_def);
             match rules.hits().step_order {
                 // Gen 3 Rage against a type immunity: its flag is the roll's (§15.19).
                 HitStepOrder::AccuracyFirst
@@ -245,10 +239,7 @@ fn move_start_ends(
     if move_def.behavior.category_by_estimate
         && !oracle.no_target
         && let Some(target) = fates.first().and_then(|(target, _)| *target)
-        && pokemon_battle_engine::engine::physical_by_estimate(
-            state, rules, actor, target, move_def,
-        )
-        .is_none()
+        && engine::physical_by_estimate(state, rules, actor, target, move_def).is_none()
     {
         tape.push(Some(RandomOverride::bool(
             RandomRequestKind::CategoryTie,
@@ -298,7 +289,7 @@ fn move_start_ends(
     // the user is once its BeforeMove is over: one that woke up there no longer snores; nor
     // does one a Gen 3-4 uproar wakes there (the cartridge's `CANCELLER_ASLEEP`, its
     // `-curestatus` printed with the uproar's start, R-M8-160).
-    let uproar_woke = pokemon_battle_engine::engine::uproar_wakes_before_move(state, rules, actor);
+    let uproar_woke = engine::uproar_wakes_before_move(state, rules, actor);
     let woke = (oracle.cured.as_deref() == Some("slp") || uproar_woke).then(|| {
         let mut woke = in_move.clone();
         if let Some(pokemon) = woke.pokemon_mut(actor) {
@@ -322,7 +313,7 @@ fn move_start_ends(
         }
     }
     if let Some(try_use) = move_def.behavior.try_use
-        && !pokemon_battle_engine::engine::try_use_holds(
+        && !engine::try_use_holds(
             &tried,
             rules,
             actor,
@@ -341,8 +332,7 @@ fn move_start_ends(
     if move_def.behavior.future_attack {
         // Gen 4 draws the computed damage's random factor at use: an open roll, settled
         // from the strike's damage (`future_damage_hint`).
-        if rules.conditions().future_attack.damage_at_use
-            == Some(pokemon_battle_engine::rules::ForeseenRoll::AtUse)
+        if rules.conditions().future_attack.damage_at_use == Some(ForeseenRoll::AtUse)
             && !oracle.failed
         {
             tape.push(None);
@@ -374,12 +364,7 @@ fn plan_status_move(
         check_at,
         ..
     } = *plan;
-    let rolled = |rule: pokemon_battle_engine::rules::TimedVolatileRules| {
-        matches!(
-            rule.duration,
-            pokemon_battle_engine::rules::TimedDuration::Rolled { .. }
-        )
-    };
+    let rolled = |rule: TimedVolatileRules| matches!(rule.duration, TimedDuration::Rolled { .. });
     let duration_roll = match &move_def.primary_effect {
         PrimaryEffect::Status(StatusMoveEffect::SetStatus(NonVolatileStatus::Sleep)) => {
             Some(("status:slp", DurationKind::Sleep))
@@ -449,12 +434,8 @@ fn plan_status_move(
                 // No target the replay can name: the move's own accuracy decides (a
                 // sure-hit move and one of 100 never draw).
                 None => {
-                    !pokemon_battle_engine::engine::sure_hit(
-                        &accuracy_state,
-                        rules,
-                        actor,
-                        move_def,
-                    ) && move_def.accuracy.is_some_and(|accuracy| accuracy < 100)
+                    !engine::sure_hit(&accuracy_state, rules, actor, move_def)
+                        && move_def.accuracy.is_some_and(|accuracy| accuracy < 100)
                 }
                 Some(id) => accuracy_in_move(&accuracy_state, rules, actor, *id, move_def) < 10_000,
             }
@@ -467,13 +448,7 @@ fn plan_status_move(
         if let Some(id) = target
             && matches!(*fate, TargetFate::Hit | TargetFate::Miss)
         {
-            pokemon_battle_engine::engine::spend_accuracy_check(
-                &mut accuracy_state,
-                rules,
-                actor,
-                *id,
-                move_def,
-            );
+            engine::spend_accuracy_check(&mut accuracy_state, rules, actor, *id, move_def);
         }
         if *fate == TargetFate::Hit
             && let Some((label, class)) = duration_roll
@@ -490,7 +465,7 @@ fn plan_status_move(
         // Poison Puppeteer: the poison confuses the target too, rolling its duration —
         // only the holder's (a confusion berry the poison fed it rolls its own, R-M9-35).
         if *fate == TargetFate::Hit
-            && pokemon_battle_engine::engine::poison_puppeteer_confuses(state, rules, actor)
+            && engine::poison_puppeteer_confuses(state, rules, actor)
             && matches!(
                 move_def.primary_effect,
                 PrimaryEffect::Status(StatusMoveEffect::SetStatus(
@@ -607,7 +582,7 @@ fn plan_move_draws(
     if move_def.id == MoveId::SPITE
         && matches!(
             rules.conditions().pp.spite.amount,
-            pokemon_battle_engine::rules::SpiteAmount::Rolled { .. }
+            SpiteAmount::Rolled { .. }
         )
         && let Some(drop) = oracle.spite_drop
     {
@@ -622,7 +597,7 @@ fn plan_move_draws(
             .any(|(_, kind)| kind.starts_with("start:Disable"))
         && matches!(
             rules.conditions().disable.duration,
-            pokemon_battle_engine::rules::TimedDuration::Rolled { .. }
+            TimedDuration::Rolled { .. }
         )
         && let Some(duration) = duration_for(
             targets.first().and_then(|(target, _)| *target),

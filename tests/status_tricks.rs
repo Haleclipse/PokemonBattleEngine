@@ -3,11 +3,12 @@
 //! and Stench's flinch chance (the replay plans a secondary's outcome, not its odds).
 
 use pokemon_battle_engine::dex::{
-    DexResolver, EffectChance, PokemonSet, SecondaryEffect, SecondaryTarget, build_pokemon,
+    DexResolver, EffectChance, PokemonSet, ResolvedDex, SecondaryEffect, SecondaryTarget,
+    build_pokemon,
 };
 use pokemon_battle_engine::engine::{CriticalRoll, critical_roll, modified_move};
 use pokemon_battle_engine::ids::{PokemonId, SideId};
-use pokemon_battle_engine::rules::RulesResolver;
+use pokemon_battle_engine::rules::{ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattleState, NonVolatileStatus, SideState, StatusState, VolatileConditionKind,
@@ -27,11 +28,7 @@ fn state(
     generation: Generation,
     attacker: PokemonSet,
     status: Option<NonVolatileStatus>,
-) -> (
-    pokemon_battle_engine::rules::ResolvedRules,
-    pokemon_battle_engine::dex::ResolvedDex,
-    BattleState,
-) {
+) -> (ResolvedRules, ResolvedDex, BattleState) {
     let rules = RulesResolver::resolve(&BattleSpec::new(generation, BattleMode::Singles, "custom"))
         .unwrap();
     let dex = DexResolver::resolve(generation);

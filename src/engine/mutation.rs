@@ -1,5 +1,6 @@
 use crate::ids::{AbilityId, ItemId, PokemonId};
-use crate::state::Stat;
+use crate::rules::EffectRules;
+use crate::state::{Stat, VolatileConditionKind};
 
 use super::{DamageAmount, EffectSource};
 
@@ -83,11 +84,11 @@ impl DamageRequest {
     /// Focus Sash and Sturdy ask): a move's hit, a Gen 2-4 crash (the move itself), and the
     /// confusion self-hit's `confused` pseudo-move — but for Gen 1-2, where the self-hit is a
     /// `directDamage` (`StatusLifecycleRules::confusion_self_hit_direct`).
-    pub fn from_a_move(&self, rules: &crate::rules::EffectRules<'_>) -> bool {
+    pub fn from_a_move(&self, rules: &EffectRules<'_>) -> bool {
         match self.kind {
             DamageKind::Move => true,
             DamageKind::SelfHit => match self.source {
-                EffectSource::Volatile(crate::state::VolatileConditionKind::Confusion) => {
+                EffectSource::Volatile(VolatileConditionKind::Confusion) => {
                     !rules.status().lifecycle.confusion_self_hit_direct
                 }
                 _ => true,

@@ -1,11 +1,16 @@
 //! The entry hazards, in the order they were laid, and their damage.
 
 use crate::dex::PokemonType;
+use crate::engine;
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::context::{BattleContext, EffectSource};
 use crate::engine::trace::TraceEvent;
+use crate::engine::{
+    DamageAmount, DamageFlags, DamageKind, DamageRequest, StatChangeCause, StatChangeRequest,
+    environment,
+};
 use crate::ids::{ItemId, MoveId, PokemonId, SideId};
-use crate::state::{NonVolatileStatus, SideCondition, SideConditionKind};
+use crate::state::{NonVolatileStatus, SideCondition, SideConditionKind, Stat};
 
 impl BattleEngine {
     /// Entry hazards in the order they were laid (Showdown runs the side's SwitchIn handlers in
@@ -21,9 +26,9 @@ impl BattleEngine {
                 (
                     pokemon.side,
                     pokemon.max_hp,
-                    crate::engine::types_of(&self.state, &self.rules, pokemon),
-                    crate::engine::environment::grounded(&self.state, &self.rules, pokemon),
-                    crate::engine::held_item_id(&self.state, &self.rules, pokemon_id)
+                    engine::types_of(&self.state, &self.rules, pokemon),
+                    environment::grounded(&self.state, &self.rules, pokemon),
+                    engine::held_item_id(&self.state, &self.rules, pokemon_id)
                         == Some(ItemId::HEAVY_DUTY_BOOTS),
                 )
             })
@@ -119,9 +124,9 @@ impl BattleEngine {
                         Some(source)
                     };
                     let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-                    ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
+                    ctx.try_change_stat_stage(StatChangeRequest {
                         target: pokemon_id,
-                        stat: crate::state::Stat::Speed,
+                        stat: Stat::Speed,
                         stages: -1,
                         source: from.map_or(
                             EffectSource::SideCondition(SideConditionKind::StickyWeb),
@@ -130,7 +135,7 @@ impl BattleEngine {
                                 move_id: MoveId::STICKY_WEB,
                             },
                         ),
-                        cause: crate::engine::StatChangeCause::Move,
+                        cause: StatChangeCause::Move,
                     });
                 }
                 SideCondition::Tailwind { .. }
@@ -157,12 +162,12 @@ impl BattleEngine {
             damage,
         });
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target,
-            amount: crate::engine::DamageAmount(damage),
-            kind: crate::engine::DamageKind::EntryHazard,
+            amount: DamageAmount(damage),
+            kind: DamageKind::EntryHazard,
             source: EffectSource::SideCondition(kind),
-            flags: crate::engine::DamageFlags::default(),
+            flags: DamageFlags::default(),
         });
     }
 }

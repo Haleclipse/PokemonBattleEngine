@@ -4,6 +4,7 @@ use pokemon_battle_engine::dex::ResolvedDex;
 use pokemon_battle_engine::ids::PokemonId;
 use pokemon_battle_engine::rules::ResolvedRules;
 use pokemon_battle_engine::state::{BattleState, RandomOverride, RandomRequestKind};
+use pokemon_battle_engine::{data, engine};
 
 use crate::support::ActionOracle;
 
@@ -38,12 +39,10 @@ fn called_draw_indices(
     called: &str,
 ) -> Vec<u16> {
     let candidates = match caller {
-        "Metronome" => {
-            pokemon_battle_engine::engine::metronome_candidates(state, rules, dex, actor)
-        }
-        "Assist" => pokemon_battle_engine::engine::assist_candidates(state, rules, dex, actor),
+        "Metronome" => engine::metronome_candidates(state, rules, dex, actor),
+        "Assist" => engine::assist_candidates(state, rules, dex, actor),
         "Sleep Talk" => match state.pokemon(actor) {
-            Some(pokemon) => pokemon_battle_engine::engine::sleep_talk_candidates(dex, pokemon),
+            Some(pokemon) => engine::sleep_talk_candidates(dex, pokemon),
             None => return Vec::new(),
         },
         _ => return Vec::new(),
@@ -65,10 +64,7 @@ fn called_draw_indices(
     let Some(called_id) = dex
         .moves()
         .iter()
-        .find(|move_def| {
-            pokemon_battle_engine::data::to_id(&move_def.name)
-                == pokemon_battle_engine::data::to_id(called)
-        })
+        .find(|move_def| data::to_id(&move_def.name) == data::to_id(called))
         .map(|move_def| move_def.id)
     else {
         return Vec::new();
@@ -85,9 +81,7 @@ fn called_draw_indices(
         .enumerate()
         .filter(|(_, id)| {
             dex.move_by_id(**id)
-                .and_then(|base| {
-                    pokemon_battle_engine::engine::called_z_move(state, dex, actor, base)
-                })
+                .and_then(|base| engine::called_z_move(state, dex, actor, base))
                 .is_some_and(|z| z.id == called_id)
         })
         .map(|(index, _)| index as u16)

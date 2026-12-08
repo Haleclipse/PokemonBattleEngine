@@ -3,16 +3,20 @@
 
 use std::collections::BTreeMap;
 
+use pokemon_battle_engine::dex::SecondaryEffect;
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, EngineStep, MechanicChoice, PriorityChance,
+    ActionChoice, ActionOrderPreview, BattleRequest, EngineStep, MechanicChoice, PriorityChance,
 };
 use pokemon_battle_engine::events::{BattleEvent, SwitchKind};
 use pokemon_battle_engine::ids::{MoveId, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResidualKind};
-use pokemon_battle_engine::state::{RandomOverride, RandomRequestKind, VolatileConditionKind};
+use pokemon_battle_engine::state::{
+    BattlePhase, RandomOverride, RandomRequestKind, VolatileConditionKind,
+};
 use serde_json::Value;
 
-use crate::support::capture;
+use crate::support;
 use crate::support::scenario::log::{
     LogReading, attribute_frame_flinches, extract_decisions, extract_decisions_with,
     extract_entries, extract_residual_cures, who_from_text,
@@ -32,6 +36,7 @@ use crate::support::scenario::tapes::{
     forewarns, frisk_order, lead_ability_tape, lead_tie_tape, outside_berry_confusion_hints,
     parse_replacement, replacement_tie_tape, revive_answer, reviving_slot, traces,
 };
+use crate::support::{capture, fold, views};
 
 /// Replays `scenario` against Showdown's recording, boundary by boundary. A replay that
 /// diverges after open choices (`OpenChoices`) runs again with each other alternative of one
@@ -143,7 +148,7 @@ pub(in crate::support::scenario) fn replay_pinned(
 
     // A real format's Team Preview, before any battle (M9.4).
     if let (Some(state), Some(frame)) = (&compiled.preview, frame_named("team_preview")) {
-        let rust = crate::support::capture_state(
+        let rust = support::capture_state(
             state,
             &compiled.rules,
             &compiled.dex,
@@ -175,8 +180,8 @@ pub(in crate::support::scenario) fn replay_pinned(
         let rust = capture(&compiled.engine, "initial", Some(&step));
         compare_frame(&mut report, "initial", &rust, initial);
         let frame = report.rust_frames.last().cloned().unwrap_or_default();
-        crate::support::views::compare_views(&mut report, "initial", &compiled, &frame, initial);
-        crate::support::fold::compare_folds(&mut report, "initial", &compiled);
+        views::compare_views(&mut report, "initial", &compiled, &frame, initial);
+        fold::compare_folds(&mut report, "initial", &compiled);
         messages::compare_messages(&mut report, "initial", &mut compiled, initial);
     }
 
@@ -212,22 +217,13 @@ pub(in crate::support::scenario) fn replay_pinned(
             let id = who_to_id(state, who)?;
             let def = move_name.and_then(|name| compiled.dex.move_by_name(name))?;
             Some(
-                pokemon_battle_engine::engine::modified_move(
-                    state,
-                    &compiled.rules,
-                    id,
-                    def,
-                    false,
-                )
-                .0
-                .secondaries
-                .iter()
-                .any(|secondary| {
-                    secondary.effect
-                        == pokemon_battle_engine::dex::SecondaryEffect::Volatile(
-                            VolatileConditionKind::Flinch,
-                        )
-                }),
+                engine::modified_move(state, &compiled.rules, id, def, false)
+                    .0
+                    .secondaries
+                    .iter()
+                    .any(|secondary| {
+                        secondary.effect == SecondaryEffect::Volatile(VolatileConditionKind::Flinch)
+                    }),
             )
         };
         // Gen 1 stats at their bounds as the turn begins (Showdown `modifiedStats`): 999 to raise,
@@ -372,9 +368,7 @@ pub(in crate::support::scenario) fn replay_pinned(
             // (one part per slot) and runs the switch first; the engine asks the revive next, and
             // this entry's part for the reviving user's slot answers it (R-M8-171).
             let resolved = resolved.and_then(|result| {
-                if compiled.engine.state().phase
-                    != pokemon_battle_engine::state::BattlePhase::Revive
-                {
+                if compiled.engine.state().phase != BattlePhase::Revive {
                     return Ok(result);
                 }
                 for side in [SideId::P1, SideId::P2] {
@@ -618,7 +612,7 @@ pub(in crate::support::scenario) fn replay_pinned(
                     _ => {}
                 }
             }
-            let tape_for = |plan: &pokemon_battle_engine::engine::ActionOrderPreview| {
+            let tape_for = |plan: &ActionOrderPreview| {
                 let ties = plan.ties.iter().map(|(actor, group)| {
                     let mut members: Vec<PokemonId> = plan
                         .ties

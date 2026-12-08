@@ -1,11 +1,12 @@
 //! `CallFrame`: a move another one called, and how deep calls may nest.
 
 use crate::ids::MoveId;
+use crate::state::CallSource;
 
 /// A nested move's caller (Showdown `sourceEffect`): what asked for it (§42.1).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CallFrame {
-    pub(crate) source: crate::state::CallSource,
+    pub(crate) source: CallSource,
     /// The move the action used, at the head of the chain (Gen 3's cartridge charges a called
     /// move's Pressure to its slot, `CalledMovePressure::TheActionsMove`); none for a move
     /// that comes outside the action (Dancer).

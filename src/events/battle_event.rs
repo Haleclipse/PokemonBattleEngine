@@ -6,7 +6,7 @@ use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, PositionId, SideId, Speci
 use crate::rules::DeclaredTarget;
 use crate::state::{
     BattleOutcome, FieldConditionKind, Gender, NonVolatileStatus, SideConditionKind, Stat,
-    TerrainKind, VolatileConditionKind, WeatherKind,
+    TerrainKind, VolatileConditionKind, VolatileSet, WeatherKind,
 };
 use crate::view::{Hp, Seen};
 
@@ -669,7 +669,7 @@ pub enum BlockReason {
 
 /// A set of volatile condition kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VolatileKinds(pub(crate) crate::state::VolatileSet);
+pub struct VolatileKinds(pub(crate) VolatileSet);
 
 impl VolatileKinds {
     #[must_use]

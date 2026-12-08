@@ -3,9 +3,14 @@
 //! field, faints, or has its ability suppressed while it stays. `End` is the one event
 //! `ignoringAbility` does not stop, so it reads the ability the Pokémon has, suppressed or not.
 
+use crate::effects::abilities::forme;
+use crate::engine;
+use crate::engine::{TraceEvent, stats};
+use crate::ids::{AbilityId, ItemId, PokemonId};
+use crate::rules::ResolvedRules;
+use crate::state::{BattleState, FaintCause, RandomRequestKind, VolatileConditionKind};
+
 use super::BattleContext;
-use crate::ids::PokemonId;
-use crate::state::VolatileConditionKind;
 
 /// Why an ability ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,8 +32,7 @@ impl BattleContext<'_> {
         let Some(holder) = self.state.pokemon(pokemon) else {
             return;
         };
-        let behavior =
-            crate::engine::ability_behavior(self.rules, crate::engine::raw_ability(holder));
+        let behavior = engine::ability_behavior(self.rules, engine::raw_ability(holder));
         let transformed = holder.transform.is_some();
         // Air Lock / Cloud Nine (`abilityState.ending`, `WeatherChange`): the weather counts
         // again.
@@ -62,7 +66,7 @@ impl BattleContext<'_> {
         // Zen Mode (`onEnd`, DESIGN.md §43.4): a holder still standing goes back to its own
         // forme, silently.
         if let Some(rule) = behavior.self_forme {
-            crate::effects::abilities::forme::end(self, pokemon, rule);
+            forme::end(self, pokemon, rule);
         }
         // Unburden (`removeVolatile('unburden')`): leaving, before Baton Pass hands the volatiles
         // on.
@@ -89,7 +93,7 @@ impl BattleContext<'_> {
                 .pokemon_mut(pokemon)
                 .is_some_and(|holder| holder.volatiles.remove(kind))
             {
-                self.trace.push(crate::engine::TraceEvent::VolatileEnded {
+                self.trace.push(TraceEvent::VolatileEnded {
                     target: pokemon,
                     kind,
                     seen: true,
@@ -111,11 +115,8 @@ impl BattleContext<'_> {
                 self.state.pokemon(*holder).is_some_and(|pokemon| {
                     pokemon.hp == 0
                         && !pokemon.ability_state.ending
-                        && crate::engine::ability_behavior(
-                            self.rules,
-                            crate::engine::raw_ability(pokemon),
-                        )
-                        .neutralizing_gas
+                        && engine::ability_behavior(self.rules, engine::raw_ability(pokemon))
+                            .neutralizing_gas
                 })
             })
             .collect();
@@ -145,7 +146,7 @@ impl BattleContext<'_> {
                     cause
                 }
                 None => {
-                    let cause = crate::state::FaintCause {
+                    let cause = FaintCause {
                         target,
                         source: None,
                         by_move: false,
@@ -155,7 +156,7 @@ impl BattleContext<'_> {
                         after_faint_run: false,
                         counted: false,
                     };
-                    self.state.faint_causes.push(crate::state::FaintCause {
+                    self.state.faint_causes.push(FaintCause {
                         listeners_run: true,
                         ..cause
                     });
@@ -192,12 +193,9 @@ impl BattleContext<'_> {
                     .is_some()
                     && self.state.pokemon(*holder).is_some_and(|pokemon| {
                         pokemon.hp == 0
-                            && crate::engine::ability_behavior(
-                                self.rules,
-                                crate::engine::raw_ability(pokemon),
-                            )
-                            .strong_weather
-                            .is_some()
+                            && engine::ability_behavior(self.rules, engine::raw_ability(pokemon))
+                                .strong_weather
+                                .is_some()
                     })
             })
             .collect();
@@ -228,13 +226,8 @@ impl BattleContext<'_> {
             let Some(pokemon) = self.state.pokemon(target) else {
                 continue;
             };
-            if crate::engine::has_item(
-                self.state,
-                self.rules,
-                pokemon,
-                crate::ids::ItemId::ABILITY_SHIELD,
-            ) {
-                self.item_activated(target, crate::ids::ItemId::ABILITY_SHIELD);
+            if engine::has_item(self.state, self.rules, pokemon, ItemId::ABILITY_SHIELD) {
+                self.item_activated(target, ItemId::ABILITY_SHIELD);
                 continue;
             }
             // The gas lifts a disguise (Illusion's `onEnd`, before the weather's).
@@ -242,7 +235,7 @@ impl BattleContext<'_> {
             let Some(pokemon) = self.state.pokemon(target) else {
                 continue;
             };
-            if crate::engine::ability_behavior(self.rules, crate::engine::raw_ability(pokemon))
+            if engine::ability_behavior(self.rules, engine::raw_ability(pokemon))
                 .strong_weather
                 .is_some()
             {
@@ -279,9 +272,7 @@ impl BattleContext<'_> {
             .collect();
         if others.iter().any(|other| {
             self.state.pokemon(*other).is_some_and(|pokemon| {
-                crate::engine::ability_handler(self.state, self.rules, pokemon, |b| {
-                    b.neutralizing_gas
-                })
+                engine::ability_handler(self.state, self.rules, pokemon, |b| b.neutralizing_gas)
             })
         }) {
             return;
@@ -298,13 +289,8 @@ impl BattleContext<'_> {
                 .rules
                 .conditions
                 .cant_suppress
-                .contains(&crate::engine::raw_ability(pokemon))
-                || crate::engine::has_item(
-                    self.state,
-                    self.rules,
-                    pokemon,
-                    crate::ids::ItemId::ABILITY_SHIELD,
-                )
+                .contains(&engine::raw_ability(pokemon))
+                || engine::has_item(self.state, self.rules, pokemon, ItemId::ABILITY_SHIELD)
             {
                 continue;
             }
@@ -312,7 +298,7 @@ impl BattleContext<'_> {
             // Showdown's `onEnd` takes Gluttony's flag down after the `Start`: its berries wait
             // for the holder to take damage (R-M11-41).
             if let Some(pokemon) = self.state.pokemon_mut(other)
-                && crate::engine::raw_ability(pokemon) == crate::ids::AbilityId::GLUTTONY
+                && engine::raw_ability(pokemon) == AbilityId::GLUTTONY
             {
                 pokemon.ability_state.gluttony_waits = true;
             }
@@ -326,21 +312,14 @@ impl BattleContext<'_> {
     fn restart_order(&mut self, pokemon: Vec<PokemonId>) -> Vec<PokemonId> {
         let speeds: Vec<(PokemonId, u32)> = pokemon
             .into_iter()
-            .map(|id| {
-                (
-                    id,
-                    crate::engine::stats::action_speed(self.state, self.rules, id, None),
-                )
-            })
+            .map(|id| (id, stats::action_speed(self.state, self.rules, id, None)))
             .collect();
         let drawing = restart_ties(self.state, self.rules, &speeds);
         let mut keyed: Vec<(PokemonId, u32, u64)> = speeds
             .into_iter()
             .map(|(id, speed)| {
                 let tie = if drawing.contains(&id) {
-                    self.state
-                        .rng
-                        .next_u64_for(crate::state::RandomRequestKind::SpeedTie)
+                    self.state.rng.next_u64_for(RandomRequestKind::SpeedTie)
                 } else {
                     0
                 };
@@ -359,25 +338,20 @@ impl BattleContext<'_> {
 /// do not start again (Gastro Acid, `cantsuppress`, Ability Shield), so a replay can ask before
 /// the action.
 pub(crate) fn restart_ties(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     speeds: &[(PokemonId, u32)],
 ) -> Vec<PokemonId> {
     let starts = |id: PokemonId| {
         state.pokemon(id).is_some_and(|pokemon| {
-            let ability = crate::engine::raw_ability(pokemon);
-            let behavior = crate::engine::ability_behavior(rules, ability);
+            let ability = engine::raw_ability(pokemon);
+            let behavior = engine::ability_behavior(rules, ability);
             !pokemon
                 .volatiles
                 .contains(VolatileConditionKind::GastroAcid)
                 && !pokemon.ability_state.ending
                 && !rules.conditions.cant_suppress.contains(&ability)
-                && !crate::engine::has_item(
-                    state,
-                    rules,
-                    pokemon,
-                    crate::ids::ItemId::ABILITY_SHIELD,
-                )
+                && !engine::has_item(state, rules, pokemon, ItemId::ABILITY_SHIELD)
                 && (behavior.switch_in.is_some() || behavior.strong_weather.is_some())
         })
     };

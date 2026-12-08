@@ -1,13 +1,15 @@
 //! PP taken by something else than a move's own use (DESIGN.md §15.15): Showdown `deductPP`,
 //! Spite, Eerie Spell and Pressure.
 
-use crate::dex::ResolvedMove;
+use crate::dex::{FixedDamage, ResolvedMove};
+use crate::engine;
 use crate::engine::{BattleTrace, ConditionApplyError, EffectSource, TraceEvent};
-use crate::ids::{MoveId, PokemonId, SideId};
+use crate::ids::{AbilityId, MoveId, PokemonId, SideId};
 use crate::rules::{
-    OnField, PressureReach, ResolvedRules, ResolvedTargets, SpiteAmount, TargetPattern,
+    OnField, PressurePaidFrom, PressureReach, ResolvedRules, ResolvedTargets, SpiteAmount,
+    TargetPattern,
 };
-use crate::state::{BattleState, RandomRequestKind, VolatileConditionKind};
+use crate::state::{BattleState, PokemonState, RandomRequestKind, VolatileConditionKind};
 
 use super::BattleContext;
 
@@ -118,7 +120,7 @@ impl<'a> BattleContext<'a> {
 
     /// Showdown `lastMove.isZ` (Spite, Eerie Spell): the last move is a Z-Move — a status move
     /// used as one (`last_move_z`), or a move that is one (a custom game's, in a slot).
-    fn last_move_is_z(&self, pokemon: &crate::state::PokemonState) -> bool {
+    fn last_move_is_z(&self, pokemon: &PokemonState) -> bool {
         pokemon.last_move_z
             || pokemon
                 .last_move
@@ -154,14 +156,15 @@ pub(crate) fn takes_over_under_pressure(
     let Some(paid_from) = rules.conditions.calls.taker_pays_pressure else {
         return;
     };
-    if !state.pokemon(from).is_some_and(|pokemon| {
-        crate::engine::ability_handler(state, rules, pokemon, |b| b.pressure)
-    }) {
+    if !state
+        .pokemon(from)
+        .is_some_and(|pokemon| engine::ability_handler(state, rules, pokemon, |b| b.pressure))
+    {
         return;
     }
     let charged = match paid_from {
-        crate::rules::PressurePaidFrom::TheTakingMove => Some(taking),
-        crate::rules::PressurePaidFrom::TheChosenMove => {
+        PressurePaidFrom::TheTakingMove => Some(taking),
+        PressurePaidFrom::TheChosenMove => {
             state.pokemon(taker).and_then(|pokemon| pokemon.last_move)
         }
     };
@@ -172,7 +175,7 @@ pub(crate) fn takes_over_under_pressure(
             1,
             EffectSource::Ability {
                 pokemon: from,
-                ability: crate::ids::AbilityId::PRESSURE,
+                ability: AbilityId::PRESSURE,
             },
         );
     }
@@ -226,7 +229,7 @@ pub(crate) fn pressure_holders(
                 foes
             } else if matches!(
                 move_def.behavior.damage_override,
-                Some(crate::dex::FixedDamage::Retaliation(_))
+                Some(FixedDamage::Retaliation(_))
             ) {
                 OnField::new()
             } else {
@@ -281,7 +284,7 @@ pub(crate) fn pressure_holders(
         .filter(|id| {
             state.pokemon(*id).is_some_and(|p| {
                 (fallen_count || !p.is_fainted())
-                    && crate::engine::ability_handler(state, rules, p, |b| b.pressure)
+                    && engine::ability_handler(state, rules, p, |b| b.pressure)
             })
         })
         .collect()

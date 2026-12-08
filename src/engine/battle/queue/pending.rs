@@ -1,14 +1,15 @@
 //! The pending actions taken one by one, and the Gen 8+ re-sort before each: the order it sees,
 //! the speed ties it draws.
 
-use crate::engine::action::{ActionOrder, ActionQueue, QueuedAction};
+use crate::engine::action::{ActionOrder, ActionQueue, QueuedAction, SpeedOrder};
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::battle::ordering;
 use crate::engine::choice::ActionChoice;
 use crate::engine::execution::PendingExecution;
-use crate::engine::stats;
 use crate::engine::trace::TraceEvent;
+use crate::engine::{QueueReorderReason, context, stats};
 use crate::ids::PokemonId;
+use crate::rules::ActionOrderStrategy;
 use crate::state::{FieldConditionKind, RandomRequestKind};
 
 impl BattleEngine {
@@ -18,7 +19,7 @@ impl BattleEngine {
             &self.pending,
             PendingExecution::Turn {
                 actions,
-                strategy: crate::rules::ActionOrderStrategy::RecalculateAfterAction,
+                strategy: ActionOrderStrategy::RecalculateAfterAction,
                 ..
             } if !actions.is_empty() && ordering::next_is_move(actions)
         )
@@ -48,7 +49,7 @@ impl BattleEngine {
         if actions.is_empty() {
             return None;
         }
-        if *strategy == crate::rules::ActionOrderStrategy::RecalculateAfterAction {
+        if *strategy == ActionOrderStrategy::RecalculateAfterAction {
             // `refreshed_order` reads the battle, not the queue: the actions are set aside while
             // the re-sort runs.
             let resort_ties = *resort_ties;
@@ -78,7 +79,7 @@ impl BattleEngine {
         }
         // Gen 8+ `updateSpeed` after an action followed by a move.
         if resort_ties && ordering::next_is_move(actions) {
-            crate::engine::stats::update_handler_speeds(&mut self.state, &self.rules);
+            stats::update_handler_speeds(&mut self.state, &self.rules);
         }
         let trick_room = self.state.field.contains(FieldConditionKind::TrickRoom);
         // Showdown re-sorts the queue after every action followed by a move, and its
@@ -111,10 +112,10 @@ impl BattleEngine {
         }
         ActionQueue::sort_actions(
             actions,
-            crate::engine::action::SpeedOrder::of(trick_room, &self.rules.action_order),
+            SpeedOrder::of(trick_room, &self.rules.action_order),
         );
         self.trace.push(TraceEvent::ActionQueueReordered {
-            reason: crate::engine::QueueReorderReason::DynamicSpeed,
+            reason: QueueReorderReason::DynamicSpeed,
         });
     }
 
@@ -127,14 +128,9 @@ impl BattleEngine {
                 .active_pokemon()
                 .into_iter()
                 .filter(|other| *other != holder)
-                .map(|id| {
-                    (
-                        id,
-                        crate::engine::stats::action_speed(&self.state, &self.rules, id, None),
-                    )
-                })
+                .map(|id| (id, stats::action_speed(&self.state, &self.rules, id, None)))
                 .collect();
-            crate::engine::context::restart_ties(&self.state, &self.rules, &speeds)
+            context::restart_ties(&self.state, &self.rules, &speeds)
         }
     );
 
@@ -153,7 +149,7 @@ impl BattleEngine {
             else {
                 return Vec::new();
             };
-            if *strategy != crate::rules::ActionOrderStrategy::RecalculateAfterAction
+            if *strategy != ActionOrderStrategy::RecalculateAfterAction
                 || !*resort_ties
                 || !ordering::next_is_move(actions)
             {

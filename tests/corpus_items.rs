@@ -10,8 +10,9 @@ use std::sync::Arc;
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
 use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, CureReason, EffectSource, EngineStep, ModifierSource,
-    ModifierStage, SideChoice, SlotChoice, TraceEvent, effective_secondary_chance,
+    ActionChoice, BattleRequest, CureReason, EffectSource, EngineStep, ForcedReplacement,
+    ForcedSwitchChoice, ModifierSource, ModifierStage, SideChoice, SlotChoice, TraceEvent,
+    effective_secondary_chance,
 };
 use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
@@ -459,14 +460,14 @@ fn a_mid_turn_request_asks_only_for_ordered_out_slots_and_fainted_status_clears_
     );
     let _ = start;
     let choices = [
-        pokemon_battle_engine::engine::ForcedSwitchChoice {
+        ForcedSwitchChoice {
             side: SideId::P1,
-            replacements: vec![pokemon_battle_engine::engine::ForcedReplacement {
+            replacements: vec![ForcedReplacement {
                 position: arena.rules.topology().position(SideId::P1, 0).unwrap(),
                 pokemon: C,
             }],
         },
-        pokemon_battle_engine::engine::ForcedSwitchChoice {
+        ForcedSwitchChoice {
             side: SideId::P2,
             replacements: Vec::new(),
         },

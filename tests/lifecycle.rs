@@ -8,7 +8,8 @@ use std::sync::Arc;
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
 use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, EffectSource, EngineStep, SideChoice, SlotChoice, TraceEvent,
+    ActionChoice, BattleRequest, EffectSource, EngineStep, HitBlockReason, SideChoice, SlotChoice,
+    TraceEvent,
 };
 use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
@@ -356,7 +357,7 @@ fn leech_seed_drains_towards_the_seeders_position_and_grass_is_immune() {
         e,
         TraceEvent::HitBlocked {
             actor: A,
-            reason: pokemon_battle_engine::engine::HitBlockReason::MoveImmunity,
+            reason: HitBlockReason::MoveImmunity,
             ..
         }
     )));
@@ -608,7 +609,7 @@ fn hazards_trigger_in_the_order_they_were_laid_and_a_knock_out_stops_them() {
     )));
     assert!(matches!(
         arena.engine.step().unwrap(),
-        EngineStep::Awaiting(pokemon_battle_engine::engine::BattleRequest::ForcedSwitch { .. })
+        EngineStep::Awaiting(BattleRequest::ForcedSwitch { .. })
     ));
 }
 

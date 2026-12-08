@@ -3,7 +3,9 @@
 //! adjacent foes' evasion once per battle, Costar copies its partner's stages. Some only announce
 //! themselves (`announce`).
 
-use crate::engine::{BattleContext, EffectSource, HealRequest, StatChangeCause, StatChangeRequest};
+use crate::engine::{
+    BattleContext, EffectSource, HealRequest, STAGED_STATS, StatChangeCause, StatChangeRequest,
+};
 use crate::ids::{AbilityId, PokemonId};
 use crate::state::{Stat, VolatileConditionKind};
 
@@ -96,7 +98,7 @@ pub fn costar(ctx: &mut BattleContext<'_>, holder: PokemonId) {
         pokemon: holder,
         ability: AbilityId::COSTAR,
     };
-    for stat in crate::engine::STAGED_STATS {
+    for stat in STAGED_STATS {
         let stage = ctx.stage(partner, stat);
         ctx.set_stage(holder, stat, stage, source);
     }

@@ -1,6 +1,8 @@
 //! `VolatileState`'s volatiles that boost or lighten the holder: Helping Hand, Quark Drive and
 //! Protosynthesis, Dragon Cheer, Autotomize, Stockpile.
 
+use crate::state::Stat;
+
 use super::kinds::{VolatileCondition, VolatileConditionKind};
 use super::volatile_state::VolatileState;
 
@@ -30,7 +32,7 @@ impl VolatileState {
     pub fn set_paradox_boost(
         &mut self,
         kind: VolatileConditionKind,
-        best: crate::state::Stat,
+        best: Stat,
         from_booster: bool,
     ) -> bool {
         let entry = match kind {
@@ -50,7 +52,7 @@ impl VolatileState {
     }
 
     /// The stat Quark Drive or Protosynthesis raises, with the volatile, while it does.
-    pub fn paradox_boost(&self) -> Option<(VolatileConditionKind, crate::state::Stat)> {
+    pub fn paradox_boost(&self) -> Option<(VolatileConditionKind, Stat)> {
         self.entries.iter().find_map(|entry| match entry {
             VolatileCondition::QuarkDrive { best, .. } => {
                 Some((VolatileConditionKind::QuarkDrive, *best))

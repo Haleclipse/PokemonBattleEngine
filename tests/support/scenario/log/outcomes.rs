@@ -1,6 +1,7 @@
 //! The reader's outcomes of a hit: a critical hit, a miss, an immunity, the damage, a failure, a
 //! hit count, a clause or Sweet Veil stopping a status.
 
+use pokemon_battle_engine::data;
 use serde_json::Value;
 
 use crate::support::scenario::log::reader::{DecisionReader, Recent, take_crit, who};
@@ -268,9 +269,10 @@ impl<'a> DecisionReader<'a> {
                     .used_move()
                     .is_some_and(|name| reading.crashing_moves.contains(name))
                 && from.is_none_or(|f| {
-                    reading.crashing_moves.iter().any(|name| {
-                        f == format!("[from] {}", pokemon_battle_engine::data::to_id(name))
-                    })
+                    reading
+                        .crashing_moves
+                        .iter()
+                        .any(|name| f == format!("[from] {}", data::to_id(name)))
                 })
             {
                 // The move's crash (Axe Kick's is `[from] highjumpkick`).
@@ -305,9 +307,7 @@ impl<'a> DecisionReader<'a> {
                 action.hit_hp_before.push(before);
             } else if target != action.user
                 && action.used_move().is_some_and(|name| {
-                    from == Some(
-                        format!("[from] {}", pokemon_battle_engine::data::to_id(name)).as_str(),
-                    )
+                    from == Some(format!("[from] {}", data::to_id(name)).as_str())
                 })
             {
                 // The move's own damage on someone it did not hit (Flame Burst's
@@ -321,7 +321,7 @@ impl<'a> DecisionReader<'a> {
                     // `[from] mindblown`), a called one's too.
                     || action.used_move().is_some_and(|name| {
                         from == Some(
-                            format!("[from] {}", pokemon_battle_engine::data::to_id(name))
+                            format!("[from] {}", data::to_id(name))
                                 .as_str(),
                         )
                     })
@@ -353,9 +353,7 @@ impl<'a> DecisionReader<'a> {
                     && (from.is_some_and(|f| {
                         f.eq_ignore_ascii_case("[from] recoil") || f.contains("item: Life Orb")
                     }) || action.used_move().is_some_and(|name| {
-                        from == Some(
-                            format!("[from] {}", pokemon_battle_engine::data::to_id(name)).as_str(),
-                        )
+                        from == Some(format!("[from] {}", data::to_id(name)).as_str())
                     }))
                 {
                     action.fell_after_move = true;

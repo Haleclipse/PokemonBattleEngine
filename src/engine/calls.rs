@@ -2,10 +2,9 @@
 //! the effects and the replay, which reads back where a drawn move sits in them.
 
 use crate::dex::{ResolvedDex, ResolvedMove};
-use crate::ids::MoveId;
-use crate::ids::PokemonId;
+use crate::ids::{MoveId, PokemonId};
 use crate::rules::{MirrorMoveSource, ResolvedRules};
-use crate::state::{BattleState, FieldConditionKind, VolatileConditionKind};
+use crate::state::{BattleState, FieldConditionKind, PokemonState, VolatileConditionKind};
 
 /// Metronome's candidates (Showdown `onHit`): the generation's moves with the `metronome` flag,
 /// in the dex's order (Showdown sorts by num), without the moves the user's own slots hold where
@@ -81,7 +80,7 @@ pub fn assist_candidates(
 /// without a move that charges (`charge`, Gen 2-4's `charge` flag on two-turn moves), and
 /// without a Z-Move or Max Move in a slot (`(move.isZ && move.basePower !== 1) || move.isMax`,
 /// DESIGN.md §44.5).
-pub fn sleep_talk_candidates(dex: &ResolvedDex, user: &crate::state::PokemonState) -> Vec<MoveId> {
+pub fn sleep_talk_candidates(dex: &ResolvedDex, user: &PokemonState) -> Vec<MoveId> {
     user.move_slots()
         .iter()
         .filter(|slot| slot.move_id.0 != 0)

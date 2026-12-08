@@ -1,9 +1,11 @@
 //! Items changing hands (DESIGN.md §39.3, R211): Showdown's `takeItem`, the `TakeItem` event,
 //! `setItem`, and the moves built on them — Knock Off, Thief, Covet.
 
+use crate::engine;
+use crate::engine::DamagingHit;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
-use crate::state::VolatileConditionKind;
+use crate::state::{ItemState, RandomRequestKind, VolatileConditionKind};
 
 use super::battle_context::BattleContext;
 
@@ -91,7 +93,7 @@ impl<'a> BattleContext<'a> {
             return false;
         };
         let fainted = pokemon.is_fainted();
-        let behavior = crate::engine::ability_handlers(self.state, self.rules, pokemon);
+        let behavior = engine::ability_handlers(self.state, self.rules, pokemon);
         if behavior.keeps_item {
             return false;
         }
@@ -108,7 +110,7 @@ impl<'a> BattleContext<'a> {
         if behavior.unburden {
             let _ = self.set_marker_volatile(holder, VolatileConditionKind::Unburden);
         }
-        !crate::engine::item_refuses_take(self.state, self.rules, item, holder, taker, move_id)
+        !engine::item_refuses_take(self.state, self.rules, item, holder, taker, move_id)
     }
 
     /// The item leaves its holder (Showdown `item = ''`; the `End` and `AfterTakeItem` that
@@ -124,7 +126,7 @@ impl<'a> BattleContext<'a> {
         // `clearEffectState(itemState)`; `pendingStaleness = undefined`.
         if let Some(pokemon) = self.state.pokemon_mut(holder) {
             pokemon.held_item = None;
-            pokemon.item_state = crate::state::ItemState::default();
+            pokemon.item_state = ItemState::default();
             pokemon.pending_staleness = false;
         }
         self.trace.push(TraceEvent::ItemTaken {
@@ -145,7 +147,7 @@ impl<'a> BattleContext<'a> {
         // §45.7).
         if let Some(pokemon) = self.state.pokemon_mut(receiver) {
             pokemon.held_item = Some(item);
-            pokemon.item_state = crate::state::ItemState::default();
+            pokemon.item_state = ItemState::default();
             pokemon.pending_staleness = true;
         }
         if self.state.acting_slot.is_some() {
@@ -157,7 +159,7 @@ impl<'a> BattleContext<'a> {
             from,
             seen,
         });
-        if let Some(start) = crate::engine::item_behavior(self.rules, item).switch_in {
+        if let Some(start) = engine::item_behavior(self.rules, item).switch_in {
             start(self, receiver);
         }
     }
@@ -169,7 +171,7 @@ impl<'a> BattleContext<'a> {
     /// the contact abilities, and not for a user knocked out by then, a Knock Off, or a user a
     /// Knock Off marked. (A Gen 4 Knock Off has knocked the barb off by then — its `AfterHit`
     /// comes before `DamagingHit` — so its check only mirrors the cartridge's.)
-    pub fn sticky_barb_transfer(&mut self, hit: crate::engine::DamagingHit) {
+    pub fn sticky_barb_transfer(&mut self, hit: DamagingHit) {
         let Some(attacker) = self.state.pokemon(hit.attacker) else {
             return;
         };
@@ -272,7 +274,7 @@ impl<'a> BattleContext<'a> {
         let multitype = |id: PokemonId| {
             self.state
                 .pokemon(id)
-                .is_some_and(|p| crate::engine::raw_ability(p) == AbilityId::MULTITYPE)
+                .is_some_and(|p| engine::raw_ability(p) == AbilityId::MULTITYPE)
         };
         if (items.steal_needs_no_multitype && (multitype(user) || multitype(target)))
             || self.priority_item_guards(target)
@@ -282,14 +284,7 @@ impl<'a> BattleContext<'a> {
         let Taken::Item(item) = self.may_take_item(target, user, Some(move_id)) else {
             return false;
         };
-        if crate::engine::item_refuses_take(
-            self.state,
-            self.rules,
-            item,
-            user,
-            target,
-            Some(move_id),
-        ) {
+        if engine::item_refuses_take(self.state, self.rules, item, user, target, Some(move_id)) {
             return false;
         }
         self.remove_item(target, item, user, Some(move_id), true);
@@ -304,7 +299,7 @@ impl<'a> BattleContext<'a> {
         let Some(item) = self.state.pokemon(target).and_then(|p| p.held_item) else {
             return;
         };
-        let behavior = crate::engine::item_behavior(self.rules, item);
+        let behavior = engine::item_behavior(self.rules, item);
         if behavior.is_berry
             || (behavior.is_gem && self.rules.conditions.items.incinerate_burns_gems)
         {
@@ -343,7 +338,7 @@ impl<'a> BattleContext<'a> {
             return;
         };
         // A Leppa Berry eaten makes the target stale (`foe.staleness = 'external'`).
-        if crate::engine::item_behavior(self.rules, item).is_berry
+        if engine::item_behavior(self.rules, item).is_berry
             && self.eat_flung_berry(user, target, item)
             && item == ItemId::LEPPA_BERRY
         {
@@ -415,7 +410,7 @@ impl<'a> BattleContext<'a> {
         self.state
             .pokemon(pokemon)
             .and_then(|p| p.held_item)
-            .is_some_and(|item| crate::engine::item_behavior(self.rules, item).is_berry)
+            .is_some_and(|item| engine::item_behavior(self.rules, item).is_berry)
     }
 
     /// Bug Bite / Pluck's `onHit` on a body it struck: the user takes the target's berry
@@ -428,9 +423,7 @@ impl<'a> BattleContext<'a> {
         let Some(item) = self.state.pokemon(target).and_then(|p| p.held_item) else {
             return;
         };
-        if !crate::engine::item_behavior(self.rules, item).is_berry
-            || self.priority_item_guards(target)
-        {
+        if !engine::item_behavior(self.rules, item).is_berry || self.priority_item_guards(target) {
             return;
         }
         if let Some(berry) = self.take_item(target, user, Some(move_id)) {
@@ -473,10 +466,7 @@ impl<'a> BattleContext<'a> {
                 .enumerate()
                 .any(|(other, entry)| other != index && entry.1 == speed)
             {
-                order[index].2 = self
-                    .state
-                    .rng
-                    .next_u64_for(crate::state::RandomRequestKind::SpeedTie);
+                order[index].2 = self.state.rng.next_u64_for(RandomRequestKind::SpeedTie);
             }
         }
         order.sort_by_key(|entry| std::cmp::Reverse((entry.1, entry.2)));
@@ -514,7 +504,7 @@ impl<'a> BattleContext<'a> {
     /// over its own item — Gen 7+ not to a holder that is leaving.
     pub(super) fn after_use_item(&mut self, holder: PokemonId) {
         if let Some(ability) = self.running_ability(holder)
-            && crate::engine::ability_behavior(self.rules, ability).unburden
+            && engine::ability_behavior(self.rules, ability).unburden
         {
             let _ = self.set_marker_volatile(holder, VolatileConditionKind::Unburden);
         }
@@ -532,7 +522,7 @@ impl<'a> BattleContext<'a> {
         }
         for partner in self.adjacent_allies(holder) {
             let symbiosis = self.state.pokemon(partner).is_some_and(|p| {
-                crate::engine::ability_handler(self.state, self.rules, p, |b| b.symbiosis)
+                engine::ability_handler(self.state, self.rules, p, |b| b.symbiosis)
             });
             if symbiosis && self.give_own_item(partner, holder, None) {
                 self.ability_activated(partner, AbilityId::SYMBIOSIS);
@@ -555,7 +545,7 @@ impl<'a> BattleContext<'a> {
         };
         // `receiver.setItem` fails for a receiver with no HP left (`!this.hp`): Symbiosis's
         // partner that ate a Jaboca or Rowap Berry as the hit knocked it out.
-        if crate::engine::item_refuses_take(self.state, self.rules, item, receiver, giver, move_id)
+        if engine::item_refuses_take(self.state, self.rules, item, receiver, giver, move_id)
             || self.is_fainted(receiver)
         {
             if let Some(pokemon) = self.state.pokemon_mut(giver) {
@@ -614,17 +604,10 @@ impl<'a> BattleContext<'a> {
             || mine == Taken::Refused
             || (your_item.is_none() && my_item.is_none())
             || my_item.is_some_and(|my| {
-                crate::engine::item_refuses_take(
-                    self.state,
-                    self.rules,
-                    my,
-                    target,
-                    user,
-                    Some(move_id),
-                )
+                engine::item_refuses_take(self.state, self.rules, my, target, user, Some(move_id))
             })
             || your_item.is_some_and(|yours| {
-                crate::engine::item_refuses_take(
+                engine::item_refuses_take(
                     self.state,
                     self.rules,
                     yours,

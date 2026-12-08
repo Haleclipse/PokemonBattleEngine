@@ -4,8 +4,14 @@
 
 use std::ops::ControlFlow;
 
-use crate::engine::{BattleContext, EffectSource, MovePipeline, TraceEvent};
-use crate::rules::ResolvedTarget;
+use crate::dex::Retaliation;
+use crate::engine;
+use crate::engine::{
+    BattleContext, EffectSource, MovePipeline, TraceCategory, TraceEvent, context, two_turn,
+};
+use crate::ids::AbilityId;
+use crate::rules::{CalledMovePressure, PressureReach, ResolvedTarget, ResolvedTargets};
+use crate::state::CallSource;
 
 use super::run::{MoveRun, MoveStage};
 
@@ -14,10 +20,7 @@ impl MovePipeline<'_> {
     /// the attacker it answers stood; a redirector (Follow Me, Lightning Rod / Storm Drain)
     /// draws a single-target move not charging; Dragon Darts splits between a target and its
     /// partner. On: the targets, and whether Dragon Darts split.
-    pub(super) fn move_targets(
-        &mut self,
-        run: &MoveRun,
-    ) -> MoveStage<(crate::rules::ResolvedTargets, bool)> {
+    pub(super) fn move_targets(&mut self, run: &MoveRun) -> MoveStage<(ResolvedTargets, bool)> {
         let MoveRun {
             actor,
             move_id,
@@ -41,7 +44,7 @@ impl MovePipeline<'_> {
         // then aims at a fainted slot "for any possible redirection": a partner's Lightning Rod
         // takes it). The TryMove checks below (a charge, Damp, Shell Trap, a strong weather) do
         // not depend on them; the no-target failure comes after those.
-        let mut targets = resolved.clone().unwrap_or(crate::rules::ResolvedTargets {
+        let mut targets = resolved.clone().unwrap_or(ResolvedTargets {
             targets: Default::default(),
         });
         // Counter / Mirror Coat (their volatile's `onRedirectTarget`), Metal Burst / Comeuppance
@@ -53,7 +56,7 @@ impl MovePipeline<'_> {
         // of higher priority (Follow Me) takes them first, below.
         if let Some(kind) = move_def.behavior.strikes_back_at
             && let Some((record, _)) =
-                crate::engine::retaliation_record(self.state, self.rules, actor, kind)
+                engine::retaliation_record(self.state, self.rules, actor, kind)
             && let Some(position) = record.position
         {
             let answered = self
@@ -66,7 +69,7 @@ impl MovePipeline<'_> {
                 });
             match answered {
                 Some(answered) => targets.targets = [ResolvedTarget::Pokemon(answered)].into(),
-                None if kind != crate::dex::Retaliation::MetalBurst
+                None if kind != Retaliation::MetalBurst
                     && self.rules.topology.active_slots_per_side() > 1 =>
                 {
                     targets.targets.clear();
@@ -78,9 +81,7 @@ impl MovePipeline<'_> {
         // attack aims at its slot when it is released.
         // Sky Drop's carrying turn too, Power Herb or not (`isCharging`, §15.23).
         let charging = move_def.behavior.two_turn.is_some_and(|spec| {
-            !releasing
-                && crate::engine::two_turn::charge_skip(self.state, self.rules, actor, spec)
-                    .is_none()
+            !releasing && two_turn::charge_skip(self.state, self.rules, actor, spec).is_none()
         }) || (move_def.behavior.sky_drop && !releasing);
         let held_by_redirector =
             !charging && self.redirect_target(actor, move_def, declared_target, &mut targets);
@@ -92,18 +93,16 @@ impl MovePipeline<'_> {
             && !held_by_redirector
             && let [ResolvedTarget::Pokemon(target)] = targets.targets.as_slice()
         {
-            let split = crate::engine::smart_targets(self.state, self.rules, actor, *target);
+            let split = engine::smart_targets(self.state, self.rules, actor, *target);
             smart = split.len() > 1;
             targets.targets = split.into_iter().map(ResolvedTarget::Pokemon).collect();
         }
 
         self.trace
-            .push_with(crate::engine::TraceCategory::Calculation, || {
-                TraceEvent::TargetsResolved {
-                    actor,
-                    move_id,
-                    targets: targets.targets.to_vec(),
-                }
+            .push_with(TraceCategory::Calculation, || TraceEvent::TargetsResolved {
+                actor,
+                move_id,
+                targets: targets.targets.to_vec(),
             });
         Ok(ControlFlow::Continue((targets, smart)))
     }
@@ -114,7 +113,7 @@ impl MovePipeline<'_> {
         &mut self,
         run: &MoveRun,
         continuing_lock: bool,
-        targets: &crate::rules::ResolvedTargets,
+        targets: &ResolvedTargets,
     ) {
         let MoveRun {
             actor,
@@ -148,12 +147,12 @@ impl MovePipeline<'_> {
             ),
             None => Some(move_id),
             Some(frame) => match frame.source {
-                crate::state::CallSource::Move(caller)
+                CallSource::Move(caller)
                     if self.dex.move_by_id(caller).is_some_and(|m| m.calls_move) =>
                 {
                     match self.rules.conditions.pp.called_move_pressure {
-                        crate::rules::CalledMovePressure::TheCaller => Some(caller),
-                        crate::rules::CalledMovePressure::TheActionsMove { spared_after } => {
+                        CalledMovePressure::TheCaller => Some(caller),
+                        CalledMovePressure::TheActionsMove { spared_after } => {
                             frame.action_move.filter(|_| caller != spared_after)
                         }
                     }
@@ -167,12 +166,12 @@ impl MovePipeline<'_> {
         let fallen;
         let targets = match targets.pokemon_ids().next() {
             None if move_def.behavior.future_attack
-                && self.rules.conditions.pp.pressure != crate::rules::PressureReach::Targets =>
+                && self.rules.conditions.pp.pressure != PressureReach::Targets =>
             {
                 match self.foreseen_spot(actor, run.declared_target, targets) {
                     Some((target, ..)) => {
-                        fallen = crate::rules::ResolvedTargets {
-                            targets: [crate::rules::ResolvedTarget::Pokemon(target)].into(),
+                        fallen = ResolvedTargets {
+                            targets: [ResolvedTarget::Pokemon(target)].into(),
                         };
                         &fallen
                     }
@@ -186,9 +185,8 @@ impl MovePipeline<'_> {
             && !continuing_bind
             && !struggling
         {
-            let holders = crate::engine::context::pressure_holders(
-                self.state, self.rules, actor, move_def, targets,
-            );
+            let holders =
+                context::pressure_holders(self.state, self.rules, actor, move_def, targets);
             if let Some(first) = holders.first() {
                 BattleContext::new(self.state, self.rules, self.trace).deduct_pp(
                     actor,
@@ -196,7 +194,7 @@ impl MovePipeline<'_> {
                     holders.len() as u8,
                     EffectSource::Ability {
                         pokemon: *first,
-                        ability: crate::ids::AbilityId::PRESSURE,
+                        ability: AbilityId::PRESSURE,
                     },
                 );
             }

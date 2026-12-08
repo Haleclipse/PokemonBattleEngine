@@ -2,12 +2,13 @@
 //! down at its place in the residual (`ResidualKind::FutureAttack`) and, at its last count,
 //! strikes whoever stands in the slot.
 
+use crate::engine;
+use crate::engine::{BattleContext, MovePipeline, TraceEvent};
 use crate::ids::{ItemId, PokemonId, SideId};
 use crate::state::{FutureAttack, VolatileConditionKind};
 
 use super::BattleEngine;
 use super::residual::ResidualRun;
-use crate::engine::{BattleContext, MovePipeline, TraceEvent};
 
 impl BattleEngine {
     /// The side and index of the attack foreseen on `holder`'s slot, if any.
@@ -113,7 +114,7 @@ impl BattleEngine {
             return;
         }
         let Some((ItemId::LIFE_ORB, behavior)) =
-            crate::engine::held_item(&self.state, &self.rules, attack.source)
+            engine::held_item(&self.state, &self.rules, attack.source)
         else {
             return;
         };

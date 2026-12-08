@@ -3,8 +3,13 @@
 use std::collections::BTreeMap;
 
 use pokemon_battle_engine::dex::{PrimaryEffect, ResolvedDex, SecondaryEffect, StatusMoveEffect};
+use pokemon_battle_engine::effects::abilities::AbilityUpdate;
+use pokemon_battle_engine::effects::moves;
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::ids::MoveId;
-use pokemon_battle_engine::rules::ResolvedRules;
+use pokemon_battle_engine::rules::{
+    ResolvedRules, StatusResidualTiming, TargetPattern, UproarWake,
+};
 use pokemon_battle_engine::state::{NonVolatileStatus, VolatileConditionKind};
 
 use crate::support::scenario::tape_template::status_id;
@@ -52,19 +57,15 @@ impl LogReading {
     pub fn for_rules(rules: &ResolvedRules, dex: &ResolvedDex) -> Self {
         Self {
             status_after_action: rules.status().residual_timing
-                == pokemon_battle_engine::rules::StatusResidualTiming::AfterOwnAction,
+                == StatusResidualTiming::AfterOwnAction,
             // (Gen 2 Tri Attack thaws when its `statusRoll` is a burn.)
             thawing_moves: dex
                 .moves()
                 .iter()
                 .filter(|m| {
-                    pokemon_battle_engine::engine::thaws_target_on_hit(rules, m, None)
+                    engine::thaws_target_on_hit(rules, m, None)
                         || (m.behavior.status_pick_before_chance
-                            && pokemon_battle_engine::engine::thaws_target_on_hit(
-                                rules,
-                                m,
-                                Some(NonVolatileStatus::Burn),
-                            ))
+                            && engine::thaws_target_on_hit(rules, m, Some(NonVolatileStatus::Burn)))
                 })
                 .map(|m| m.name.clone())
                 .collect(),
@@ -96,10 +97,8 @@ impl LogReading {
                 .iter()
                 .filter(|ability| {
                     matches!(
-                        pokemon_battle_engine::engine::ability_behavior(rules, ability.id).update,
-                        Some(
-                            pokemon_battle_engine::effects::abilities::AbilityUpdate::CureStatus(_)
-                        )
+                        engine::ability_behavior(rules, ability.id).update,
+                        Some(AbilityUpdate::CureStatus(_))
                     )
                 })
                 .map(|ability| ability.name.clone())
@@ -110,9 +109,9 @@ impl LogReading {
                 .filter(|m| {
                     matches!(
                         m.target,
-                        pokemon_battle_engine::rules::TargetPattern::UserAndAllies
-                            | pokemon_battle_engine::rules::TargetPattern::UserTeam
-                            | pokemon_battle_engine::rules::TargetPattern::UserSide
+                        TargetPattern::UserAndAllies
+                            | TargetPattern::UserTeam
+                            | TargetPattern::UserSide
                     )
                 })
                 .map(|m| m.name.clone())
@@ -124,14 +123,13 @@ impl LogReading {
                     let any = matches!(
                         m.primary_effect,
                         PrimaryEffect::Status(StatusMoveEffect::CureTarget(_))
-                    ) || pokemon_battle_engine::effects::moves::cures_targets(m.id);
+                    ) || moves::cures_targets(m.id);
                     // Worry Seed cures the sleep its Insomnia would (`onHit`: `target.status ===
                     // 'slp'`); Wake-Up Slap, Smelling Salts their own status as they hit
                     // (R-M8-93); Gen 5+ Uproar wakes the sleepers as it hits.
                     let only = if m.id == MoveId::WORRY_SEED
                         || (m.behavior.uproar
-                            && rules.conditions().uproar.wake
-                                == pokemon_battle_engine::rules::UproarWake::OnHit)
+                            && rules.conditions().uproar.wake == UproarWake::OnHit)
                     {
                         Some("slp")
                     } else {

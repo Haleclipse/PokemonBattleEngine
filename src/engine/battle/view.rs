@@ -4,6 +4,7 @@
 //! more hidden information (the foes' bench, items, unrevealed moves) is a later design on this
 //! type.
 
+use crate::engine;
 use crate::ids::{PokemonId, PositionId, SideId, SpeciesId};
 use crate::state::Gender;
 
@@ -53,7 +54,7 @@ impl BattleEngine {
                             SeenPokemon {
                                 pokemon: disguise.is_none().then(|| pokemon.id()),
                                 appears_as: shown.id(),
-                                species: crate::engine::species_of(shown),
+                                species: engine::species_of(shown),
                                 level: shown.level,
                                 gender: shown.gender,
                                 hp: pokemon.hp,

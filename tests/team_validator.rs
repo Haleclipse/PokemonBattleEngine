@@ -6,8 +6,8 @@
 use std::sync::OnceLock;
 
 use pokemon_battle_engine::format::{
-    FormatLibrary, LegalityData, Problem, ProblemKind, SetHas, SpeciesFacts, SpeciesSet,
-    TeamValidator, ThingFacts,
+    FormatLibrary, LegalityData, Problem, ProblemKind, SetHas, SpeciesFacts, SpeciesSet, Stats,
+    TeamSet, TeamValidator, ThingFacts,
 };
 use serde_json::Value;
 
@@ -289,7 +289,7 @@ fn formes() -> &'static Value {
 }
 
 /// A set from the fixture's key: [species, item, ability, moves, ivs?].
-fn set_of(key: &str) -> pokemon_battle_engine::format::TeamSet {
+fn set_of(key: &str) -> TeamSet {
     use pokemon_battle_engine::format::{Stats, TeamSet};
     let parts: Value = serde_json::from_str(key).unwrap();
     let text = |i: usize| parts[i].as_str().unwrap().to_string();
@@ -624,7 +624,7 @@ fn every_team_is_validated_as_showdown_validates_it() {
         let stats = |value: &Value| {
             value.is_object().then(|| {
                 let stat = |name: &str| value[name].as_i64().unwrap() as i32;
-                pokemon_battle_engine::format::Stats {
+                Stats {
                     hp: stat("hp"),
                     atk: stat("atk"),
                     def: stat("def"),

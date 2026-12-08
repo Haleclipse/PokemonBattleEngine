@@ -5,6 +5,7 @@ use crate::dex::ResolvedMove;
 use crate::engine::{BattleContext, HitBlockReason};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::{RageBuild, RageEnd};
+use crate::state::VolatileConditionKind;
 
 use super::{HitOutcome, MoveExecution, MovePipeline};
 
@@ -45,7 +46,7 @@ impl<'a> MovePipeline<'a> {
     pub(super) fn glaive_rush_self_drop(&mut self, actor: PokemonId, move_def: &ResolvedMove) {
         if move_def.behavior.glaive_rush {
             let _ = BattleContext::new(self.state, self.rules, self.trace)
-                .set_marker_volatile(actor, crate::state::VolatileConditionKind::GlaiveRush);
+                .set_marker_volatile(actor, VolatileConditionKind::GlaiveRush);
         }
     }
 
@@ -213,10 +214,11 @@ impl<'a> MovePipeline<'a> {
                         | HitBlockReason::Airborne
                         | HitBlockReason::Ability(_),
                 } => {
-                    if self.state.pokemon(target).is_some_and(|p| {
-                        !p.volatiles
-                            .contains(crate::state::VolatileConditionKind::Substitute)
-                    }) {
+                    if self
+                        .state
+                        .pokemon(target)
+                        .is_some_and(|p| !p.volatiles.contains(VolatileConditionKind::Substitute))
+                    {
                         BattleContext::new(self.state, self.rules, self.trace).start_rage(actor);
                     }
                     false

@@ -5,12 +5,12 @@ use crate::engine::context::battle_context::BattleContext;
 use crate::engine::context::error::ConditionApplyError;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{PokemonId, SideId};
-use crate::state::{RandomRequestKind, SideConditionKind, VolatileConditionKind};
+use crate::state::{ProtectKind, RandomRequestKind, SideConditionKind, VolatileConditionKind};
 
 /// What a stalling move sets (`BattleContext::stall_move`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StallEffect {
-    Protect(crate::state::ProtectKind),
+    Protect(ProtectKind),
     Endure,
 }
 
@@ -19,7 +19,7 @@ impl BattleContext<'_> {
         &mut self,
         target: PokemonId,
         source: PokemonId,
-        kind: crate::state::ProtectKind,
+        kind: ProtectKind,
     ) -> Result<(), ConditionApplyError> {
         let turn = self.state.turn;
         let pokemon = self
@@ -203,9 +203,10 @@ impl BattleContext<'_> {
     /// Showdown `removeVolatile('Protect')`: the `protect` volatile (Protect, Detect), not King's
     /// Shield's or the other protections'.
     pub fn end_plain_protect(&mut self, target: PokemonId) -> bool {
-        let plain = self.state.pokemon(target).is_some_and(|pokemon| {
-            pokemon.volatiles.protect_kind() == Some(crate::state::ProtectKind::Protect)
-        });
+        let plain = self
+            .state
+            .pokemon(target)
+            .is_some_and(|pokemon| pokemon.volatiles.protect_kind() == Some(ProtectKind::Protect));
         plain && self.end_volatile(target, VolatileConditionKind::Protect)
     }
 }

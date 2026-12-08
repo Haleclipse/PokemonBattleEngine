@@ -1,6 +1,7 @@
 //! Stockpile and Swallow (DESIGN.md §20.1, R159); Spit Up is data (`PowerFormula::
 //! StockpileLayers`, `TryUse::Stockpiled`, `MoveBehavior::ends_stockpile`).
 
+use crate::engine;
 use crate::engine::{BattleContext, ConditionApplyError, EffectSource, HealRequest, HealResult};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
@@ -51,8 +52,7 @@ pub fn swallow(
     let healed = matches!(
         ctx.apply_heal(HealRequest {
             target: user,
-            amount: crate::engine::showdown_modify(max_hp, modifier).min(u32::from(u16::MAX))
-                as u16,
+            amount: engine::showdown_modify(max_hp, modifier).min(u32::from(u16::MAX)) as u16,
             source: EffectSource::Move {
                 pokemon: user,
                 move_id: MoveId::SWALLOW,

@@ -13,11 +13,11 @@ use pokemon_battle_engine::engine::{
     HitBlockReason, ReplacementSlot, SideChoice, SlotChoice, TraceEvent,
 };
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
+use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattlePhase, BattleRng, BattleState, NonVolatileStatus, PassKind, RandomOverride,
-    RandomRequestKind, SideState,
+    RandomRequestKind, SideState, StatusState,
 };
 
 const JOLTEON: PokemonId = PokemonId(1);
@@ -109,7 +109,7 @@ impl Arena {
         };
         let p2_move = self.engine.state().pokemon(SNORLAX).unwrap().moves[0].move_id;
         let p2_target = match self.dex.move_by_id(p2_move).unwrap().target {
-            pokemon_battle_engine::rules::TargetPattern::SelfOnly => None,
+            TargetPattern::SelfOnly => None,
             _ => Some(target(SideId::P1)),
         };
         self.engine
@@ -352,9 +352,8 @@ fn u_turn_as_the_last_action_still_runs_the_end_of_turn_residual() {
     tape.extend(hit(100));
     arena.with_tape(tape);
     let mut snapshot = arena.engine.snapshot();
-    snapshot.state.pokemon_mut(SNORLAX).unwrap().status = Some(
-        pokemon_battle_engine::state::StatusState::new(NonVolatileStatus::Burn),
-    );
+    snapshot.state.pokemon_mut(SNORLAX).unwrap().status =
+        Some(StatusState::new(NonVolatileStatus::Burn));
     arena.engine = BattleEngine::restore(arena.rules.clone(), arena.dex.clone(), snapshot).unwrap();
     arena.submit_moves(JOLTEON);
 

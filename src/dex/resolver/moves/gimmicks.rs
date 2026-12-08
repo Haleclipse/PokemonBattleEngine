@@ -6,8 +6,11 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::data::MoveSnapshot;
+use crate::dex;
+use crate::dex::ZStatusEffect;
 use crate::dex::model::{MoveCategory, MultiHit};
 use crate::dex::types::PokemonType;
+use crate::ids::ItemId;
 use crate::rules::GenerationCapabilities;
 
 use super::effect_tables;
@@ -17,10 +20,10 @@ use super::effect_tables;
 /// mechanic — so they are data, not an unsupported reason. `isZ` names the Z-Crystal the move
 /// belongs to (Showdown writes the item's id there).
 pub(super) fn gimmick_marks(
-    items: &BTreeMap<String, crate::ids::ItemId>,
+    items: &BTreeMap<String, ItemId>,
     other: &mut BTreeMap<String, Value>,
     unsupported: &mut Vec<String>,
-) -> (Option<crate::ids::ItemId>, bool) {
+) -> (Option<ItemId>, bool) {
     let crystal = match other.remove("isZ") {
         None => None,
         Some(Value::String(name)) => match items.get(&name).copied() {
@@ -67,14 +70,14 @@ pub(super) fn gimmick_data(
     is_z: bool,
     is_max: bool,
     unsupported: &mut Vec<String>,
-) -> (Option<u16>, Option<crate::dex::ZStatusEffect>, Option<u16>) {
+) -> (Option<u16>, Option<ZStatusEffect>, Option<u16>) {
     let converts = !is_z && !is_max && snapshot.id != "struggle";
     let damaging = converts && category != MoveCategory::Status;
     let declared = snapshot.z_move.as_ref();
     let z_power = (capabilities.z_move && damaging).then(|| {
         declared
             .and_then(|z| z.base_power)
-            .unwrap_or_else(|| crate::dex::z_move_power(snapshot.bp, multi_hit))
+            .unwrap_or_else(|| dex::z_move_power(snapshot.bp, multi_hit))
     });
     let z_status = match declared {
         Some(z) if capabilities.z_move && converts && category == MoveCategory::Status => {
@@ -86,14 +89,14 @@ pub(super) fn gimmick_data(
                     })
                     .collect();
                 match stages {
-                    Some(stages) => Some(crate::dex::ZStatusEffect::Boosts(stages)),
+                    Some(stages) => Some(ZStatusEffect::Boosts(stages)),
                     None => {
                         unsupported.push(format!("zMove:boost:{boosts:?}"));
                         None
                     }
                 }
             } else if let Some(effect) = &z.effect {
-                let parsed = crate::dex::ZStatusEffect::from_effect(effect);
+                let parsed = ZStatusEffect::from_effect(effect);
                 if parsed.is_none() {
                     unsupported.push(format!("zMove:effect:{effect}"));
                 }
@@ -106,7 +109,7 @@ pub(super) fn gimmick_data(
     };
     let max_power = (capabilities.dynamax && damaging).then(|| {
         snapshot.max_move.map_or_else(
-            || crate::dex::max_move_power(move_type, snapshot.bp),
+            || dex::max_move_power(move_type, snapshot.bp),
             |max| max.base_power,
         )
     });

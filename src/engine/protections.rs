@@ -1,7 +1,8 @@
 //! What Mist, Safeguard and Lucky Chant stop (DESIGN.md §10.8), and Infiltrator's moves going
 //! through them (Showdown `move.infiltrates`).
 
-use crate::ids::{MoveId, PokemonId};
+use crate::dex::ResolvedMove;
+use crate::ids::{AbilityId, MoveId, PokemonId};
 use crate::rules::ResolvedRules;
 use crate::state::{BattleState, SideConditionKind, VolatileConditionKind};
 
@@ -154,9 +155,9 @@ pub fn priority_guard(
     rules: &ResolvedRules,
     user: PokemonId,
     target: Option<PokemonId>,
-    move_def: &crate::dex::ResolvedMove,
+    move_def: &ResolvedMove,
     priority: i8,
-) -> Option<(PokemonId, crate::ids::AbilityId)> {
+) -> Option<(PokemonId, AbilityId)> {
     use crate::ids::MoveId;
     use crate::rules::TargetPattern;
     let whole_field = move_def.target == TargetPattern::Field;

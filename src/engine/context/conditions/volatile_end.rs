@@ -4,7 +4,7 @@ use crate::engine::context::battle_context::BattleContext;
 use crate::engine::context::error::ConditionApplyError;
 use crate::engine::trace::TraceEvent;
 use crate::ids::PokemonId;
-use crate::state::VolatileConditionKind;
+use crate::state::{VolatileConditionKind, VolatileState};
 
 impl BattleContext<'_> {
     /// Removes a volatile condition and traces its end; false when it was not there. Not for
@@ -62,7 +62,7 @@ impl BattleContext<'_> {
         &mut self,
         target: PokemonId,
         kind: VolatileConditionKind,
-        set: impl FnOnce(&mut crate::state::VolatileState) -> bool,
+        set: impl FnOnce(&mut VolatileState) -> bool,
     ) -> Result<(), ConditionApplyError> {
         let pokemon = self
             .state

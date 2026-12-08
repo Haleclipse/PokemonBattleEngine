@@ -6,13 +6,14 @@
 mod support_choices;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
-use pokemon_battle_engine::ids::{AbilityId, MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::ids::{AbilityId, MoveSlot, PokemonId, SideId, SpeciesId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, PokemonState, SideState};
+use pokemon_battle_engine::view::{Hp, Observer};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const ZOROARK: PokemonId = PokemonId(1);
 const CHANSEY: PokemonId = PokemonId(2);
@@ -204,12 +205,8 @@ fn without_the_ability_nothing_is_disguised() {
 /// id and species it appears with, and its HP as shown.
 fn appears(
     engine: &BattleEngine,
-    observer: Option<pokemon_battle_engine::view::Observer>,
-) -> (
-    PokemonId,
-    Option<pokemon_battle_engine::ids::SpeciesId>,
-    pokemon_battle_engine::view::Hp,
-) {
+    observer: Option<Observer>,
+) -> (PokemonId, Option<SpeciesId>, Hp) {
     let view = match observer {
         Some(observer) => engine.view(observer),
         None => engine.omniscient_view(),
@@ -226,8 +223,7 @@ fn appears(
 fn the_view_shows_the_disguise_to_whom_it_fools() {
     use pokemon_battle_engine::view::{Hp, Observer};
     let (rules, mut engine) = battle(set("Blissey", &["Tackle"], "Natural Cure"), |_| {});
-    let species =
-        |id| pokemon_battle_engine::engine::species_of(engine.state().pokemon(id).unwrap());
+    let species = |id| engine::species_of(engine.state().pokemon(id).unwrap());
     let (snorlax, zoroark) = (species(SNORLAX), species(ZOROARK));
     // Its own side and the omniscient eye see Zoroark; the foe and a spectator, Snorlax — with
     // Zoroark's own HP.

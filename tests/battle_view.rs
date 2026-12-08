@@ -6,11 +6,13 @@
 #[path = "support/policy.rs"]
 mod policy;
 
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::ids::SideId;
+use pokemon_battle_engine::ids::{AbilityId, PokemonId, SideId};
 use pokemon_battle_engine::spec::Generation;
-use pokemon_battle_engine::state::{BattleState, Knowledge, PokemonState, Stat};
+use pokemon_battle_engine::state::{
+    BattleState, Knowledge, PokemonState, Stat, VolatileConditionKind,
+};
 use pokemon_battle_engine::view::{BattleView, Hp, Observer, PokemonView, Seen};
+use pokemon_battle_engine::{BattleEngine, engine};
 use policy::{Policy, answer, start_battle};
 
 const STATS: [Stat; 7] = [
@@ -97,7 +99,7 @@ fn side_shown(view: BattleView<'_>, side: SideId) -> (Vec<Option<Shown>>, Vec<Sh
 fn truth(knowledge: &Knowledge, pokemon: &PokemonState) -> Shown {
     Shown {
         id: pokemon.id().0,
-        species: pokemon_battle_engine::engine::species_of(pokemon).map(|s| (s.dex, s.form)),
+        species: engine::species_of(pokemon).map(|s| (s.dex, s.form)),
         level: pokemon.level,
         hp: Hp::Exact {
             hp: pokemon.hp,
@@ -168,7 +170,7 @@ fn public_moves(
             .collect();
         return (slots, true);
     }
-    let sees = |by: pokemon_battle_engine::ids::PokemonId| matches!(observer, Some(Observer::Side(own)) if state.pokemon(by).is_some_and(|by| by.side == own));
+    let sees = |by: PokemonId| matches!(observer, Some(Observer::Side(own)) if state.pokemon(by).is_some_and(|by| by.side == own));
     let seen: Vec<_> = knowledge
         .moves_seen(id, id, sees)
         .map(|(move_id, uses)| (move_id.0, Seen::Unknown, uses))
@@ -230,9 +232,7 @@ fn check(engine: &BattleEngine, sharing: Sharing) {
             for shown in members.iter().chain(active.iter().flatten()) {
                 // What was seen named or lost, else nothing yet (no Illusion in these battles:
                 // the one seen is itself) — never what it holds unseen.
-                let revealed = state
-                    .knowledge
-                    .revealed(pokemon_battle_engine::ids::PokemonId(shown.id));
+                let revealed = state.knowledge.revealed(PokemonId(shown.id));
                 let item = match revealed.item() {
                     Some(Some(item)) => Seen::Known(item.0),
                     Some(None) => Seen::KnownNone,
@@ -298,7 +298,7 @@ fn check(engine: &BattleEngine, sharing: Sharing) {
                     let may_linger = visibility.ending_unseen.contains(kind)
                         || visibility.until_it_acts.contains(kind)
                         || visibility.for_the_turn.contains(kind)
-                        || kind == pokemon_battle_engine::state::VolatileConditionKind::Bide;
+                        || kind == VolatileConditionKind::Bide;
                     assert!(
                         !standing || real.volatiles.contains(&format!("{kind:?}")) || may_linger,
                         "{:?}: {kind:?} shown, not on",
@@ -345,7 +345,7 @@ fn hidden_changes_nothing(engine: &BattleEngine) {
     for id in team {
         let pokemon = snapshot.state.pokemon_mut(id).expect("a member");
         pokemon.held_item = None;
-        pokemon.ability = pokemon_battle_engine::ids::AbilityId(1);
+        pokemon.ability = AbilityId(1);
         for slot in pokemon.move_slots_mut() {
             slot.pp = slot.pp.saturating_sub(1);
         }

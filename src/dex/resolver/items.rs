@@ -1,29 +1,29 @@
 //! Items: behavior coverage and the items whose effect lives in another effect.
 
 use crate::data::{self, DexSnapshot};
+use crate::dex::{PokemonType, ResolvedItem};
 use crate::effects;
-use crate::ids::ItemId;
+use crate::ids::{ItemId, MoveId, SpeciesId};
 
 use super::support::missing_callbacks;
-use crate::dex::ResolvedItem;
 
 /// Every item of the generation, classified against its behavior components (DESIGN.md
 /// §27.2).
 pub(super) fn resolve_items(snapshot: &DexSnapshot) -> Vec<ResolvedItem> {
     // A Z-Crystal names its move and its species by name: the generation's own ids resolve them
     // (DESIGN.md §44.4).
-    let moves: std::collections::BTreeMap<String, crate::ids::MoveId> = snapshot
+    let moves: std::collections::BTreeMap<String, MoveId> = snapshot
         .moves
         .iter()
-        .map(|move_| (move_.id.clone(), crate::ids::MoveId(move_.eid)))
+        .map(|move_| (move_.id.clone(), MoveId(move_.eid)))
         .collect();
-    let species: std::collections::BTreeMap<String, crate::ids::SpeciesId> = snapshot
+    let species: std::collections::BTreeMap<String, SpeciesId> = snapshot
         .species
         .iter()
         .map(|species| {
             (
                 species.id.clone(),
-                crate::ids::SpeciesId {
+                SpeciesId {
                     dex: species.num as u16,
                     form: species.form,
                 },
@@ -70,7 +70,7 @@ pub(super) fn resolve_items(snapshot: &DexSnapshot) -> Vec<ResolvedItem> {
             let z_crystal = match item.other.get("z_move") {
                 Some(serde_json::Value::Bool(true)) => Some(None),
                 Some(serde_json::Value::String(name)) => {
-                    moves.get(&crate::data::to_id(name)).copied().map(Some)
+                    moves.get(&data::to_id(name)).copied().map(Some)
                 }
                 _ => None,
             };
@@ -78,27 +78,27 @@ pub(super) fn resolve_items(snapshot: &DexSnapshot) -> Vec<ResolvedItem> {
                 .other
                 .get("z_move_from")
                 .and_then(serde_json::Value::as_str)
-                .and_then(|name| moves.get(&crate::data::to_id(name)).copied());
+                .and_then(|name| moves.get(&data::to_id(name)).copied());
             let z_move_type = item
                 .other
                 .get("z_move_type")
                 .and_then(serde_json::Value::as_str)
-                .and_then(crate::dex::PokemonType::from_name);
+                .and_then(PokemonType::from_name);
             let plate = item
                 .other
                 .get("plate")
                 .and_then(serde_json::Value::as_str)
-                .and_then(crate::dex::PokemonType::from_name);
+                .and_then(PokemonType::from_name);
             let memory = item
                 .other
                 .get("memory")
                 .and_then(serde_json::Value::as_str)
-                .and_then(crate::dex::PokemonType::from_name);
+                .and_then(PokemonType::from_name);
             let drive = item
                 .other
                 .get("drive")
                 .and_then(serde_json::Value::as_str)
-                .and_then(crate::dex::PokemonType::from_name);
+                .and_then(PokemonType::from_name);
             // `megaStone: {BaseSpeciesName: 'Forme-Name'}` (DESIGN.md §44.3): one entry in
             // every stone the snapshots carry.
             let mega_stone = item
@@ -108,8 +108,8 @@ pub(super) fn resolve_items(snapshot: &DexSnapshot) -> Vec<ResolvedItem> {
                 .and_then(|stones| stones.iter().next())
                 .and_then(|(holder, forme)| {
                     Some((
-                        *species.get(&crate::data::to_id(holder))?,
-                        *species.get(&crate::data::to_id(forme.as_str()?))?,
+                        *species.get(&data::to_id(holder))?,
+                        *species.get(&data::to_id(forme.as_str()?))?,
                     ))
                 });
             let item_user = item
@@ -120,7 +120,7 @@ pub(super) fn resolve_items(snapshot: &DexSnapshot) -> Vec<ResolvedItem> {
                     names
                         .iter()
                         .filter_map(serde_json::Value::as_str)
-                        .filter_map(|name| species.get(&crate::data::to_id(name)).copied())
+                        .filter_map(|name| species.get(&data::to_id(name)).copied())
                         .collect()
                 })
                 .unwrap_or_default();

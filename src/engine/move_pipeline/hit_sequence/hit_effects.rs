@@ -2,14 +2,22 @@
 //! trap, the struck target's volatile and item reactions, Shell Bell, the user's own
 //! effects, a forced switch, and the `DamagingHit` reactions.
 
-use crate::dex::{PrimaryEffect, ResolvedMove};
+use crate::dex::{PokemonType, PrimaryEffect, ResolvedMove};
+use crate::effects::abilities::UNORDERED_REACTION;
+use crate::effects::moves::{AfterHitEffect, HitOrSubEffect, HitTrap, ItemTake, ZTerrain};
+use crate::engine;
 use crate::engine::context::{BattleContext, EffectSource};
 use crate::engine::move_pipeline::MovePipeline;
 use crate::engine::move_pipeline::rage::RageHit;
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
+use crate::engine::{
+    DamagingHit, DamagingHitReactionHandler, HealRequest, StatChangeCause, StatChangeRequest,
+};
+use crate::ids::{MoveId, PokemonId};
 use crate::rules::Fraction;
-use crate::state::RandomRequestKind;
+use crate::state::{
+    NonVolatileStatus, PokemonTypes, RandomRequestKind, TerrainKind, VolatileConditionKind,
+};
 
 impl MovePipeline<'_> {
     /// The move's `onAfterHit` (`MoveBehavior::after_hit`, `takes_item`) after a hit on
@@ -32,8 +40,8 @@ impl MovePipeline<'_> {
             let used_gem = self.gem.is_some();
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             match take {
-                crate::effects::moves::ItemTake::KnockOff => ctx.knock_off(actor, target),
-                crate::effects::moves::ItemTake::Steal => {
+                ItemTake::KnockOff => ctx.knock_off(actor, target),
+                ItemTake::Steal => {
                     ctx.steal_item(actor, target, move_def.id, used_gem);
                 }
             }
@@ -43,13 +51,13 @@ impl MovePipeline<'_> {
         };
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
         match effect {
-            crate::effects::moves::AfterHitEffect::ClearHazards => ctx.spin_away(actor),
-            crate::effects::moves::AfterHitEffect::LayHazard(kind) => {
+            AfterHitEffect::ClearHazards => ctx.spin_away(actor),
+            AfterHitEffect::LayHazard(kind) => {
                 if let Some(side) = ctx.side_of(actor) {
                     ctx.lay_hazard(side.other(), kind, target);
                 }
             }
-            crate::effects::moves::AfterHitEffect::ClearTerrain => {
+            AfterHitEffect::ClearTerrain => {
                 ctx.clear_terrain();
             }
         }
@@ -64,11 +72,10 @@ impl MovePipeline<'_> {
         let Some(effect) = move_def.behavior.max_move_effect else {
             return;
         };
-        let dynamaxed = self.state.pokemon(actor).is_some_and(|pokemon| {
-            pokemon
-                .volatiles
-                .contains(crate::state::VolatileConditionKind::Dynamax)
-        });
+        let dynamaxed = self
+            .state
+            .pokemon(actor)
+            .is_some_and(|pokemon| pokemon.volatiles.contains(VolatileConditionKind::Dynamax));
         if !dynamaxed {
             return;
         }
@@ -77,15 +84,15 @@ impl MovePipeline<'_> {
             MaxMoveEffect::TeamBoost(stages) => {
                 for pokemon in ctx.allies_and_self(actor) {
                     for (stat, delta) in stages {
-                        ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
+                        ctx.try_change_stat_stage(StatChangeRequest {
                             target: pokemon,
                             stat: *stat,
                             stages: *delta,
-                            source: crate::engine::EffectSource::Move {
+                            source: engine::EffectSource::Move {
                                 pokemon: actor,
                                 move_id: move_def.id,
                             },
-                            cause: crate::engine::StatChangeCause::Move,
+                            cause: StatChangeCause::Move,
                         });
                     }
                 }
@@ -93,15 +100,15 @@ impl MovePipeline<'_> {
             MaxMoveEffect::FoeDrop(stages) => {
                 for pokemon in ctx.active_foes(actor) {
                     for (stat, delta) in stages {
-                        ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
+                        ctx.try_change_stat_stage(StatChangeRequest {
                             target: pokemon,
                             stat: *stat,
                             stages: *delta,
-                            source: crate::engine::EffectSource::Move {
+                            source: engine::EffectSource::Move {
                                 pokemon: actor,
                                 move_id: move_def.id,
                             },
-                            cause: crate::engine::StatChangeCause::Move,
+                            cause: StatChangeCause::Move,
                         });
                     }
                 }
@@ -129,7 +136,7 @@ impl MovePipeline<'_> {
             return;
         }
         let kind = match terrain {
-            crate::effects::moves::ZTerrain::Psychic => crate::state::TerrainKind::Psychic,
+            ZTerrain::Psychic => TerrainKind::Psychic,
         };
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
         ctx.set_terrain(kind, actor);
@@ -170,7 +177,7 @@ impl MovePipeline<'_> {
             return;
         };
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-        if trap == crate::effects::moves::HitTrap::Mutual {
+        if trap == HitTrap::Mutual {
             let _ = ctx.trap(actor, target);
         }
         let _ = ctx.trap(target, actor);
@@ -198,14 +205,14 @@ impl MovePipeline<'_> {
         if focusing && let Some(holder) = self.state.pokemon_mut(target) {
             holder.volatiles.lose_focus();
         }
-        if beak && crate::engine::move_makes_contact(self.state, self.rules, actor, move_def) {
+        if beak && engine::move_makes_contact(self.state, self.rules, actor, move_def) {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             ctx.try_set_status(
                 actor,
-                crate::state::NonVolatileStatus::Burn,
-                crate::engine::EffectSource::Move {
+                NonVolatileStatus::Burn,
+                engine::EffectSource::Move {
                     pokemon: target,
-                    move_id: crate::ids::MoveId::BEAK_BLAST,
+                    move_id: MoveId::BEAK_BLAST,
                 },
             );
         }
@@ -235,13 +242,13 @@ impl MovePipeline<'_> {
         substitute: bool,
     ) {
         let Some(ability) = self.state.pokemon(target).and_then(|p| {
-            crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+            engine::ability_running_with(self.state, self.rules, p, |b| {
                 b.after_sub_damage.is_some() || b.on_hit.is_some()
             })
         }) else {
             return;
         };
-        let behavior = crate::engine::ability_behavior(self.rules, ability);
+        let behavior = engine::ability_behavior(self.rules, ability);
         let handler = if substitute {
             behavior.after_sub_damage
         } else {
@@ -270,23 +277,18 @@ impl MovePipeline<'_> {
         };
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
         match effect {
-            crate::effects::moves::HitOrSubEffect::ClearTerrain => {
+            HitOrSubEffect::ClearTerrain => {
                 ctx.clear_terrain();
             }
-            crate::effects::moves::HitOrSubEffect::SuppressAbilityOfMoved => {
-                ctx.core_enforcer(target)
-            }
-            crate::effects::moves::HitOrSubEffect::SplashAdjacentAllies => {
-                ctx.flame_burst(actor, target)
-            }
+            HitOrSubEffect::SuppressAbilityOfMoved => ctx.core_enforcer(target),
+            HitOrSubEffect::SplashAdjacentAllies => ctx.flame_burst(actor, target),
         }
     }
 
     /// The holder's Air Balloon on a move's hit its Substitute took (`onAfterSubDamage`): it
     /// pops — on one target or on each of a spread move's (R-M10-50).
     pub(super) fn substitute_pops_balloon(&mut self, target: PokemonId) {
-        if crate::engine::item_handler(self.state, self.rules, target, |b| b.pops_on_substitute_hit)
-        {
+        if engine::item_handler(self.state, self.rules, target, |b| b.pops_on_substitute_hit) {
             BattleContext::new(self.state, self.rules, self.trace).pop_air_balloon(target);
         }
     }
@@ -305,11 +307,9 @@ impl MovePipeline<'_> {
         if !self.holder_item_answers(move_def) {
             return;
         }
-        let Some((_, behavior)) =
-            crate::engine::held_item_with(self.state, self.rules, target, |b| {
-                b.sticks_to_contact || b.on_hit.is_some()
-            })
-        else {
+        let Some((_, behavior)) = engine::held_item_with(self.state, self.rules, target, |b| {
+            b.sticks_to_contact || b.on_hit.is_some()
+        }) else {
             return;
         };
         let sticky = behavior.sticks_to_contact
@@ -322,15 +322,15 @@ impl MovePipeline<'_> {
         if handler.is_none() && !sticky {
             return;
         }
-        let hit = crate::engine::DamagingHit {
+        let hit = DamagingHit {
             holder: target,
             attacker: actor,
             move_id: move_def.id,
             move_type: move_def.move_type,
             category: move_def.category,
-            contact: crate::engine::move_makes_contact(self.state, self.rules, actor, move_def),
+            contact: engine::move_makes_contact(self.state, self.rules, actor, move_def),
             padded: move_def.flags.contact
-                && !crate::engine::move_makes_contact(self.state, self.rules, actor, move_def),
+                && !engine::move_makes_contact(self.state, self.rules, actor, move_def),
             wind: move_def.flags.wind,
             damage,
             earlier_damage: 0,
@@ -354,12 +354,10 @@ impl MovePipeline<'_> {
     /// by one), each an eighth, at least 1 (Showdown `heal`, pokeplatinum `BattleSystem_Divide`),
     /// while the holder stands below its max HP.
     pub(in crate::engine::move_pipeline) fn shell_bell(&mut self, actor: PokemonId, dealt: &[u16]) {
-        let Some((item, share)) =
-            crate::engine::held_item_with(self.state, self.rules, actor, |b| {
-                b.heals_off_damage_dealt.is_some()
-            })
-            .and_then(|(item, behavior)| behavior.heals_off_damage_dealt.map(|s| (item, s)))
-        else {
+        let Some((item, share)) = engine::held_item_with(self.state, self.rules, actor, |b| {
+            b.heals_off_damage_dealt.is_some()
+        })
+        .and_then(|(item, behavior)| behavior.heals_off_damage_dealt.map(|s| (item, s))) else {
             return;
         };
         for &damage in dealt {
@@ -367,17 +365,15 @@ impl MovePipeline<'_> {
                 continue;
             }
             let amount = share.apply_u16(damage).max(1);
-            BattleContext::new(self.state, self.rules, self.trace).apply_heal(
-                crate::engine::HealRequest {
-                    target: actor,
-                    amount,
-                    source: crate::engine::EffectSource::Item {
-                        pokemon: actor,
-                        item,
-                    },
-                    direct: false,
+            BattleContext::new(self.state, self.rules, self.trace).apply_heal(HealRequest {
+                target: actor,
+                amount,
+                source: engine::EffectSource::Item {
+                    pokemon: actor,
+                    item,
                 },
-            );
+                direct: false,
+            });
         }
     }
 
@@ -398,24 +394,18 @@ impl MovePipeline<'_> {
         let Some(types) = ctx.types(actor) else {
             return;
         };
-        let mut left = types.without_added().map(|t| {
-            if t == lost {
-                crate::dex::PokemonType::Typeless
-            } else {
-                t
-            }
-        });
+        let mut left = types
+            .without_added()
+            .map(|t| if t == lost { PokemonType::Typeless } else { t });
         let types = match (left.next(), left.next()) {
-            (Some(primary), Some(secondary)) => {
-                crate::state::PokemonTypes::dual(primary, secondary)
-            }
-            (Some(primary), None) => crate::state::PokemonTypes::mono(primary),
+            (Some(primary), Some(secondary)) => PokemonTypes::dual(primary, secondary),
+            (Some(primary), None) => PokemonTypes::mono(primary),
             (None, _) => return,
         };
         ctx.set_type(
             actor,
             types,
-            crate::engine::EffectSource::Move {
+            engine::EffectSource::Move {
                 pokemon: actor,
                 move_id: move_def.id,
             },
@@ -465,21 +455,21 @@ impl MovePipeline<'_> {
     ) {
         let (ability, handlers, held_item) = match self.state.pokemon(holder) {
             Some(pokemon) => (
-                crate::engine::raw_ability(pokemon),
-                crate::engine::ability_handlers(self.state, self.rules, pokemon),
-                crate::engine::held_item_id(self.state, self.rules, holder),
+                engine::raw_ability(pokemon),
+                engine::ability_handlers(self.state, self.rules, pokemon),
+                engine::held_item_id(self.state, self.rules, holder),
             ),
             None => return,
         };
-        let hit = crate::engine::DamagingHit {
+        let hit = DamagingHit {
             holder,
             attacker,
             move_id: move_def.id,
             move_type: move_def.move_type,
             category: move_def.category,
-            contact: crate::engine::move_makes_contact(self.state, self.rules, attacker, move_def),
+            contact: engine::move_makes_contact(self.state, self.rules, attacker, move_def),
             padded: move_def.flags.contact
-                && !crate::engine::move_makes_contact(self.state, self.rules, attacker, move_def),
+                && !engine::move_makes_contact(self.state, self.rules, attacker, move_def),
             wind: move_def.flags.wind,
             damage,
             earlier_damage,
@@ -490,7 +480,7 @@ impl MovePipeline<'_> {
             fixed_damage: move_def.fixed_damage.is_some(),
             has_secondaries: move_def.has_secondaries,
         };
-        let reactors = crate::engine::chance_reactors(self.state, self.rules, attacker, holder);
+        let reactors = engine::chance_reactors(self.state, self.rules, attacker, holder);
         // Static / Flame Body / Poison Point (ability order 1, so before any item): the chance
         // is rolled whenever the hit qualifies, whether or not the status can then take
         // (Showdown `randomChance` before `trySetStatus`).
@@ -518,14 +508,13 @@ impl MovePipeline<'_> {
             }
         }
         // `(order, from the item, handler)`.
-        let mut reactions: Vec<(i16, bool, crate::engine::DamagingHitReactionHandler)> = Vec::new();
+        let mut reactions: Vec<(i16, bool, DamagingHitReactionHandler)> = Vec::new();
         if let Some(ordered) = handlers.damaging_hit_reaction {
             reactions.push((ordered.priority, false, ordered.handler));
         }
         if let Some(item) = held_item
             && self.holder_item_answers(move_def)
-            && let Some(ordered) =
-                crate::engine::item_behavior(self.rules, item).damaging_hit_reaction
+            && let Some(ordered) = engine::item_behavior(self.rules, item).damaging_hit_reaction
         {
             reactions.push((ordered.priority, true, ordered.handler));
         }
@@ -536,7 +525,7 @@ impl MovePipeline<'_> {
         let mut holder_chances = Some(reactors);
         for (priority, from_item, handler) in reactions {
             if from_item
-                && priority == crate::effects::abilities::UNORDERED_REACTION
+                && priority == UNORDERED_REACTION
                 && let Some(reactors) = holder_chances.take()
             {
                 self.run_holder_chance_reactions(attacker, holder, move_def, damage, reactors);
@@ -555,7 +544,7 @@ impl MovePipeline<'_> {
             .items
             .sticky_barb_after_contact_abilities
             && self.holder_item_answers(move_def)
-            && crate::engine::item_handler(self.state, self.rules, holder, |b| b.sticks_to_contact)
+            && engine::item_handler(self.state, self.rules, holder, |b| b.sticks_to_contact)
         {
             BattleContext::new(self.state, self.rules, self.trace).sticky_barb_transfer(hit);
         }

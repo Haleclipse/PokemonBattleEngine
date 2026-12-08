@@ -1,8 +1,10 @@
 //! `BattleContext`'s major status (DESIGN.md §22): a status tried, carried (Psycho Shift, Synchronize)
 //! or inflicted by an ability, and cured.
 
+use crate::engine::status::SetStatusHow;
 use crate::engine::trace::{CureReason, TraceEvent};
-use crate::ids::{AbilityId, PokemonId};
+use crate::engine::{StatusApplyResult, status};
+use crate::ids::{AbilityId, PokemonId, SideId};
 use crate::state::{NonVolatileStatus, VolatileConditionKind};
 
 use super::battle_context::BattleContext;
@@ -50,7 +52,7 @@ impl<'a> BattleContext<'a> {
         target: PokemonId,
         status: NonVolatileStatus,
         ability: AbilityId,
-    ) -> crate::engine::StatusApplyResult {
+    ) -> StatusApplyResult {
         let result = self.try_set_status(
             target,
             status,
@@ -59,7 +61,7 @@ impl<'a> BattleContext<'a> {
                 ability,
             },
         );
-        if matches!(result, crate::engine::StatusApplyResult::Applied { .. })
+        if matches!(result, StatusApplyResult::Applied { .. })
             && (status != NonVolatileStatus::Sleep
                 || self.rules.status.lifecycle.ability_sleep_named)
         {
@@ -75,8 +77,8 @@ impl<'a> BattleContext<'a> {
         target: PokemonId,
         status: NonVolatileStatus,
         source: EffectSource,
-    ) -> crate::engine::StatusApplyResult {
-        crate::engine::status::apply_status(
+    ) -> StatusApplyResult {
+        status::apply_status(
             self.state, self.rules, self.trace, target, status, source, false,
         )
     }
@@ -88,8 +90,8 @@ impl<'a> BattleContext<'a> {
         target: PokemonId,
         status: NonVolatileStatus,
         source: EffectSource,
-    ) -> crate::engine::StatusApplyResult {
-        crate::engine::status::apply_status(
+    ) -> StatusApplyResult {
+        status::apply_status(
             self.state, self.rules, self.trace, target, status, source, true,
         )
     }
@@ -101,16 +103,16 @@ impl<'a> BattleContext<'a> {
         target: PokemonId,
         status: NonVolatileStatus,
         source: EffectSource,
-        inflicted_by: Option<crate::ids::SideId>,
-    ) -> crate::engine::StatusApplyResult {
-        crate::engine::status::set_status(
+        inflicted_by: Option<SideId>,
+    ) -> StatusApplyResult {
+        status::set_status(
             self.state,
             self.rules,
             self.trace,
             target,
             status,
             source,
-            crate::engine::status::SetStatusHow {
+            SetStatusHow {
                 replace: false,
                 inflicted_by,
                 carried: false,
@@ -129,8 +131,8 @@ impl<'a> BattleContext<'a> {
         status: NonVolatileStatus,
         source: EffectSource,
         plain: bool,
-    ) -> crate::engine::StatusApplyResult {
-        crate::engine::status::apply_status_with_move(
+    ) -> StatusApplyResult {
+        status::apply_status_with_move(
             self.state, self.rules, self.trace, target, status, source, plain,
         )
     }

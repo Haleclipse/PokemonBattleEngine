@@ -3,11 +3,12 @@
 //! later turn it hits the caught Pokémon again, without PP, accuracy or a new damage roll.
 
 use crate::dex::ResolvedMove;
+use crate::engine;
+use crate::engine::{BattleContext, TraceEvent};
 use crate::ids::{MoveId, MoveSlot, PokemonId};
 use crate::state::VolatileConditionKind;
 
 use super::{HitOutcome, MovePipeline};
-use crate::engine::{BattleContext, TraceEvent};
 
 impl<'a> MovePipeline<'a> {
     /// The move a locked user uses, whatever its action named (Showdown `chooseMove`: the
@@ -18,7 +19,7 @@ impl<'a> MovePipeline<'a> {
         slot: MoveSlot,
         move_id: MoveId,
     ) -> (MoveSlot, MoveId) {
-        match crate::engine::binding_locked_move(self.state, actor) {
+        match engine::binding_locked_move(self.state, actor) {
             Some(locked) if locked != move_id => {
                 let locked_slot = self
                     .state

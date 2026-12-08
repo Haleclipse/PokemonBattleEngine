@@ -33,7 +33,7 @@ pub fn flash_fire_absorb(ctx: &mut BattleContext<'_>, holder: PokemonId) -> bool
         .set_marker_volatile(holder, VolatileConditionKind::FlashFire)
         .is_ok();
     if started {
-        ctx.ability_activated(holder, crate::ids::AbilityId::FLASH_FIRE);
+        ctx.ability_activated(holder, AbilityId::FLASH_FIRE);
     }
     started
 }

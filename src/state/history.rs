@@ -6,8 +6,10 @@
 //! the Pokémon leaving the field clears it (Showdown `clearVolatile`), and the turn boundary
 //! ages it (Showdown `endTurn`, for the Pokémon on the field).
 
-use crate::ids::{MoveId, PokemonId, PositionId};
 use serde::{Deserialize, Serialize};
+
+use crate::dex::MoveCategory;
+use crate::ids::{ItemId, MoveId, PokemonId, PositionId};
 
 /// How a Pokémon's move went (Showdown `moveThisTurnResult`), as Stomping Tantrum reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +41,7 @@ pub struct AttackRecord {
     pub position: Option<PositionId>,
     /// The move's category in the dex (Showdown `getCategory(move)`): what Counter and Mirror
     /// Coat answer.
-    pub category: crate::dex::MoveCategory,
+    pub category: MoveCategory,
     /// A damaging hit that is no attack (Showdown runs `DamagingHit` but not `gotAttacked`): Gen
     /// 5+ Bide's release. Counter and Mirror Coat see it (their own `onDamagingHit`); Metal
     /// Burst, Revenge and Avalanche (`attackedBy`) do not (DESIGN.md R-M9-28).
@@ -100,7 +102,7 @@ pub struct PokemonHistory {
     /// Showdown `lastItem` (DESIGN.md §39.1): the item the Pokémon last used up or ate — across
     /// switches; Gen 1-4 hand it to the Pokémon that takes its place (`switchIn`).
     #[serde(with = "crate::snapshot::wire")]
-    pub last_item: Option<crate::ids::ItemId>,
+    pub last_item: Option<ItemId>,
     /// Showdown `usedItemThisTurn`: the Pokémon used up or ate an item this turn.
     pub used_item_this_turn: bool,
     /// Showdown `ateBerry`: the Pokémon has eaten a berry this battle — across switches.
@@ -158,7 +160,7 @@ impl PokemonHistory {
 
     /// Showdown `endTurn` for a Pokémon on the field (`active`: the Pokémon on the field then;
     /// an attacker no longer among them takes its records along, `attackedBy.splice`).
-    pub fn next_turn(&mut self, active: &[crate::ids::PokemonId]) {
+    pub fn next_turn(&mut self, active: &[PokemonId]) {
         self.attacked_by
             .retain(|record| active.contains(&record.source));
         self.newly_switched = false;

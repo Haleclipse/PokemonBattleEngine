@@ -15,8 +15,8 @@ use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
-    BattleRng, BattleState, Gender, PokemonState, RandomOverride, RandomRequestKind, SideState,
-    VolatileConditionKind,
+    BattleRng, BattleState, Gender, NonVolatileStatus, PokemonState, RandomOverride,
+    RandomRequestKind, SideState, StatusState, VolatileConditionKind,
 };
 
 const A: PokemonId = PokemonId(1);
@@ -259,9 +259,7 @@ fn attract_rolls_before_paralysis_except_in_gens_2_to_4() {
         );
         let mut snapshot = arena.engine.snapshot();
         let snorlax = snapshot.state.pokemon_mut(B).unwrap();
-        snorlax.status = Some(pokemon_battle_engine::state::StatusState::new(
-            pokemon_battle_engine::state::NonVolatileStatus::Paralysis,
-        ));
+        snorlax.status = Some(StatusState::new(NonVolatileStatus::Paralysis));
         snorlax.volatiles.set_attract(A);
         arena.engine =
             BattleEngine::restore(arena.rules.clone(), arena.dex.clone(), snapshot).unwrap();

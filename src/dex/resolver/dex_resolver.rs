@@ -3,6 +3,8 @@
 use crate::data;
 use crate::dex::hash;
 use crate::dex::resolved::ResolvedDex;
+use crate::ids::ItemId;
+use crate::rules::GenerationRules;
 use crate::spec::Generation;
 
 use super::{abilities, items, moves, species};
@@ -33,13 +35,13 @@ impl DexResolver {
 
         // The gimmicks the generation has decide which of their move data the dex resolves
         // (DESIGN.md §44.1).
-        let capabilities = crate::rules::GenerationRules::for_generation(generation).capabilities;
+        let capabilities = GenerationRules::for_generation(generation).capabilities;
         // A Z-Move names its crystal by the item's Showdown id, so the moves are resolved with
         // the generation's item ids at hand (DESIGN.md §44.4).
-        let item_ids: std::collections::BTreeMap<String, crate::ids::ItemId> = snapshot
+        let item_ids: std::collections::BTreeMap<String, ItemId> = snapshot
             .items
             .iter()
-            .map(|item| (item.id.clone(), crate::ids::ItemId(item.eid)))
+            .map(|item| (item.id.clone(), ItemId(item.eid)))
             .collect();
         let moves = snapshot
             .moves

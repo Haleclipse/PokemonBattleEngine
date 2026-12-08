@@ -3,7 +3,7 @@
 
 use crate::engine::before_move::BeforeMoveBlockReason;
 use crate::engine::context::ConditionApplyError;
-use crate::ids::{MoveId, PokemonId};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use crate::state::WeatherKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,8 +18,8 @@ pub enum MoveFailReason {
     /// An active Pokémon's ability stopped the move before it started (Damp:
     /// `cant|holder|ability: Damp|move`).
     Ability {
-        holder: crate::ids::PokemonId,
-        ability: crate::ids::AbilityId,
+        holder: PokemonId,
+        ability: AbilityId,
     },
     /// A strong weather stopped the move before it started (Desolate Land a Water attack,
     /// Primordial Sea a Fire one: `-fail|user|move|[from] Desolate Land`).
@@ -78,11 +78,11 @@ pub enum CureReason {
     WokeUp,
     Thawed,
     /// Shed Skin, Natural Cure.
-    Ability(crate::ids::AbilityId),
+    Ability(AbilityId),
     /// Heal Bell, Aromatherapy, Refresh.
     Move(MoveId),
     /// A status berry the Pokémon ate (Showdown `cureStatus()` from its `onEat`).
-    Item(crate::ids::ItemId),
+    Item(ItemId),
     /// The end-of-turn faint check (Showdown `checkFainted`: the status becomes `fnt`).
     Fainted,
 }

@@ -1,6 +1,7 @@
 //! `BattleContext`'s switches asked mid-turn (DESIGN.md §30): a drag out and what blocks it, a
 //! switch out, a self-switch, Emergency Exit and Wimp Out, a switch cancelled.
 
+use crate::engine;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{PokemonId, SideId};
 use crate::state::VolatileConditionKind;
@@ -63,8 +64,8 @@ impl<'a> BattleContext<'a> {
         // Commander's two volatiles (`onDragOut` at priority 2, returning false; DESIGN.md
         // §43.4): neither the Tatsugiri in its ally's mouth nor its Dondozo is dragged out.
         for kind in [
-            crate::state::VolatileConditionKind::Commanding,
-            crate::state::VolatileConditionKind::Commanded,
+            VolatileConditionKind::Commanding,
+            VolatileConditionKind::Commanded,
         ] {
             if pokemon.volatiles.contains(kind) {
                 return Some(EffectSource::Volatile(kind));
@@ -75,10 +76,10 @@ impl<'a> BattleContext<'a> {
         if pokemon.volatiles.contains(VolatileConditionKind::Dynamax) {
             return Some(EffectSource::Volatile(VolatileConditionKind::Dynamax));
         }
-        if crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.blocks_drag_out) {
+        if engine::ability_handler(self.state, self.rules, pokemon, |b| b.blocks_drag_out) {
             return Some(EffectSource::Ability {
                 pokemon: target,
-                ability: crate::engine::raw_ability(pokemon),
+                ability: engine::raw_ability(pokemon),
             });
         }
         if pokemon.volatiles.contains(VolatileConditionKind::Ingrain) {
@@ -161,9 +162,8 @@ impl<'a> BattleContext<'a> {
         let Some(holder) = self.state.pokemon(pokemon) else {
             return false;
         };
-        let (side, ability) = (holder.side, crate::engine::raw_ability(holder));
-        let exits =
-            crate::engine::ability_handler(self.state, self.rules, holder, |b| b.emergency_exit);
+        let (side, ability) = (holder.side, engine::raw_ability(holder));
+        let exits = engine::ability_handler(self.state, self.rules, holder, |b| b.emergency_exit);
         if !crossed
             || !exits
             || !self.is_active(pokemon)

@@ -1,16 +1,20 @@
 //! A damaging move's hits on one target (`apply_damage_sequence`, DESIGN.md §15.3): the hit
 //! count, each hit's damage and Substitute routing, and what the sequence alone runs.
 
-use crate::dex::{MultiHit, Recoil, ResolvedMove, SecondaryTrigger};
+use crate::dex::{FixedDamage, MoveCategory, MultiHit, Recoil, ResolvedMove, SecondaryTrigger};
+use crate::effects::items::FlingEffect;
+use crate::engine;
 use crate::engine::context::{BattleContext, EffectSource, PendingFaints};
 use crate::engine::damage::{DamageAmount, DamageApplication};
 use crate::engine::move_pipeline::hit_gate::MissLine;
 use crate::engine::move_pipeline::rage::RageHit;
 use crate::engine::move_pipeline::{HitOutcome, MovePipeline};
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
-use crate::rules::{Fraction, RecoilTiming, ShellBellCount};
-use crate::state::RandomRequestKind;
+use crate::engine::{CureReason, DamageFlags, DamageKind, DamageRequest, MoveFailReason};
+use crate::ids::{MoveId, PokemonId};
+use crate::rules::{Fraction, OhkoLine, RecoilTiming, ShellBellCount};
+use crate::spec::Generation;
+use crate::state::{CallSource, NonVolatileStatus, RandomRequestKind};
 
 /// The move strikes once (Showdown `move.multihit` unset: not a multi-hit move, Beat Up or
 /// Parental Bond's) and keeps its `AfterMoveSecondary` events (no Sheer Force boost):
@@ -62,14 +66,14 @@ impl MovePipeline<'_> {
         // A power of `null` (Gen 2-4 Beat Up with no member, Gen 2 Return / Frustration at 0):
         // nothing, not even a roll. Gen 3-4 say `-fail|user`; Gen 2's `moveHit` nothing
         // (R-M11-294).
-        if crate::engine::zero_power_does_nothing(
+        if engine::zero_power_does_nothing(
             self.state, self.rules, self.dex, actor, target, move_def,
         ) {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id: move_def.id,
-                reason: crate::engine::MoveFailReason::NoEffect,
-                shown: self.rules.generation() >= crate::spec::Generation::Gen3,
+                reason: MoveFailReason::NoEffect,
+                shown: self.rules.generation() >= Generation::Gen3,
                 named: actor,
             });
             return vec![HitOutcome::NoEffect { target }];
@@ -81,9 +85,9 @@ impl MovePipeline<'_> {
         // Present's heal, Pollen Puff on an ally: no power, the target is healed instead — once
         // per hit: Parental Bond's two hits heal twice (Showdown's hit loop runs `moveData.heal`
         // each time), and a hit that did nothing (a full-HP target) ends the loop (R-M8-161).
-        if let Some(heal) = crate::engine::heals_instead(
-            self.state, self.rules, actor, target, move_def, self.drawn,
-        ) {
+        if let Some(heal) =
+            engine::heals_instead(self.state, self.rules, actor, target, move_def, self.drawn)
+        {
             let count = match move_def.multi_hit {
                 MultiHit::Fixed(count) if move_def.flags.parental_bond => count,
                 _ => 1,
@@ -164,7 +168,7 @@ impl MovePipeline<'_> {
                 && self
                     .state
                     .pokemon(actor)
-                    .is_some_and(|p| p.has_status(crate::state::NonVolatileStatus::Sleep))
+                    .is_some_and(|p| p.has_status(NonVolatileStatus::Sleep))
                 && !(self.rules.hits.sleep_callers_hit_on && self.called_by_sleep_usable())
             {
                 break;
@@ -187,8 +191,7 @@ impl MovePipeline<'_> {
             }
             // Gen 1 deals the first hit's damage on every hit; later generations roll each hit.
             // A Gen 1 binding lock repeats its first hit's damage (§30.9).
-            let binding =
-                crate::engine::binding_damage(self.state, self.rules, actor, target, move_def);
+            let binding = engine::binding_damage(self.state, self.rules, actor, target, move_def);
             // Whether this hit was a critical hit (Showdown `getMoveHitData(move).crit`): a
             // repeated damage (Gen 1) rolls none.
             let mut critical = false;
@@ -207,7 +210,7 @@ impl MovePipeline<'_> {
                     // Ring Target, the Ground special cases), not the bare chart — the first hit
                     // keeps the value the gate already gave it.
                     let effectiveness = if hit > 1 {
-                        crate::engine::type_immunity(self.state, self.rules, target, move_def).0
+                        engine::type_immunity(self.state, self.rules, target, move_def).0
                     } else {
                         type_effectiveness
                     };
@@ -238,7 +241,7 @@ impl MovePipeline<'_> {
                 self.trace.push(TraceEvent::MoveFailed {
                     actor,
                     move_id: move_def.id,
-                    reason: crate::engine::MoveFailReason::ZeroDamage,
+                    reason: MoveFailReason::ZeroDamage,
                     shown: true,
                     named: actor,
                 });
@@ -250,9 +253,7 @@ impl MovePipeline<'_> {
             if final_damage.0 == 0
                 && matches!(
                     move_def.fixed_damage,
-                    Some(
-                        crate::dex::FixedDamage::Psywave | crate::dex::FixedDamage::Retaliation(_)
-                    )
+                    Some(FixedDamage::Psywave | FixedDamage::Retaliation(_))
                 )
             {
                 // Gen 2's `moveHit`: `-fail|target` — not behind a Substitute, whose
@@ -266,9 +267,8 @@ impl MovePipeline<'_> {
                 self.trace.push(TraceEvent::MoveFailed {
                     actor,
                     move_id: move_def.id,
-                    reason: crate::engine::MoveFailReason::NoEffect,
-                    shown: self.rules.generation() == crate::spec::Generation::Gen2
-                        && !behind_substitute,
+                    reason: MoveFailReason::NoEffect,
+                    shown: self.rules.generation() == Generation::Gen2 && !behind_substitute,
                     named: target,
                 });
                 outcomes.push(HitOutcome::NoEffect { target });
@@ -278,12 +278,12 @@ impl MovePipeline<'_> {
             let final_damage = self.focus_item_holds(target, final_damage, move_def);
             let application = {
                 let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-                ctx.apply_damage(crate::engine::DamageRequest {
+                ctx.apply_damage(DamageRequest {
                     target,
                     amount: final_damage,
-                    kind: crate::engine::DamageKind::Move,
+                    kind: DamageKind::Move,
                     source,
-                    flags: crate::engine::DamageFlags {
+                    flags: DamageFlags {
                         bypass_substitute: move_def.flags.bypass_substitute,
                         spare_one_hp: move_def.behavior.spares_target,
                         instafaint: false,
@@ -310,20 +310,19 @@ impl MovePipeline<'_> {
                             .is_some_and(|p| !p.is_fainted() && p.has_status(status))
                     {
                         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-                        ctx.cure_status(target, crate::engine::CureReason::Move(move_def.id));
+                        ctx.cure_status(target, CureReason::Move(move_def.id));
                     }
                     // A flung herb's `fling.effect`, Fling's `onHit` (DESIGN.md R-M8-86).
                     if let Some(effect) = move_def.behavior.flung_on_hit {
                         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
                         match effect {
-                            crate::effects::items::FlingEffect::ClearLoweredStages => {
+                            FlingEffect::ClearLoweredStages => {
                                 ctx.clear_lowered_stages(target, source);
                             }
-                            crate::effects::items::FlingEffect::CureMentalHerbVolatiles => {
+                            FlingEffect::CureMentalHerbVolatiles => {
                                 ctx.cure_mental_herb_volatiles(target);
                             }
-                            crate::effects::items::FlingEffect::Status(_)
-                            | crate::effects::items::FlingEffect::Flinch => {}
+                            FlingEffect::Status(_) | FlingEffect::Flinch => {}
                         }
                     }
                     // Clear Smog: the target's stages back to 0.
@@ -374,8 +373,8 @@ impl MovePipeline<'_> {
                     // Fire hit in `frz`'s `onDamagingHit` (Gen 3+), a `thawsTarget` move or Gen
                     // 1-2's burn secondary in `onAfterMoveSecondary`. A Fire move's burn therefore
                     // never lands on the frozen target it thaws.
-                    if crate::engine::thaws_target_on_hit(self.rules, move_def, picked) {
-                        self.thaw(target, crate::engine::CureReason::Thawed);
+                    if engine::thaws_target_on_hit(self.rules, move_def, picked) {
+                        self.thaw(target, CureReason::Thawed);
                     }
                     let earlier = outcomes
                         .iter()
@@ -461,7 +460,7 @@ impl MovePipeline<'_> {
                     outcome,
                     HitOutcome::Damaged { .. } | HitOutcome::SubstituteDamaged { .. }
                 )
-                && (self.rules.hits.ohko_line == crate::rules::OhkoLine::EveryHit
+                && (self.rules.hits.ohko_line == OhkoLine::EveryHit
                     || matches!(outcome, HitOutcome::SubstituteDamaged { broken: true, .. })
                     || self.state.pokemon(target).is_none_or(|p| p.is_fainted()))
             {
@@ -574,7 +573,7 @@ impl MovePipeline<'_> {
     /// Sleep Talk) — Gen 2-3: the action's own move, at the head of the chain (Sleep Talk's
     /// Metronome's Bone Rush, `HitRules::sleep_check_reads_the_chosen_move`, issues.md I203).
     fn called_by_sleep_usable(&self) -> bool {
-        let sleep_usable = |caller: crate::ids::MoveId| {
+        let sleep_usable = |caller: MoveId| {
             self.dex
                 .move_by_id(caller)
                 .is_some_and(|caller| caller.flags.sleep_usable)
@@ -586,8 +585,8 @@ impl MovePipeline<'_> {
                 return sleep_usable(action_move);
             }
             match call.source {
-                crate::state::CallSource::Move(caller) => sleep_usable(caller),
-                crate::state::CallSource::Ability(_) => false,
+                CallSource::Move(caller) => sleep_usable(caller),
+                CallSource::Ability(_) => false,
             }
         })
     }
@@ -601,7 +600,7 @@ impl MovePipeline<'_> {
         move_def: &ResolvedMove,
     ) {
         let Some(handler) = self.state.pokemon(actor).and_then(|pokemon| {
-            crate::engine::ability_handler(self.state, self.rules, pokemon, |b| {
+            engine::ability_handler(self.state, self.rules, pokemon, |b| {
                 b.source_try_primary_hit
             })
         }) else {
@@ -622,14 +621,14 @@ impl MovePipeline<'_> {
     /// nor does Bide's release: Bide used its gem as it started (`BattleContext::start_bide`,
     /// R-M11-217).
     pub(super) fn use_gem(&mut self, actor: PokemonId, target: PokemonId, move_def: &ResolvedMove) {
-        let Some(item) = crate::engine::held_item_id(self.state, self.rules, actor) else {
+        let Some(item) = engine::held_item_id(self.state, self.rules, actor) else {
             return;
         };
         if target == actor
-            || move_def.category == crate::dex::MoveCategory::Status
+            || move_def.category == MoveCategory::Status
             || move_def.flags.pledge_combo
-            || move_def.fixed_damage == Some(crate::dex::FixedDamage::Bide)
-            || crate::engine::item_behavior(self.rules, item).gem != Some(move_def.move_type)
+            || move_def.fixed_damage == Some(FixedDamage::Bide)
+            || engine::item_behavior(self.rules, item).gem != Some(move_def.move_type)
             || self
                 .state
                 .active_position(actor, &self.rules.topology)

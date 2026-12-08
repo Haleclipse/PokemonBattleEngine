@@ -1,8 +1,9 @@
-use crate::dex::PokemonType;
-use crate::ids::{AbilityId, ItemId, PokemonId};
-use crate::rules::{EffectRules, ResolvedRules};
+use crate::dex::{PokemonType, PrimaryEffect, ResolvedMove, StatusMoveEffect};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId};
+use crate::rules::{DefrostUser, EffectRules, ResolvedRules, ThawOnHit, ThawTiming, ToxicModel};
 use crate::state::{
-    BattleState, NonVolatileStatus, RandomRequestKind, SideConditionKind, StatusState, TerrainKind,
+    BattleState, NonVolatileStatus, PokemonState, RandomRequestKind, SideConditionKind,
+    StatusState, TerrainKind, VolatileConditionKind, WeatherKind,
 };
 use crate::{effects, engine};
 
@@ -103,7 +104,7 @@ impl<'a> TrySetStatusContext<'a> {
 
     pub fn target_has_type(&self, type_: PokemonType) -> bool {
         self.state.pokemon(self.target).is_some_and(|pokemon| {
-            crate::engine::types_of(self.state, self.rules, pokemon).contains(type_)
+            engine::types_of(self.state, self.rules, pokemon).contains(type_)
         })
     }
 
@@ -122,7 +123,7 @@ impl<'a> TrySetStatusContext<'a> {
 
     /// The weather as the target has it (Showdown `effectiveWeather()`: none while suppressed,
     /// no sun or rain under a Utility Umbrella).
-    pub fn target_weather(&self) -> Option<crate::state::WeatherKind> {
+    pub fn target_weather(&self) -> Option<WeatherKind> {
         super::weather_for(self.state, self.rules, self.target)
     }
 
@@ -193,11 +194,7 @@ pub(crate) fn apply_status_with_move(
 /// The side whose doing a status from `source` is (Showdown `setStatus`'s `source`): the
 /// Pokémon's whose move, ability or item it is; a foe's for a hazard (Toxic Spikes poisons
 /// with `side.foe.active[0]` as its source); none for the weather, a terrain or a rule.
-fn inflicter_side(
-    state: &BattleState,
-    source: EffectSource,
-    target: PokemonId,
-) -> Option<crate::ids::SideId> {
+fn inflicter_side(state: &BattleState, source: EffectSource, target: PokemonId) -> Option<SideId> {
     match source {
         EffectSource::SideCondition(_) => state.pokemon(target).map(|pokemon| pokemon.side.other()),
         _ => source
@@ -242,7 +239,7 @@ pub(crate) struct SetStatusHow {
     /// Showdown `setStatus` (Rest): another status is replaced rather than refusing the new one.
     pub replace: bool,
     /// The side whose doing the status is (`inflicter_side`).
-    pub inflicted_by: Option<crate::ids::SideId>,
+    pub inflicted_by: Option<SideId>,
     /// `TrySetStatusContext::carried`.
     pub carried: bool,
     /// Set with a move with no secondary effect for its effect, the source not the move's
@@ -365,9 +362,7 @@ pub(crate) fn set_status(
                     speed(uproarer),
                     2,
                     StatusBlockReason::Uproar,
-                    Some(EffectSource::Volatile(
-                        crate::state::VolatileConditionKind::Uproar,
-                    )),
+                    Some(EffectSource::Volatile(VolatileConditionKind::Uproar)),
                 ));
             }
         }
@@ -418,7 +413,7 @@ pub(crate) fn set_status(
             || matches!(
                 source,
                 EffectSource::Move {
-                    move_id: crate::ids::MoveId::PSYCHO_SHIFT | crate::ids::MoveId::REST,
+                    move_id: MoveId::PSYCHO_SHIFT | MoveId::REST,
                     ..
                 }
             );
@@ -426,10 +421,7 @@ pub(crate) fn set_status(
         // effect carries or Yawn's sleep; Electric Terrain's for Yawn's sleep or a move with no
         // secondary effect.
         if let Some(terrain) = terrain_prevention(&ctx) {
-            let yawn = matches!(
-                source,
-                EffectSource::Volatile(crate::state::VolatileConditionKind::Yawn)
-            );
+            let yawn = matches!(source, EffectSource::Volatile(VolatileConditionKind::Yawn));
             let shown = yawn || ctx.carried() || (terrain == TerrainKind::Electric && plain_move);
             return blocked_shown(
                 trace,
@@ -496,14 +488,14 @@ pub(crate) fn set_status(
     });
     // Gen 2 Toxic (`tox` `onStart`): the `residualdmg` counter starts (over) at 0.
     if status == NonVolatileStatus::Toxic
-        && rules.status.toxic_model == crate::rules::ToxicModel::ResidualVolatile
+        && rules.status.toxic_model == ToxicModel::ResidualVolatile
         && state
             .pokemon_mut(target)
             .is_some_and(|p| p.volatiles.start_residual_damage())
     {
         trace.push(TraceEvent::VolatileStarted {
             target,
-            kind: crate::state::VolatileConditionKind::ResidualDamage,
+            kind: VolatileConditionKind::ResidualDamage,
         });
     }
 
@@ -511,7 +503,7 @@ pub(crate) fn set_status(
     // the status is now visible in BattleState.
     let ability = state
         .pokemon(target)
-        .and_then(|pokemon| crate::engine::ability_running(state, rules, pokemon));
+        .and_then(|pokemon| engine::ability_running(state, rules, pokemon));
     let item = super::held_item_id(state, rules, target);
     let mut ctx = BattleContext::new(state, rules, trace);
     // `frz`'s `onStart`: a frozen Shaymin-Sky is a Shaymin again, for good (DESIGN.md §43.2).
@@ -522,7 +514,7 @@ pub(crate) fn set_status(
     if rules.conditions.retaliation.bide.ends_on_sleep_or_freeze
         && matches!(status, NonVolatileStatus::Sleep | NonVolatileStatus::Freeze)
     {
-        ctx.end_volatile(target, crate::state::VolatileConditionKind::Bide);
+        ctx.end_volatile(target, VolatileConditionKind::Bide);
     }
     // Gen 3 (pokeemerald `SetMoveEffect`'s `CancelMultiTurnMoves`): an uproar's holder put to
     // sleep (a Soundproof one) or frozen loses it at once.
@@ -672,7 +664,7 @@ pub fn status_type_immune(
     let has_type = |type_: PokemonType| {
         state
             .pokemon(target)
-            .is_some_and(|pokemon| crate::engine::types_of(state, rules, pokemon).contains(type_))
+            .is_some_and(|pokemon| engine::types_of(state, rules, pokemon).contains(type_))
     };
     let immunities = rules.status;
     match status {
@@ -720,7 +712,7 @@ fn clause_refuses(
     rules: &ResolvedRules,
     target: PokemonId,
     status: NonVolatileStatus,
-    inflicted_by: Option<crate::ids::SideId>,
+    inflicted_by: Option<SideId>,
 ) -> Option<StatusBlockReason> {
     let clauses = rules.clauses;
     let side = state.pokemon(target)?.side;
@@ -748,58 +740,55 @@ fn clause_refuses(
 /// Showdown `status === 'slp' || hasAbility('comatose')`: asleep, or counted as asleep
 /// (Comatose) by the moves that ask.
 pub fn counts_as_asleep(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    pokemon: &crate::state::PokemonState,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: &PokemonState,
 ) -> bool {
-    pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
+    pokemon.has_status(NonVolatileStatus::Sleep)
         || engine::ability_handler(state, rules, pokemon, |b| b.counts_as_asleep)
 }
 
 /// Gen 1's Hyper Beam sleep bug (`ConditionRules::recharge_sleep_bug`): a sleep move aimed at a
 /// Pokémon that still owes its recharge turn.
 pub(crate) fn recharge_sleep_bug(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    target: crate::ids::PokemonId,
-    move_def: &crate::dex::ResolvedMove,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    target: PokemonId,
+    move_def: &ResolvedMove,
 ) -> bool {
     rules.conditions.recharge_sleep_bug
         && matches!(
             move_def.primary_effect,
-            crate::dex::PrimaryEffect::Status(crate::dex::StatusMoveEffect::SetStatus(
-                crate::state::NonVolatileStatus::Sleep
-            ))
+            PrimaryEffect::Status(StatusMoveEffect::SetStatus(NonVolatileStatus::Sleep))
         )
-        && state.pokemon(target).is_some_and(|p| {
-            p.volatiles
-                .contains(crate::state::VolatileConditionKind::MustRecharge)
-        })
+        && state
+            .pokemon(target)
+            .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::MustRecharge))
 }
 
 /// Whether a frozen user of `move_def` rolls to thaw at BeforeMove: Gen 3+ do (Gen 2 in the
 /// residual instead), except with a `defrost` move from Gen 5 (`defrost_move_for`). Shared
 /// with the replay driver.
 pub fn freeze_thaw_rolls(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    user: crate::ids::PokemonId,
-    move_def: &crate::dex::ResolvedMove,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    user: PokemonId,
+    move_def: &ResolvedMove,
 ) -> bool {
     let lifecycle = rules.status.lifecycle;
-    lifecycle.thaw_timing == crate::rules::ThawTiming::BeforeMove
+    lifecycle.thaw_timing == ThawTiming::BeforeMove
         && !(defrost_move_for(state, rules, user, move_def)
-            && lifecycle.defrost_user == crate::rules::DefrostUser::SkipsRoll)
+            && lifecycle.defrost_user == DefrostUser::SkipsRoll)
 }
 
 /// Whether `move_def` is a `defrost` move for its frozen `user` (Showdown `frz.onBeforeMove`):
 /// one that burns up its user's type (Burn Up) is not for a user without that type, which rolls
 /// to thaw as for any other move (`!(move.id === 'burnup' && !pokemon.hasType('Fire'))`).
 pub fn defrost_move_for(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    user: crate::ids::PokemonId,
-    move_def: &crate::dex::ResolvedMove,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    user: PokemonId,
+    move_def: &ResolvedMove,
 ) -> bool {
     move_def.flags.defrost
         && move_def.behavior.burns_up.is_none_or(|type_| {
@@ -812,30 +801,30 @@ pub fn defrost_move_for(
 /// Whether `move_def` thaws a frozen target it hits on the HP (DESIGN.md §22.6): Gen 3+ a
 /// damaging Fire move or a `thawsTarget` one, Gen 1-2 one whose secondary is a burn.
 pub fn thaws_target_on_hit(
-    rules: &crate::rules::ResolvedRules,
-    move_def: &crate::dex::ResolvedMove,
-    picked: Option<crate::state::NonVolatileStatus>,
+    rules: &ResolvedRules,
+    move_def: &ResolvedMove,
+    picked: Option<NonVolatileStatus>,
 ) -> bool {
     use crate::dex::{MoveCategory, SecondaryEffect};
     match rules.status.lifecycle.thaw_on_hit {
-        crate::rules::ThawOnHit::FireDamage => {
+        ThawOnHit::FireDamage => {
             move_def.thaws_target
-                || (move_def.move_type == crate::dex::PokemonType::Fire
+                || (move_def.move_type == PokemonType::Fire
                     && move_def.category != MoveCategory::Status)
         }
-        crate::rules::ThawOnHit::FireDamageButHiddenPower => {
-            move_def.move_type == crate::dex::PokemonType::Fire
+        ThawOnHit::FireDamageButHiddenPower => {
+            move_def.move_type == PokemonType::Fire
                 && move_def.category != MoveCategory::Status
-                && move_def.id != crate::ids::MoveId::HIDDEN_POWER
+                && move_def.id != MoveId::HIDDEN_POWER
         }
         // Gen 2 `frz.onAfterMoveSecondary`: a burn secondary, or Tri Attack's `statusRoll`
         // drawn as a burn (`picked`), whether or not the secondary landed.
-        crate::rules::ThawOnHit::BurnSecondary => {
+        ThawOnHit::BurnSecondary => {
             matches!(
                 move_def.secondaries.as_slice(),
                 [secondary] if secondary.effect
-                    == SecondaryEffect::Status(crate::state::NonVolatileStatus::Burn)
-            ) || picked == Some(crate::state::NonVolatileStatus::Burn)
+                    == SecondaryEffect::Status(NonVolatileStatus::Burn)
+            ) || picked == Some(NonVolatileStatus::Burn)
         }
     }
 }

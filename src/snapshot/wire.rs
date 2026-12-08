@@ -12,7 +12,6 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::inline_vec::{InlineItem, InlineVec};
-
 use crate::{
     AbilityId, ActionChoice, BattleOutcome, BattlePhase, DeclaredTarget, FieldConditionKind,
     Gender, ItemId, MechanicChoice, MoveId, MoveSlot, NonVolatileStatus, PokemonId, PokemonType,
@@ -162,7 +161,7 @@ macro_rules! wire_serde {
 wire_serde!(bool, u8, u16, u32, i8, i16, i32, usize, String);
 // Internal types beside a stable one in a tuple (`Vec<(PokemonId, Sighting)>`): their own serde
 // form, derived.
-wire_serde!(crate::state::Sighting, crate::state::Revealed);
+wire_serde!(Sighting, Revealed);
 
 /// An id: its number.
 macro_rules! wire_id {
@@ -511,6 +510,8 @@ macro_rules! wire_remote {
         }
     };
 }
+use crate::state::Revealed;
+use crate::state::Sighting;
 pub(crate) use wire_remote;
 
 #[derive(Serialize, Deserialize)]

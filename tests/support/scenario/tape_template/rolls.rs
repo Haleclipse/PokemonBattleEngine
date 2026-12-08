@@ -4,7 +4,7 @@
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::engine::{BattleSnapshot, EngineStep, SideChoice, TraceEvent};
 use pokemon_battle_engine::ids::PokemonId;
-use pokemon_battle_engine::state::{RandomOverride, RandomRequestKind};
+use pokemon_battle_engine::state::{RandomOverride, RandomOverrideValue, RandomRequestKind};
 
 /// What `search_rolls` found for one action.
 pub(in crate::support::scenario) struct RollSearch {
@@ -65,7 +65,7 @@ pub(in crate::support::scenario) fn open_psywave_level(
     match entry {
         Some(RandomOverride {
             kind: RandomRequestKind::DamageRoll,
-            value: pokemon_battle_engine::state::RandomOverrideValue::Range(value),
+            value: RandomOverrideValue::Range(value),
             optional: false,
         }) if *value > OPEN_PSYWAVE => u8::try_from(value - OPEN_PSYWAVE).ok(),
         _ => None,

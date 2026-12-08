@@ -5,6 +5,7 @@ use crate::effects::moves::BasePower;
 use crate::engine::damage::{CriticalHit, DamageAmount, DamageBreakdown};
 use crate::engine::move_pipeline::pipeline::MovePipeline;
 use crate::engine::trace::TraceEvent;
+use crate::engine::{DefensiveStat, OffensiveStat};
 use crate::ids::PokemonId;
 use crate::rules::Fraction;
 
@@ -33,8 +34,8 @@ impl<'a> MovePipeline<'a> {
         });
         DamageBreakdown {
             base_power: BasePower(0),
-            offense: crate::engine::OffensiveStat(0),
-            defense: crate::engine::DefensiveStat(1),
+            offense: OffensiveStat(0),
+            defense: DefensiveStat(1),
             base_damage: amount,
             spread_applied: false,
             critical: CriticalHit(false),

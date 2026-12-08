@@ -5,11 +5,15 @@
 //! names through the generation's dex and applies the stat formula. Battles never see a set;
 //! they hold the resulting `PokemonState`.
 
-use crate::dex::{BaseStats, ResolvedDex};
-use crate::ids::{AbilityId, PokemonId, SideId};
-use crate::spec::Generation;
-use crate::state::{BattleStats, Gender, MoveSlotState, PokemonState, Stat};
 use serde::{Deserialize, Serialize};
+
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId, SpeciesId};
+use crate::spec::Generation;
+use crate::state::{
+    BattleStats, Forme, Gender, MAX_MOVES, MoveSlotState, MoveSlots, PokemonState, Stat,
+};
+
+use super::{BaseStats, FormeKind, PokemonType, ResolvedDex, ResolvedMove, ResolvedSpecies};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Nature {
@@ -178,13 +182,13 @@ pub struct PokemonSet {
     pub gender: Option<Gender>,
     /// Showdown `set.teraType`: the type Terastallization gives. `None` = the species' first
     /// type (`terastallize`: `set.teraType || types[0]`). Gen 9 only.
-    pub tera_type: Option<crate::dex::PokemonType>,
+    pub tera_type: Option<PokemonType>,
     /// Showdown `set.dynamaxLevel` (Q5, DESIGN.md §44.5): 0-10, 10 when the set names none.
     pub dynamax_level: u8,
     /// Showdown `set.hpType`: Hidden Power's type when the set names one (Gen 7+ Hyper
     /// Training keeps it whatever the IVs; a `Hidden Power Fire` move names it too); `None` =
     /// the type the IVs give.
-    pub hp_type: Option<crate::dex::PokemonType>,
+    pub hp_type: Option<PokemonType>,
 }
 
 impl PokemonSet {
@@ -304,7 +308,7 @@ fn legacy_hp_iv(ivs: StatSpread) -> u8 {
 /// Struggle, Revival Blessing) is not exported yet: those moves are not implemented.
 /// A move's max PP with the set's three PP Ups (Showdown `calculatePP`; none for a move
 /// that takes none).
-pub fn pp_with_ups(generation: Generation, move_def: &crate::dex::ResolvedMove) -> u8 {
+pub fn pp_with_ups(generation: Generation, move_def: &ResolvedMove) -> u8 {
     let pp = move_def.max_pp;
     if move_def.behavior.no_pp_boosts {
         return pp;
@@ -331,7 +335,7 @@ pub fn build_pokemon(
     if set.moves.is_empty() {
         return Err(SetError::NoMoves);
     }
-    if set.moves.len() > crate::state::MAX_MOVES {
+    if set.moves.len() > MAX_MOVES {
         return Err(SetError::TooManyMoves(set.moves.len()));
     }
     let species = dex
@@ -365,7 +369,7 @@ pub fn build_pokemon(
                 .map(|m| MoveSlotState::new(m.id, pp_with_ups(dex.generation, m)))
                 .ok_or_else(|| SetError::UnknownMove(name.clone()))
         })
-        .collect::<Result<crate::state::MoveSlots, _>>()?;
+        .collect::<Result<MoveSlots, _>>()?;
 
     let (max_hp, stats) = calculate_stats(
         dex.generation,
@@ -413,9 +417,9 @@ pub fn build_pokemon(
 /// gives it (DESIGN.md §43.1): what a forme change switches to.
 fn formes(
     dex: &ResolvedDex,
-    species: &crate::dex::ResolvedSpecies,
+    species: &ResolvedSpecies,
     set: &PokemonSet,
-) -> std::sync::Arc<[crate::state::Forme]> {
+) -> std::sync::Arc<[Forme]> {
     dex.formes_of(species.id)
         .map(|forme| {
             let (max_hp, stats) = calculate_stats(
@@ -426,7 +430,7 @@ fn formes(
                 set.evs,
                 set.ivs,
             );
-            crate::state::Forme {
+            Forme {
                 species: forme.id,
                 types: forme.types,
                 stats,
@@ -437,7 +441,7 @@ fn formes(
                     .as_deref()
                     .and_then(|name| dex.species_by_name(name))
                     .map(|from| from.id),
-                mega: forme.forme_kind == crate::dex::FormeKind::Mega,
+                mega: forme.forme_kind == FormeKind::Mega,
                 required_move: forme.required_move,
             }
         })
@@ -449,12 +453,12 @@ fn formes(
 /// base's, never a forme the Pokémon is already in.
 fn can_mega_evolve(
     dex: &ResolvedDex,
-    pokemon: &crate::state::PokemonState,
+    pokemon: &PokemonState,
     set: &PokemonSet,
-) -> Option<crate::ids::SpeciesId> {
+) -> Option<SpeciesId> {
     let held = set.item.as_deref().and_then(|name| dex.item_by_name(name));
     let z_crystal = held.is_some_and(|item| item.z_crystal.is_some());
-    let knows = |move_id: crate::ids::MoveId| {
+    let knows = |move_id: MoveId| {
         set.moves.iter().any(|name| {
             dex.move_by_name(name)
                 .is_some_and(|move_def| move_def.id == move_id)
@@ -478,16 +482,15 @@ fn can_mega_evolve(
 /// Showdown `canUltraBurst`: Necrozma's two winged formes holding the Ultranecrozium Z.
 fn can_ultra_burst(
     dex: &ResolvedDex,
-    pokemon: &crate::state::PokemonState,
+    pokemon: &PokemonState,
     set: &PokemonSet,
-) -> Option<crate::ids::SpeciesId> {
+) -> Option<SpeciesId> {
     let held = set.item.as_deref().and_then(|name| dex.item_by_name(name));
-    if !held.is_some_and(|item| item.id == crate::ids::ItemId::ULTRANECROZIUM_Z) {
+    if !held.is_some_and(|item| item.id == ItemId::ULTRANECROZIUM_Z) {
         return None;
     }
     let winged = pokemon.set_species.is_some_and(|species| {
-        species == crate::ids::SpeciesId::NECROZMA_DUSK_MANE
-            || species == crate::ids::SpeciesId::NECROZMA_DAWN_WINGS
+        species == SpeciesId::NECROZMA_DUSK_MANE || species == SpeciesId::NECROZMA_DAWN_WINGS
     });
     if !winged {
         return None;
@@ -495,13 +498,13 @@ fn can_ultra_burst(
     pokemon
         .formes
         .iter()
-        .find(|forme| forme.species == crate::ids::SpeciesId::NECROZMA_ULTRA)
+        .find(|forme| forme.species == SpeciesId::NECROZMA_ULTRA)
         .map(|forme| forme.species)
 }
 
 /// Hidden Power's type and power from IVs (Showdown `getHiddenPower`): Gen 2 from the DVs
 /// (IV / 2), Gen 3+ from each IV's low bits (power 30-70; the move itself fixes 60 from Gen 6).
-pub fn hidden_power(generation: Generation, ivs: StatSpread) -> (crate::dex::PokemonType, u8) {
+pub fn hidden_power(generation: Generation, ivs: StatSpread) -> (PokemonType, u8) {
     use crate::dex::PokemonType as T;
     const TYPES: [T; 16] = [
         T::Fighting,

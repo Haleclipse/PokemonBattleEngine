@@ -1,12 +1,13 @@
 //! The switch out (`SwitchOut`, the ability's `End`) and the cleanup of what leaves with the
 //! Pokémon.
 
-use crate::effects;
+use crate::engine::AbilityEndCause;
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::context::BattleContext;
 use crate::engine::trace::TraceEvent;
 use crate::ids::PokemonId;
-use crate::state::{NonVolatileStatus, StatStages};
+use crate::state::{NonVolatileStatus, Sighting, StatStages};
+use crate::{effects, engine};
 
 impl BattleEngine {
     /// The Pokémon observers see in `pokemon`: itself, or the disguise its Illusion shows.
@@ -34,7 +35,7 @@ impl BattleEngine {
         // What observers last see of it, before its `SwitchOut` (Regenerator heals unseen).
         let seen_as = self.seen_as(source);
         let shown = self.state.pokemon(seen_as).unwrap_or(pokemon);
-        let sighting = crate::state::Sighting {
+        let sighting = Sighting {
             hp: pokemon.hp,
             max_hp: pokemon.max_hp,
             status: pokemon.status.as_ref().map(|status| status.kind),
@@ -52,10 +53,10 @@ impl BattleEngine {
         let Some(pokemon) = self.state.pokemon(source) else {
             return;
         };
-        let behavior = crate::engine::ability_handlers(&self.state, &self.rules, pokemon);
+        let behavior = engine::ability_handlers(&self.state, &self.rules, pokemon);
         let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
         effects::abilities::switch_out(&mut ctx, behavior, source);
-        ctx.end_ability(source, crate::engine::AbilityEndCause::Leaving);
+        ctx.end_ability(source, AbilityEndCause::Leaving);
     }
 
     pub(in crate::engine::battle) fn clear_on_switch(&mut self, pokemon_id: PokemonId) {

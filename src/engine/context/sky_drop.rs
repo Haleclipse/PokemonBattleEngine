@@ -4,11 +4,11 @@
 //! in the air, the target cannot move, switch or be dragged out, and the user cannot be dragged
 //! out either.
 
+use crate::engine::TraceEvent;
 use crate::ids::{MoveId, PokemonId, PositionId};
-use crate::state::VolatileConditionKind;
+use crate::state::{BattleState, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::TraceEvent;
 
 impl<'a> BattleContext<'a> {
     /// The charging turn's `onTryHit` that went through: `user` carries `target` up (`-prepare`;
@@ -80,7 +80,7 @@ impl<'a> BattleContext<'a> {
 
 /// Whether Sky Drop holds `pokemon` in the air, as its user or as the Pokémon carried up
 /// (Showdown `isSkyDropped`, and the user's `skydrop` volatile).
-pub fn sky_dropped(state: &crate::state::BattleState, pokemon: PokemonId) -> bool {
+pub fn sky_dropped(state: &BattleState, pokemon: PokemonId) -> bool {
     state.pokemon(pokemon).is_some_and(|p| {
         p.volatiles.contains(VolatileConditionKind::SkyDrop)
             || p.volatiles.contains(VolatileConditionKind::SkyDropped)

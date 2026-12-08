@@ -2,7 +2,10 @@
 //! (`Hits`), and a target's sequence as it is settled before its hits (`Sequence`).
 
 use pokemon_battle_engine::dex::{MultiHit, ResolvedMove};
+use pokemon_battle_engine::engine;
+use pokemon_battle_engine::engine::CriticalRoll;
 use pokemon_battle_engine::ids::PokemonId;
+use pokemon_battle_engine::rules::CrashDamage;
 use pokemon_battle_engine::state::{BattleState, RandomOverride, RandomRequestKind};
 
 use crate::support::scenario::plan::{
@@ -135,20 +138,15 @@ pub(super) fn plan_hits(
     // the move's type computes nothing.
     let first_target = targets.iter().find_map(|(target, _)| *target);
     if oracle.crashed
-        && matches!(
-            rules.hits().crash,
-            pokemon_battle_engine::rules::CrashDamage::ShareOfDamage { .. }
-        )
+        && matches!(rules.hits().crash, CrashDamage::ShareOfDamage { .. })
         && let Some(target) = first_target
-        && pokemon_battle_engine::engine::type_immunity(state, rules, target, move_def)
+        && engine::type_immunity(state, rules, target, move_def)
             .1
             .is_none()
     {
         if matches!(
-            pokemon_battle_engine::engine::critical_roll(
-                in_move, rules, dex, actor, target, move_def
-            ),
-            pokemon_battle_engine::engine::CriticalRoll::Chance(..)
+            engine::critical_roll(in_move, rules, dex, actor, target, move_def),
+            CriticalRoll::Chance(..)
         ) {
             tape.push(Some(
                 RandomOverride::bool(RandomRequestKind::Critical, false).optional(),
@@ -208,9 +206,9 @@ fn plan_target(
     // the engine has it (`checkMoveMakesContact`: an attacker's Protective Pads take
     // the contact away, R-M8-153).
     let contact_reaction = target.is_some_and(|id| {
-        pokemon_battle_engine::engine::move_makes_contact(state, rules, actor, move_def)
+        engine::move_makes_contact(state, rules, actor, move_def)
             && state.pokemon(id).is_some_and(|p| {
-                pokemon_battle_engine::engine::ability_handlers(state, rules, p)
+                engine::ability_handlers(state, rules, p)
                     .contact_status
                     .is_some()
             })
@@ -236,13 +234,7 @@ fn plan_target(
             // A miss spent the check too: Micle Berry's `-enditem` comes before the
             // `-miss`, and the next target rolls the plain accuracy (R-M11-215).
             if let Some(id) = target {
-                pokemon_battle_engine::engine::spend_accuracy_check(
-                    &mut hits.accuracy_state,
-                    rules,
-                    actor,
-                    *id,
-                    move_def,
-                );
+                engine::spend_accuracy_check(&mut hits.accuracy_state, rules, actor, *id, move_def);
             }
             if *fate == TargetFate::Miss {
                 return;
@@ -254,10 +246,9 @@ fn plan_target(
         .behavior
         .random_power
         .map(|random| random.effect(drawn_value(random, oracle, behind_substitute(state, fates))));
-    if target.is_some_and(|id| {
-        pokemon_battle_engine::engine::heals_instead(state, rules, actor, id, move_def, drawn)
-            .is_some()
-    }) {
+    if target
+        .is_some_and(|id| engine::heals_instead(state, rules, actor, id, move_def, drawn).is_some())
+    {
         return;
     }
     if let MultiHit::Range { min, .. } = move_def.multi_hit {
@@ -271,27 +262,22 @@ fn plan_target(
     // A power of nothing (Gen 2-4 Beat Up without members, a Frustration of full
     // happiness in Gen 2) stops before the hit: no critical hit, no roll, no
     // secondary (not even an item's flinch).
-    if target.is_some_and(|id| {
-        pokemon_battle_engine::engine::zero_power_does_nothing(
-            in_move, rules, dex, actor, id, move_def,
-        )
-    }) {
+    if target
+        .is_some_and(|id| engine::zero_power_does_nothing(in_move, rules, dex, actor, id, move_def))
+    {
         return;
     }
     // Fixed damage and one-hit KOs roll neither a critical hit nor damage; the
     // engine says whether a critical-hit decision is drawn (`willCrit`, a ratio of 0,
     // Gen 1 without a species ask nothing).
     let formula = target.is_none_or(|id| {
-        pokemon_battle_engine::engine::fixed_damage(state, rules, actor, id, move_def).is_none()
-            && pokemon_battle_engine::engine::binding_damage(state, rules, actor, id, move_def)
-                .is_none()
+        engine::fixed_damage(state, rules, actor, id, move_def).is_none()
+            && engine::binding_damage(state, rules, actor, id, move_def).is_none()
             && move_def.fixed_damage.is_none()
-            && !pokemon_battle_engine::engine::zero_power_does_nothing(
-                in_move, rules, dex, actor, id, move_def,
-            )
+            && !engine::zero_power_does_nothing(in_move, rules, dex, actor, id, move_def)
     });
     let crit_rolled = matches!(
-        pokemon_battle_engine::engine::critical_roll(
+        engine::critical_roll(
             in_move,
             rules,
             dex,
@@ -299,14 +285,14 @@ fn plan_target(
             target.unwrap_or(actor),
             move_def
         ),
-        pokemon_battle_engine::engine::CriticalRoll::Chance(..)
+        CriticalRoll::Chance(..)
     );
     // The hits the sequence was decided to have (Beat Up: one per member, as the
     // engine fixes them when the move starts); Gen 1 plans its one damage roll on
     // the first hit and its secondaries with it, as of the hit that rolls them.
     let planned = match move_def.multi_hit {
         _ if move_def.behavior.beat_up => {
-            pokemon_battle_engine::engine::beat_up_members(in_move, rules, actor).len() as u16
+            engine::beat_up_members(in_move, rules, actor).len() as u16
         }
         MultiHit::Single => 1,
         MultiHit::Fixed(count) => u16::from(count),

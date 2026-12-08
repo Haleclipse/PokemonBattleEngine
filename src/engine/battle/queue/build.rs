@@ -1,15 +1,20 @@
 //! The turn's queue built from the choices: the declared actions prepared in canonical order,
 //! ordered with their chances settled, the moves picked from the menu recorded.
 
-use crate::engine::action::{ActionOrder, ActionQueue, ActionStep, PriorityChance, QueuedAction};
+use crate::engine::action::{
+    ActionOrder, ActionQueue, ActionStep, PriorityChance, QueuedAction, SpeedOrder,
+};
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::battle::ordering::{ActionOrderPreview, PreparedAction};
 use crate::engine::battle::{binding, ordering};
 use crate::engine::choice::{ActionChoice, SideChoice};
 use crate::engine::error::BattleError;
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
-use crate::state::{FieldConditionKind, RandomRequestKind, SelectedMove, VolatileConditionKind};
+use crate::engine::{action, choice, stats};
+use crate::ids::{MoveId, PokemonId};
+use crate::state::{
+    FieldConditionKind, NonVolatileStatus, RandomRequestKind, SelectedMove, VolatileConditionKind,
+};
 
 impl BattleEngine {
     /// Declared actions in canonical order (P1 then P2, by position), as Showdown's
@@ -32,21 +37,11 @@ impl BattleEngine {
                 // As the request found it: nothing an earlier action's preparation does (its
                 // Custap Berry, its Quick Claw) touches another's moves.
                 let struggles = self.known_struggling(slot_choice.actor).unwrap_or_else(|| {
-                    crate::engine::choice::must_struggle(
-                        &self.state,
-                        &self.rules,
-                        &self.dex,
-                        slot_choice.actor,
-                    )
+                    choice::must_struggle(&self.state, &self.rules, &self.dex, slot_choice.actor)
                 });
                 debug_assert_eq!(
                     struggles,
-                    crate::engine::choice::must_struggle(
-                        &self.state,
-                        &self.rules,
-                        &self.dex,
-                        slot_choice.actor
-                    ),
+                    choice::must_struggle(&self.state, &self.rules, &self.dex, slot_choice.actor),
                     "the request's Struggle kept past a change"
                 );
                 prepared.push(self.prepare_action(slot_choice, quick_claw, struggles)?);
@@ -69,11 +64,11 @@ impl BattleEngine {
                     continue;
                 };
                 let mut selected_slot = None;
-                let selected = if pokemon.has_status(crate::state::NonVolatileStatus::Freeze)
-                    || pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
+                let selected = if pokemon.has_status(NonVolatileStatus::Freeze)
+                    || pokemon.has_status(NonVolatileStatus::Sleep)
                     || binding::held_to_a_move(pokemon)
                     // The recharge turn's `recharge` choice has no slot (R-M8-107).
-                    || crate::engine::choice::recharging(&self.state, actor)
+                    || choice::recharging(&self.state, actor)
                 {
                     continue;
                 } else if pokemon
@@ -81,13 +76,8 @@ impl BattleEngine {
                     .contains(VolatileConditionKind::PartiallyTrapped)
                 {
                     Some(SelectedMove::CannotMove)
-                } else if crate::engine::choice::must_struggle(
-                    &self.state,
-                    &self.rules,
-                    &self.dex,
-                    actor,
-                ) {
-                    Some(SelectedMove::Move(crate::ids::MoveId::STRUGGLE))
+                } else if choice::must_struggle(&self.state, &self.rules, &self.dex, actor) {
+                    Some(SelectedMove::Move(MoveId::STRUGGLE))
                 } else {
                     selected_slot = Some(slot);
                     pokemon
@@ -161,7 +151,7 @@ impl BattleEngine {
                     order: *order,
                     prioritized_by: None,
                     instructed: false,
-                    original_target: crate::engine::action::original_target(
+                    original_target: action::original_target(
                         &self.state,
                         &self.rules.topology,
                         &action.choice,
@@ -170,7 +160,7 @@ impl BattleEngine {
                 .collect();
             ActionQueue::sort_actions(
                 &mut queued,
-                crate::engine::action::SpeedOrder::of(trick_room, &self.rules.action_order),
+                SpeedOrder::of(trick_room, &self.rules.action_order),
             );
             let mut order: Vec<Vec<PokemonId>> = Vec::new();
             let mut last_key = None;
@@ -207,7 +197,7 @@ impl BattleEngine {
             );
         }
         // Showdown `commitChoices`: `updateSpeed` before the queue is sorted.
-        crate::engine::stats::update_handler_speeds(&mut self.state, &self.rules);
+        stats::update_handler_speeds(&mut self.state, &self.rules);
         let prepared = self.prepared_actions(choices, None)?;
 
         // Showdown `resolveAction`: every move action rolls its priority chances, in canonical
@@ -272,7 +262,7 @@ impl BattleEngine {
                 tie_break: order.tie_break,
             });
             let original_target =
-                crate::engine::action::original_target(&self.state, &self.rules.topology, &choice);
+                action::original_target(&self.state, &self.rules.topology, &choice);
             queue.push(QueuedAction {
                 actor,
                 choice,
@@ -284,10 +274,7 @@ impl BattleEngine {
             });
         }
 
-        queue.sort_by_speed(crate::engine::action::SpeedOrder::of(
-            trick_room,
-            &self.rules.action_order,
-        ));
+        queue.sort_by_speed(SpeedOrder::of(trick_room, &self.rules.action_order));
         Ok(queue)
     }
 }

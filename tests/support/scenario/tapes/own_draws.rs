@@ -1,10 +1,16 @@
 //! The moves with draws of their own — Magnitude, Present, Psywave, Acupressure, Conversion,
 //! Moody — and the places a called Z-Move's line may stand for.
 
-use pokemon_battle_engine::dex::{ResolvedDex, ResolvedMove};
-use pokemon_battle_engine::ids::{MoveId, PokemonId, SideId};
+use pokemon_battle_engine::dex::{PokemonType, ResolvedDex, ResolvedMove};
+use pokemon_battle_engine::effects::abilities;
+use pokemon_battle_engine::effects::moves::RandomPower;
+use pokemon_battle_engine::engine;
+use pokemon_battle_engine::engine::STAGED_STATS;
+use pokemon_battle_engine::ids::{AbilityId, MoveId, PokemonId, SideId};
 use pokemon_battle_engine::rules::{ResidualKind, ResolvedRules};
-use pokemon_battle_engine::state::{BattleState, RandomOverride, RandomRequestKind};
+use pokemon_battle_engine::state::{
+    BattleState, RandomOverride, RandomOverrideValue, RandomRequestKind, Stat, StatStages,
+};
 use serde_json::Value;
 
 use crate::support::scenario::log::who_from_text;
@@ -19,7 +25,7 @@ use crate::support::scenario::tape_template::{is_open_optional_roll, stat_change
 /// 40-power value — its 80 and 120 bands (`present_bands`) are tried when that one does not
 /// fit.
 pub(in crate::support::scenario) fn drawn_value(
-    random: pokemon_battle_engine::effects::moves::RandomPower,
+    random: RandomPower,
     oracle: &ActionOracle,
     behind_substitute: bool,
 ) -> u16 {
@@ -62,10 +68,8 @@ pub(in crate::support::scenario) fn present_bands(
     template: &[Option<RandomOverride>],
     move_def: Option<&ResolvedMove>,
 ) -> Vec<Vec<Option<RandomOverride>>> {
-    let present = move_def.is_some_and(|def| {
-        def.behavior.random_power
-            == Some(pokemon_battle_engine::effects::moves::RandomPower::Present)
-    });
+    let present =
+        move_def.is_some_and(|def| def.behavior.random_power == Some(RandomPower::Present));
     let Some(damage_roll) = template
         .iter()
         .position(|entry| entry.is_none() || is_open_optional_roll(entry))
@@ -78,9 +82,7 @@ pub(in crate::support::scenario) fn present_bands(
         return Vec::new();
     };
     if !present
-        || template[index].is_none_or(|decision| {
-            decision.value != pokemon_battle_engine::state::RandomOverrideValue::Range(2)
-        })
+        || template[index].is_none_or(|decision| decision.value != RandomOverrideValue::Range(2))
     {
         return Vec::new();
     }
@@ -135,8 +137,8 @@ pub(in crate::support::scenario) fn psywave_roll(
     substitutes: &[(PokemonId, Option<u16>)],
 ) -> u16 {
     let level = state.pokemon(actor).map_or(1, |p| p.level);
-    let (min, max) = pokemon_battle_engine::engine::psywave_range(rules, level);
-    let damage = |roll: u16| pokemon_battle_engine::engine::psywave_damage(rules, level, roll);
+    let (min, max) = engine::psywave_range(rules, level);
+    let damage = |roll: u16| engine::psywave_damage(rules, level, roll);
     // A hit on the target's Substitute commits no HP: the boundary frame's Substitute settles
     // it — broken, the smallest roll that breaks it; left standing, the roll it lost.
     if let Some(doll) = substitute_hp(state, target)
@@ -164,10 +166,8 @@ pub(in crate::support::scenario) fn psywave_roll(
 // ---------------------------------------------------------------------------------------------
 
 /// The stat a `boost:` / `unboost:` label names.
-pub(in crate::support::scenario) fn labelled_stat(
-    label: &str,
-) -> Option<pokemon_battle_engine::state::Stat> {
-    pokemon_battle_engine::engine::STAGED_STATS
+pub(in crate::support::scenario) fn labelled_stat(label: &str) -> Option<Stat> {
+    STAGED_STATS
         .into_iter()
         .find(|stat| stat_changed(label, *stat))
 }
@@ -180,7 +180,7 @@ pub(in crate::support::scenario) fn acupressure_tape(
     oracle: &ActionOracle,
 ) -> Option<Option<RandomOverride>> {
     let pokemon = state.pokemon(victim)?;
-    let candidates: Vec<_> = pokemon_battle_engine::engine::STAGED_STATS
+    let candidates: Vec<_> = STAGED_STATS
         .into_iter()
         .filter(|stat| pokemon.stages.get(*stat) < 6)
         .collect();
@@ -212,9 +212,9 @@ pub(in crate::support::scenario) fn conversion_tape(
     oracle: &ActionOracle,
 ) -> Option<Option<RandomOverride>> {
     let candidates = if move_id == MoveId::CONVERSION {
-        pokemon_battle_engine::engine::conversion_candidates(state, rules, dex, user)
+        engine::conversion_candidates(state, rules, dex, user)
     } else {
-        pokemon_battle_engine::engine::conversion2_candidates(state, rules, dex, user, target?)?
+        engine::conversion2_candidates(state, rules, dex, user, target?)?
     };
     if candidates.len() < 2 {
         return None;
@@ -223,7 +223,7 @@ pub(in crate::support::scenario) fn conversion_tape(
         .typechanges
         .iter()
         .find(|(who, _)| who_to_id(state, who) == Some(user))
-        .and_then(|(_, name)| pokemon_battle_engine::dex::PokemonType::from_name(name));
+        .and_then(|(_, name)| PokemonType::from_name(name));
     let index = shown
         .and_then(|type_| candidates.iter().position(|c| *c == type_))
         .unwrap_or(0);
@@ -247,7 +247,7 @@ pub(in crate::support::scenario) fn conversion_tape(
 pub(in crate::support::scenario) fn moody_tape(
     state: &BattleState,
     rules: &ResolvedRules,
-    dex: &pokemon_battle_engine::dex::ResolvedDex,
+    dex: &ResolvedDex,
     oracle_frame: &Value,
 ) -> Vec<(PokemonId, ResidualKind, RandomOverride)> {
     let events = oracle_frame["events"]
@@ -258,12 +258,8 @@ pub(in crate::support::scenario) fn moody_tape(
     // a Pickup holder's with the item it picked up instead. Moody's candidate lists are built
     // from the holder's stages **as its handler runs** (§20.2), so the walk below keeps the
     // residual's own `boost`/`unboost` events applied on top of the frame's state.
-    type MoodyPick = (
-        PokemonId,
-        Vec<(bool, pokemon_battle_engine::state::Stat)>,
-        pokemon_battle_engine::state::StatStages,
-    );
-    let mut live: Vec<(PokemonId, pokemon_battle_engine::state::StatStages)> = state
+    type MoodyPick = (PokemonId, Vec<(bool, Stat)>, StatStages);
+    let mut live: Vec<(PokemonId, StatStages)> = state
         .all_pokemon()
         .iter()
         .map(|pokemon| (pokemon.id(), pokemon.stages))
@@ -386,7 +382,7 @@ pub(in crate::support::scenario) fn moody_tape(
         }
     }
     let accuracy_evasion = rules.conditions().moody_draws_accuracy_evasion;
-    let stats = pokemon_battle_engine::effects::abilities::moody_stats(accuracy_evasion);
+    let stats = abilities::moody_stats(accuracy_evasion);
     // The picks in the log's order: the order the holders' residuals ran in (by their speed at
     // the time, ties already planned by `residual_tie_tape`).
     let mut tape = Vec::new();
@@ -402,14 +398,10 @@ pub(in crate::support::scenario) fn moody_tape(
             continue;
         };
         let _ = stats;
-        let raisable = pokemon_battle_engine::effects::abilities::raisable(
-            |stat| stages.get(stat),
-            accuracy_evasion,
-        );
+        let raisable = abilities::raisable(|stat| stages.get(stat), accuracy_evasion);
         // The rise and the drop, told apart by their direction (Contrary turns both around):
         // with nothing left to raise, the only change shown is the drop.
-        let contrary = pokemon_battle_engine::engine::ability_active(state, rules, pokemon)
-            == Some(pokemon_battle_engine::ids::AbilityId::CONTRARY);
+        let contrary = engine::ability_active(state, rules, pokemon) == Some(AbilityId::CONTRARY);
         let raised = named
             .iter()
             .find(|(up, _)| *up != contrary)
@@ -427,11 +419,7 @@ pub(in crate::support::scenario) fn moody_tape(
                 RandomOverride::range(RandomRequestKind::Sample, index as u16),
             ));
         }
-        let lowerable = pokemon_battle_engine::effects::abilities::lowerable(
-            |stat| stages.get(stat),
-            accuracy_evasion,
-            raised,
-        );
+        let lowerable = abilities::lowerable(|stat| stages.get(stat), accuracy_evasion, raised);
         if lowerable.len() > 1
             && let Some(index) = lowered.and_then(|l| lowerable.iter().position(|s| *s == l))
         {

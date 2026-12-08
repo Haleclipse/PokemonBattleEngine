@@ -1,8 +1,13 @@
 //! The abilities' boosts and modifiers as data (`AbilityBehavior`'s fields): what an ability
 //! multiplies, when, by how much.
 
+use crate::dex::{MoveCategory, PokemonType, Recoil, ResolvedMove};
+use crate::engine;
 use crate::ids::{AbilityId, PokemonId};
-use crate::state::NonVolatileStatus;
+use crate::rules::{Fraction, ResolvedRules};
+use crate::state::{
+    BattleState, NonVolatileStatus, PokemonState, TerrainKind, VolatileConditionKind, WeatherKind,
+};
 
 /// When an ability's boost applies to the move being used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,9 +17,9 @@ pub enum BoostWhen {
     /// The move has recoil or crash damage (Reckless: `move.recoil || move.hasCrashDamage`).
     Recoil,
     /// The move has this type (Steelworker: Steel).
-    MoveType(crate::dex::PokemonType),
+    MoveType(PokemonType),
     /// The move has this type and the holder is at a third of its max HP or below (Blaze).
-    MoveTypeInAPinch(crate::dex::PokemonType),
+    MoveTypeInAPinch(PokemonType),
     /// The holder has a major status (Guts).
     HolderStatused,
     /// The holder is at half its max HP or below (Defeatist).
@@ -24,21 +29,18 @@ pub enum BoostWhen {
     /// A special move by a burned holder (Flare Boost).
     BurnedAndSpecial,
     /// A move of one of these types in this weather (Sand Force).
-    WeatherAndTypes(
-        crate::state::WeatherKind,
-        &'static [crate::dex::PokemonType],
-    ),
+    WeatherAndTypes(WeatherKind, &'static [PokemonType]),
     /// Every other active Pokémon has moved this turn (Analytic: `queue.willMove` over
     /// `getAllActive`; one sent back to the bench before its move — Eject Button — no longer
     /// counts).
     MovesLast,
     /// A move of one of these types (Thick Fat: Fire, Ice).
-    MoveTypes(&'static [crate::dex::PokemonType]),
+    MoveTypes(&'static [PokemonType]),
     /// The Pokémon on the other end of the move has not been on the field through a turn
     /// start (Stakeout: `!defender.activeTurns`).
     OpponentEnteredThisTurn,
     /// In this weather (Orichalcum Pulse: sun).
-    Weather(crate::state::WeatherKind),
+    Weather(WeatherKind),
     /// Plus / Minus: an active Pokémon with `other` (or, from Gen 5, with either) —
     /// `DamageRules::plus_minus` says whose.
     PlusMinus { other: AbilityId },
@@ -54,7 +56,7 @@ pub enum BoostWhen {
     /// Always (Fur Coat).
     Always,
     /// In this terrain (Hadron Engine: Electric, Grass Pelt: Grassy; Showdown `isTerrain`).
-    Terrain(crate::state::TerrainKind),
+    Terrain(TerrainKind),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,12 +80,12 @@ pub struct SpeedBoost {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpeedWhen {
     /// Surge Surfer: Electric Terrain (`isTerrain`).
-    Terrain(crate::state::TerrainKind),
+    Terrain(TerrainKind),
     /// Slow Start: its countdown is running (`AbilityState::slow_start`).
     SlowStart,
     /// Chlorophyll, Swift Swim, Sand Rush, Slush Rush: this weather as the holder sees it
     /// (`engine::weather_for`; Utility Umbrella only hides sun and rain).
-    Weather(crate::state::WeatherKind),
+    Weather(WeatherKind),
     /// Quick Feet: the holder has a status (`pokemon.status`) — whose paralysis then leaves its
     /// Speed alone (`engine::stats::effective_speed`).
     Status,
@@ -93,15 +95,15 @@ impl SpeedBoost {
     /// The modifier for `holder` when it applies.
     pub fn modifier_for(
         &self,
-        state: &crate::state::BattleState,
-        rules: &crate::rules::ResolvedRules,
+        state: &BattleState,
+        rules: &ResolvedRules,
         holder: PokemonId,
     ) -> Option<u32> {
         let applies = match self.when {
             SpeedWhen::Terrain(terrain) => state.field.terrain.map(|t| t.kind) == Some(terrain),
             SpeedWhen::SlowStart => slow_start_running(state, holder),
             SpeedWhen::Weather(weather) => {
-                crate::engine::weather_for(state, rules, holder) == Some(weather)
+                engine::weather_for(state, rules, holder) == Some(weather)
             }
             SpeedWhen::Status => state.pokemon(holder).is_some_and(|p| p.status.is_some()),
         };
@@ -115,7 +117,7 @@ impl SpeedBoost {
 /// Body and Gen 4 Hydration the weather's id, the same for them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeatherReaction {
-    pub weather: crate::state::WeatherKind,
+    pub weather: WeatherKind,
     pub effect: WeatherEffect,
 }
 
@@ -173,7 +175,7 @@ impl AccuracyModifier {
     }
 
     /// The Gen 3-4 percentage.
-    pub fn percent(self, rules: &crate::rules::ResolvedRules) -> u32 {
+    pub fn percent(self, rules: &ResolvedRules) -> u32 {
         match self.percent {
             AccuracyPercent::Fixed(percent) => percent,
             AccuracyPercent::LaxIncense => rules.hits.lax_incense_percent,
@@ -212,7 +214,7 @@ pub enum AccuracyWhen {
     /// (`HitRules::physical_accuracy_by_type`).
     Physical,
     /// In this weather (Sand Veil, Snow Cloak).
-    Weather(crate::state::WeatherKind),
+    Weather(WeatherKind),
     /// The holder is confused (Tangled Feet).
     HolderConfused,
     /// The holder's opponent has already moved this turn (Zoom Lens: Showdown
@@ -231,25 +233,22 @@ impl AccuracyBoost {
     /// `opponent`, when it applies.
     pub fn modifier_for(
         &self,
-        state: &crate::state::BattleState,
-        rules: &crate::rules::ResolvedRules,
+        state: &BattleState,
+        rules: &ResolvedRules,
         holder: PokemonId,
         opponent: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
+        move_def: &ResolvedMove,
     ) -> Option<AccuracyModifier> {
         let applies = match self.when {
             AccuracyWhen::Always => true,
             AccuracyWhen::Physical if rules.hits.physical_accuracy_by_type => {
                 move_def.move_type.physical_before_split()
             }
-            AccuracyWhen::Physical => move_def.category == crate::dex::MoveCategory::Physical,
-            AccuracyWhen::Weather(weather) => {
-                crate::engine::field_weather(state, rules) == Some(weather)
-            }
-            AccuracyWhen::HolderConfused => state.pokemon(holder).is_some_and(|p| {
-                p.volatiles
-                    .contains(crate::state::VolatileConditionKind::Confusion)
-            }),
+            AccuracyWhen::Physical => move_def.category == MoveCategory::Physical,
+            AccuracyWhen::Weather(weather) => engine::field_weather(state, rules) == Some(weather),
+            AccuracyWhen::HolderConfused => state
+                .pokemon(holder)
+                .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Confusion)),
             AccuracyWhen::OpponentMoved => !state.will_move(opponent),
         };
         applies.then_some(self.modifier)
@@ -275,21 +274,19 @@ impl DamageTaken {
     /// The 4096-based modifier on a hit by `move_def`, if any.
     pub fn modifier(
         self,
-        holder: &crate::state::PokemonState,
-        move_def: &crate::dex::ResolvedMove,
-        type_effectiveness: crate::rules::Fraction,
+        holder: &PokemonState,
+        move_def: &ResolvedMove,
+        type_effectiveness: Fraction,
     ) -> Option<u32> {
         match self {
             Self::SuperEffective => {
                 (type_effectiveness.numerator > type_effectiveness.denominator).then_some(3072)
             }
             Self::FullHp => (holder.hp >= holder.max_hp).then_some(2048),
-            Self::Special => {
-                (move_def.category == crate::dex::MoveCategory::Special).then_some(2048)
-            }
+            Self::Special => (move_def.category == MoveCategory::Special).then_some(2048),
             Self::Sound => move_def.flags.sound.then_some(2048),
             Self::Fluffy => {
-                let fire = move_def.move_type == crate::dex::PokemonType::Fire;
+                let fire = move_def.move_type == PokemonType::Fire;
                 match (fire, move_def.flags.contact) {
                     (true, true) | (false, false) => None,
                     (true, false) => Some(8192),
@@ -319,7 +316,7 @@ pub enum BoostModifier {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeightModifier {
     pub priority: i16,
-    pub factor: crate::rules::Fraction,
+    pub factor: Fraction,
 }
 
 /// Showdown `onModifyMove` editing the holder's move as it starts, as data (applied by
@@ -377,15 +374,15 @@ impl OffenseBoost {
     /// is the one the move attacks with and the boost applies.
     pub fn modifier_for(
         &self,
-        state: &crate::state::BattleState,
-        rules: &crate::rules::ResolvedRules,
+        state: &BattleState,
+        rules: &ResolvedRules,
         holder: PokemonId,
         opponent: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
+        move_def: &ResolvedMove,
     ) -> Option<u32> {
         let covered = match self.stats {
-            OffenseStats::Attack => move_def.category == crate::dex::MoveCategory::Physical,
-            OffenseStats::SpecialAttack => move_def.category == crate::dex::MoveCategory::Special,
+            OffenseStats::Attack => move_def.category == MoveCategory::Physical,
+            OffenseStats::SpecialAttack => move_def.category == MoveCategory::Special,
             OffenseStats::Both => true,
         };
         covered
@@ -397,7 +394,7 @@ impl OffenseBoost {
     }
 
     /// The handler's priority: the boost's own, or the generation's for Plus / Minus.
-    pub fn priority(&self, rules: &crate::rules::ResolvedRules) -> i16 {
+    pub fn priority(&self, rules: &ResolvedRules) -> i16 {
         match self.boost.when {
             BoostWhen::PlusMinus { .. } => rules.damage.plus_minus_priority,
             _ => self.boost.priority,
@@ -420,11 +417,11 @@ impl AbilityBoost {
     /// user's boosts, the user for the target's).
     pub fn modifier_for(
         &self,
-        state: &crate::state::BattleState,
-        rules: &crate::rules::ResolvedRules,
+        state: &BattleState,
+        rules: &ResolvedRules,
         holder: PokemonId,
         opponent: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
+        move_def: &ResolvedMove,
     ) -> Option<u32> {
         let flags = move_def.flags;
         let applies = match self.when {
@@ -435,8 +432,7 @@ impl AbilityBoost {
             BoostWhen::Flag(MoveFlag::Contact) => flags.contact,
             BoostWhen::Flag(MoveFlag::Sound) => flags.sound,
             BoostWhen::Recoil => {
-                matches!(move_def.recoil, Some(crate::dex::Recoil::Dealt(_)))
-                    || move_def.behavior.crash_damage
+                matches!(move_def.recoil, Some(Recoil::Dealt(_))) || move_def.behavior.crash_damage
             }
             BoostWhen::MoveType(move_type) => move_def.move_type == move_type,
             BoostWhen::MoveTypeInAPinch(move_type) => {
@@ -450,20 +446,20 @@ impl AbilityBoost {
                 .pokemon(holder)
                 .is_some_and(|p| u32::from(p.hp) * 2 <= u32::from(p.max_hp)),
             BoostWhen::PoisonedAndPhysical => {
-                move_def.category == crate::dex::MoveCategory::Physical
+                move_def.category == MoveCategory::Physical
                     && state.pokemon(holder).is_some_and(|p| {
                         p.has_status(NonVolatileStatus::Poison)
                             || p.has_status(NonVolatileStatus::Toxic)
                     })
             }
             BoostWhen::BurnedAndSpecial => {
-                move_def.category == crate::dex::MoveCategory::Special
+                move_def.category == MoveCategory::Special
                     && state
                         .pokemon(holder)
                         .is_some_and(|p| p.has_status(NonVolatileStatus::Burn))
             }
             BoostWhen::WeatherAndTypes(weather, types) => {
-                crate::engine::field_weather(state, rules) == Some(weather)
+                engine::field_weather(state, rules) == Some(weather)
                     && types.contains(&move_def.move_type)
             }
             BoostWhen::MoveTypes(types) => types.contains(&move_def.move_type),
@@ -471,7 +467,7 @@ impl AbilityBoost {
                 state.pokemon(opponent).is_some_and(|p| p.active_turns == 0)
             }
             BoostWhen::Weather(weather) => {
-                crate::engine::weather_for(state, rules, holder) == Some(weather)
+                engine::weather_for(state, rules, holder) == Some(weather)
             }
             BoostWhen::PlusMinus { other } => {
                 use crate::rules::PlusMinusPartners;
@@ -507,7 +503,7 @@ impl AbilityBoost {
                         rule == PlusMinusPartners::AnyActiveOpposite || Some(p.side) == side
                     })
                     .any(|p| {
-                        let partner = crate::engine::ability_active(state, rules, p);
+                        let partner = engine::ability_active(state, rules, p);
                         partner == Some(other)
                             || (rule == PlusMinusPartners::AlliesEither
                                 && matches!(partner, Some(AbilityId::PLUS | AbilityId::MINUS)))
@@ -520,7 +516,7 @@ impl AbilityBoost {
                 } else {
                     move_def.category
                 };
-                category == crate::dex::MoveCategory::Physical && slow_start_running(state, holder)
+                category == MoveCategory::Physical && slow_start_running(state, holder)
             }
             BoostWhen::BothGendered => state
                 .pokemon(holder)
@@ -561,7 +557,7 @@ pub const AURA_BROKEN: u32 = 3072;
 /// The Ruin abilities' stat modifier (`chainModify(0.75)`).
 pub const RUIN: u32 = 3072;
 /// Whether `holder`'s Slow Start is still counting down.
-fn slow_start_running(state: &crate::state::BattleState, holder: PokemonId) -> bool {
+fn slow_start_running(state: &BattleState, holder: PokemonId) -> bool {
     state
         .pokemon(holder)
         .is_some_and(|p| p.ability_state.slow_start > 0)

@@ -4,16 +4,17 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::data;
-use pokemon_battle_engine::dex::{DexResolver, PokemonType, ResolvedDex, StatusMoveEffect};
+use pokemon_battle_engine::dex::{
+    DexResolver, FormeKind, MoveCategory, PokemonType, ResolvedDex, StatusMoveEffect,
+};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice};
-use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattleState, BattleStats, MoveSlotState, PokemonState, SideState, WeatherKind,
 };
+use pokemon_battle_engine::{BattleEngine, data};
 use support::{
     CoverageLedger, CoverageStatus, FixtureManifest, assert_semantic_eq, capture, load_json,
 };
@@ -251,7 +252,7 @@ fn resolved_dex_preserves_snapshot_data_for_every_generation() {
             }
         }
         for row in &snapshot.items {
-            match dex.item_by_id(pokemon_battle_engine::ids::ItemId(row.eid)) {
+            match dex.item_by_id(ItemId(row.eid)) {
                 Some(resolved) if resolved.name == row.name => {}
                 other => report.push(format!("gen{number} item {}: {other:?}", row.name)),
             }
@@ -392,14 +393,11 @@ fn engine_ids_follow_the_registry_contract() {
     assert_eq!(charizard.id, SpeciesId::base(6));
     assert_eq!(mega_x.id, SpeciesId { dex: 6, form: 1 });
     assert_eq!(mega_y.id, SpeciesId { dex: 6, form: 2 });
-    assert_eq!(
-        mega_x.forme_kind,
-        pokemon_battle_engine::dex::FormeKind::Mega
-    );
+    assert_eq!(mega_x.forme_kind, FormeKind::Mega);
     assert!(mega_x.id.same_species(charizard.id));
     assert_eq!(
         gen9.species_by_name("Raichu-Alola").unwrap().forme_kind,
-        pokemon_battle_engine::dex::FormeKind::Regional
+        FormeKind::Regional
     );
 }
 
@@ -680,8 +678,7 @@ fn unsupported_moves_are_rejected_at_choice_validation() {
             .moves()
             .iter()
             .find(|m| {
-                m.primary_effect == PrimaryEffect::Unsupported
-                    && m.category != pokemon_battle_engine::dex::MoveCategory::Status
+                m.primary_effect == PrimaryEffect::Unsupported && m.category != MoveCategory::Status
             })
             .cloned()?;
         Some((generation, rules, dex, unsupported))

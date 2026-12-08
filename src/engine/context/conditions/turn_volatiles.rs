@@ -2,11 +2,13 @@
 //! and Sketch's slots, Me First, Snatch, Magic Coat, Helping Hand, Ingrain, a recharge,
 //! a choice lock.
 
+use crate::engine;
 use crate::engine::context::battle_context::BattleContext;
 use crate::engine::context::error::ConditionApplyError;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{ItemId, MoveId, PokemonId};
-use crate::state::{RandomRequestKind, VolatileConditionKind};
+use crate::rules::SlotHealRules;
+use crate::state::{MoveSlotState, RandomRequestKind, VolatileConditionKind};
 
 impl BattleContext<'_> {
     /// Follow Me for the rest of the turn: on the user (a volatile), or in Gen 3 on its slot.
@@ -72,7 +74,7 @@ impl BattleContext<'_> {
             return Err(ConditionApplyError::AlreadyActive);
         }
         // Grip Claw fixes the turns, no roll; Binding Band's chip is set as the bind starts.
-        let trapper_item = crate::engine::held_item_id(self.state, self.rules, source);
+        let trapper_item = engine::held_item_id(self.state, self.rules, source);
         let turns = if trapper_item == Some(ItemId::GRIP_CLAW) {
             rules.grip_claw_bind_turns
         } else {
@@ -119,7 +121,7 @@ impl BattleContext<'_> {
     /// A `randomChance(numerator, denominator)` decision of the engine's shared kind.
     pub fn chance_for(
         &mut self,
-        kind: crate::state::RandomRequestKind,
+        kind: RandomRequestKind,
         numerator: u16,
         denominator: u16,
     ) -> bool {
@@ -158,7 +160,7 @@ impl BattleContext<'_> {
         });
         // Gen 8+ Healing Wish / Lunar Dance (`onSwap`, the partner's `Swap` first): a wish
         // waiting on a slot heals the Pokémon moved into it, if it needs it (DESIGN.md R-M8-86).
-        if self.rules.conditions.self_faint.slot_heal == crate::rules::SlotHealRules::WhenNeeded {
+        if self.rules.conditions.self_faint.slot_heal == SlotHealRules::WhenNeeded {
             self.apply_slot_heals(other);
             self.apply_slot_heals(user);
         }
@@ -172,7 +174,7 @@ impl BattleContext<'_> {
         &mut self,
         user: PokemonId,
         slot: usize,
-        entry: crate::state::MoveSlotState,
+        entry: MoveSlotState,
         drawn_from: Option<PokemonId>,
     ) {
         let Some(pokemon) = self.state.pokemon_mut(user) else {
@@ -189,12 +191,7 @@ impl BattleContext<'_> {
     }
 
     /// Sketch (Showdown writes `moveSlots` and `baseMoveSlots`, §42.5): learned for good.
-    pub fn write_learned_slot(
-        &mut self,
-        user: PokemonId,
-        slot: usize,
-        entry: crate::state::MoveSlotState,
-    ) {
+    pub fn write_learned_slot(&mut self, user: PokemonId, slot: usize, entry: MoveSlotState) {
         let Some(pokemon) = self.state.pokemon_mut(user) else {
             return;
         };
@@ -238,7 +235,7 @@ impl BattleContext<'_> {
     }
 
     /// The `-singleturn` announcement of a volatile that shows itself in the log.
-    pub fn singleturn(&mut self, user: PokemonId, kind: crate::state::VolatileConditionKind) {
+    pub fn singleturn(&mut self, user: PokemonId, kind: VolatileConditionKind) {
         self.trace
             .push(TraceEvent::VolatileStarted { target: user, kind });
     }

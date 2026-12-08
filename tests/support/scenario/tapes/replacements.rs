@@ -1,7 +1,8 @@
 //! A side's replacement answers: Showdown's `switch N`, Revival Blessing's revived Pokémon.
 
 use pokemon_battle_engine::engine::{
-    ForcedReplacement, ForcedSwitchChoice, ReplacementRequirement, ReviveChoice,
+    BattleError, ForcedReplacement, ForcedSwitchChoice, ReplacementRequirement, ReviveChoice,
+    TurnResult,
 };
 use pokemon_battle_engine::ids::{PokemonId, SideId};
 use serde_json::Value;
@@ -58,7 +59,7 @@ pub(in crate::support::scenario) fn answer_revive(
     side: SideId,
     named: &str,
     oracle_frame: &Value,
-) -> Result<pokemon_battle_engine::engine::TurnResult, pokemon_battle_engine::engine::BattleError> {
+) -> Result<TurnResult, BattleError> {
     let n = switch_index(compiled, side, named.trim());
     let pokemon = compiled.party[side.index()][n - 1];
     if traces(oracle_frame) {

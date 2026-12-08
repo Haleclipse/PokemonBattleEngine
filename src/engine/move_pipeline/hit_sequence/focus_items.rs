@@ -1,36 +1,29 @@
 //! Focus Sash and Focus Band: armed before a hit, rolled, and holding the holder at 1 HP.
 
 use crate::dex::ResolvedMove;
+use crate::effects::items::HoldsForTheMove;
+use crate::engine;
 use crate::engine::context::EffectSource;
 use crate::engine::damage::DamageAmount;
 use crate::engine::move_pipeline::{ArmedFocusItem, MovePipeline};
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
-use crate::state::RandomRequestKind;
+use crate::ids::{ItemId, PokemonId};
+use crate::state::{RandomRequestKind, VolatileConditionKind};
 
 impl MovePipeline<'_> {
     /// The target's focus item for the move (`ItemBehavior::holds_for_the_move`), when it has one
     /// and the move has not armed it yet.
-    fn unarmed_focus_item(
-        &self,
-        target: PokemonId,
-    ) -> Option<(crate::ids::ItemId, crate::effects::items::HoldsForTheMove)> {
+    fn unarmed_focus_item(&self, target: PokemonId) -> Option<(ItemId, HoldsForTheMove)> {
         if self.focus_items.iter().any(|armed| armed.holder == target) {
             return None;
         }
-        let (item, behavior) =
-            crate::engine::held_item_with(self.state, self.rules, target, |b| {
-                b.holds_for_the_move.is_some()
-            })?;
+        let (item, behavior) = engine::held_item_with(self.state, self.rules, target, |b| {
+            b.holds_for_the_move.is_some()
+        })?;
         Some((item, behavior.holds_for_the_move?))
     }
 
-    fn arm(
-        &mut self,
-        holder: PokemonId,
-        item: crate::ids::ItemId,
-        how: crate::effects::items::HoldsForTheMove,
-    ) {
+    fn arm(&mut self, holder: PokemonId, item: ItemId, how: HoldsForTheMove) {
         self.focus_items.push(ArmedFocusItem {
             holder,
             item,
@@ -47,8 +40,7 @@ impl MovePipeline<'_> {
                 .state
                 .pokemon(target)
                 .is_some_and(|pokemon| pokemon.hp == pokemon.max_hp)
-            && let Some((item, how @ crate::effects::items::HoldsForTheMove::FromFullHp)) =
-                self.unarmed_focus_item(target)
+            && let Some((item, how @ HoldsForTheMove::FromFullHp)) = self.unarmed_focus_item(target)
         {
             self.arm(target, item, how);
         }
@@ -61,9 +53,7 @@ impl MovePipeline<'_> {
         if !self.rules.conditions.focus_band_lasts_the_move {
             return;
         }
-        let Some((item, how @ crate::effects::items::HoldsForTheMove::OnChance)) =
-            self.unarmed_focus_item(target)
-        else {
+        let Some((item, how @ HoldsForTheMove::OnChance)) = self.unarmed_focus_item(target) else {
             return;
         };
         let chance = self.rules.conditions.focus_band_chance;
@@ -98,7 +88,7 @@ impl MovePipeline<'_> {
         let behind_substitute = !move_def.flags.bypass_substitute
             && pokemon
                 .volatiles
-                .contains(crate::state::VolatileConditionKind::Substitute);
+                .contains(VolatileConditionKind::Substitute);
         if behind_substitute || pokemon.hp == 0 || amount.0 < pokemon.hp {
             return amount;
         }
@@ -106,7 +96,7 @@ impl MovePipeline<'_> {
         let armed = &mut self.focus_items[index];
         armed.held = true;
         let item = armed.item;
-        if armed.how == crate::effects::items::HoldsForTheMove::OnChance {
+        if armed.how == HoldsForTheMove::OnChance {
             self.trace.push(TraceEvent::ItemActivated {
                 holder: target,
                 item,

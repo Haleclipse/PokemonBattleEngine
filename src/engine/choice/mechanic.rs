@@ -1,9 +1,10 @@
 //! What a Pokémon may do beside its move this turn (`MechanicOptions`): Mega Evolution, a
 //! Z-Move, Dynamax, Terastallization.
 
-use crate::dex::ResolvedDex;
-use crate::ids::PokemonId;
-use crate::rules::ResolvedRules;
+use crate::dex::{PokemonType, ResolvedDex};
+use crate::engine;
+use crate::ids::{MoveId, PokemonId, SpeciesId};
+use crate::rules::{ResolvedRules, TargetPattern};
 use crate::state::{BattleState, MechanicUsage};
 
 use super::validate;
@@ -16,9 +17,9 @@ use super::validate;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MechanicOptions {
     /// Mega Evolution (O.3): the forme it would become.
-    pub mega: Option<crate::ids::SpeciesId>,
+    pub mega: Option<SpeciesId>,
     /// Ultra Burst (O.3, Q1: a mechanic of its own).
-    pub ultra_burst: Option<crate::ids::SpeciesId>,
+    pub ultra_burst: Option<SpeciesId>,
     /// Z-Moves (O.4): one entry per move slot, `None` where the slot has no Z-Move.
     pub z_moves: Vec<Option<ZMoveOption>>,
     /// Dynamax (O.5a).
@@ -26,21 +27,21 @@ pub struct MechanicOptions {
     /// The Max Moves its slots would become (O.5a), once Dynamax is implemented.
     pub max_moves: Option<Vec<MaxMoveOption>>,
     /// Terastallization (Design §44.6): the Tera type it would take.
-    pub tera: Option<crate::dex::PokemonType>,
+    pub tera: Option<PokemonType>,
 }
 
 /// One move slot's Z-Move (DESIGN.md §44.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZMoveOption {
-    pub move_id: crate::ids::MoveId,
-    pub target: crate::rules::TargetPattern,
+    pub move_id: MoveId,
+    pub target: TargetPattern,
 }
 
 /// One move slot's Max Move (DESIGN.md §44.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaxMoveOption {
-    pub move_id: crate::ids::MoveId,
-    pub target: crate::rules::TargetPattern,
+    pub move_id: MoveId,
+    pub target: TargetPattern,
     pub disabled: bool,
 }
 
@@ -113,7 +114,7 @@ pub(super) fn mechanic_options_with(
                     return None;
                 }
                 let base = dex.move_by_id(slot.move_id)?;
-                let z = crate::engine::z_move_execution(state, rules, dex, pokemon, base)?;
+                let z = engine::z_move_execution(state, rules, dex, pokemon, base)?;
                 Some(ZMoveOption {
                     move_id: z.move_def.id,
                     target: z.move_def.target,
@@ -124,7 +125,7 @@ pub(super) fn mechanic_options_with(
     // Dynamax (DESIGN.md §44.5): its conditions, and the Max Moves the slots would become.
     if rules.special.dynamax
         && side.mechanics.dynamax == MechanicUsage::Available
-        && crate::engine::can_dynamax(state, dex, pokemon)
+        && engine::can_dynamax(state, dex, pokemon)
     {
         // Showdown's `maxMoves` has one entry per move slot, in order; one the engine cannot
         // name (no Max Move) is left out, and Dynamax is offered only when at least one
@@ -134,16 +135,13 @@ pub(super) fn mechanic_options_with(
             .iter()
             .filter_map(|slot| {
                 let base = dex.move_by_id(slot.move_id)?;
-                let modified =
-                    crate::engine::modified_move_cow(state, rules, pokemon, base, false).0;
-                let max = crate::engine::max_move_for(dex, &modified)?;
+                let modified = engine::modified_move_cow(state, rules, pokemon, base, false).0;
+                let max = engine::max_move_for(dex, &modified)?;
                 Some(MaxMoveOption {
                     move_id: max,
                     target: dex
                         .move_by_id(max)
-                        .map_or(crate::rules::TargetPattern::SelectedAdjacent, |def| {
-                            def.target
-                        }),
+                        .map_or(TargetPattern::SelectedAdjacent, |def| def.target),
                     disabled: slot.pp == 0,
                 })
             })

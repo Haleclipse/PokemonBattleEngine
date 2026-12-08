@@ -1,14 +1,19 @@
 //! The gimmicks as they run (DESIGN.md §44): Mega Evolution and its reinsertion in the queue,
 //! Dynamax and its end, Terastallization.
 
-use crate::engine::action::{ActionOrder, ActionStep};
+use crate::dex::PokemonType;
+use crate::effects::SwitchHandler;
+use crate::effects::abilities::tera;
+use crate::engine;
+use crate::engine::action::{ActionOrder, ActionStep, SpeedOrder};
 use crate::engine::choice::{ActionChoice, MechanicChoice};
 use crate::engine::context::EffectSource;
 use crate::engine::error::BattleError;
 use crate::engine::execution::PendingExecution;
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
-use crate::state::{FieldConditionKind, RandomRequestKind, VolatileConditionKind};
+use crate::engine::{BattleContext, FormeChangeKind, action, stats};
+use crate::ids::{PokemonId, SpeciesId};
+use crate::state::{FieldConditionKind, MoveResult, RandomRequestKind, VolatileConditionKind};
 
 use super::engine::BattleEngine;
 
@@ -32,7 +37,7 @@ impl BattleEngine {
             // A Z-Move is spent as its move is used (the Z power).
             MechanicChoice::ZMove => {}
         }
-        crate::engine::spend_mechanic(&mut self.state, &mut self.trace, pokemon, mechanic)
+        engine::spend_mechanic(&mut self.state, &mut self.trace, pokemon, mechanic)
     }
 
     /// Showdown `runMegaEvo` (DESIGN.md §44.3): the Pokémon takes its mega forme — or Ultra
@@ -66,17 +71,16 @@ impl BattleEngine {
             pokemon,
             item,
         });
-        crate::engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
-            .forme_change(
-                pokemon,
-                target,
-                crate::engine::FormeChangeKind::Permanent,
-                source,
-            );
+        BattleContext::new(&mut self.state, &self.rules, &mut self.trace).forme_change(
+            pokemon,
+            target,
+            FormeChangeKind::Permanent,
+            source,
+        );
         // Showdown sets `moveThisTurnResult = true`: the action counts as the Pokémon's for
         // Truant and Stomping Tantrum.
         if let Some(holder) = self.state.pokemon_mut(pokemon) {
-            holder.history.move_this_turn = Some(crate::state::MoveResult::Succeeded);
+            holder.history.move_this_turn = Some(MoveResult::Succeeded);
         }
         self.trace.push(TraceEvent::MegaEvolved {
             pokemon,
@@ -87,7 +91,7 @@ impl BattleEngine {
         // Gen 7: the Pokémon's move action is taken out of the queue and put back at its new
         // speed (`updateSpeed`, then `insertChoice`), among the actions its order ties with.
         if self.rules.action_order.mega_reorders_move {
-            crate::engine::stats::update_handler_speeds(&mut self.state, &self.rules);
+            stats::update_handler_speeds(&mut self.state, &self.rules);
             self.reinsert_after_mega(pokemon);
         }
         self.run_after_mega();
@@ -110,13 +114,12 @@ impl BattleEngine {
         };
         let mut action = actions[index].clone();
         action.order = self.refreshed_order(&action);
-        let order = crate::engine::action::SpeedOrder::of(
+        let order = SpeedOrder::of(
             self.state.field.contains(FieldConditionKind::TrickRoom),
             &self.rules.action_order,
         );
-        let earlier = |left: &ActionOrder, right: &ActionOrder| {
-            crate::engine::action::order_before(left, right, order)
-        };
+        let earlier =
+            |left: &ActionOrder, right: &ActionOrder| action::order_before(left, right, order);
         let PendingExecution::Turn { actions, .. } = &mut self.pending else {
             return;
         };
@@ -159,24 +162,23 @@ impl BattleEngine {
     /// `onAnyAfterMega` (Opportunist, White Herb, Eject Pack, Mirror Herb) — the same handlers
     /// their `onAnyAfterMove` runs — fastest first, a holder's ability before its item.
     fn run_after_mega(&mut self) {
-        let mut holders: Vec<(PokemonId, u32, u8, crate::effects::SwitchHandler)> = Vec::new();
+        let mut holders: Vec<(PokemonId, u32, u8, SwitchHandler)> = Vec::new();
         for pokemon in self.active_pokemon() {
-            let speed = crate::engine::stats::handler_speed(&self.state, pokemon);
+            let speed = stats::handler_speed(&self.state, pokemon);
             if let Some(handler) = self.state.pokemon(pokemon).and_then(|p| {
-                crate::engine::ability_handler(&self.state, &self.rules, p, |b| b.any_after_mega)
+                engine::ability_handler(&self.state, &self.rules, p, |b| b.any_after_mega)
             }) {
                 holders.push((pokemon, speed, 0, handler));
             }
             if let Some(handler) =
-                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_after_mega)
+                engine::item_handler(&self.state, &self.rules, pokemon, |b| b.any_after_mega)
             {
                 holders.push((pokemon, speed, 1, handler));
             }
         }
         holders.sort_by_key(|(_, speed, sub, _)| (std::cmp::Reverse(*speed), *sub));
         for (pokemon, _, _, handler) in holders {
-            let mut ctx =
-                crate::engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
+            let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
             handler(&mut ctx, pokemon);
         }
     }
@@ -192,7 +194,7 @@ impl BattleEngine {
         let base_max_hp = holder.max_hp;
         // `pokemon.baseSpecies.name === 'Shedinja'`: its own species, whatever it transformed into
         // (DESIGN.md R-M9-25: the check named national dex number 514, which is Simisear).
-        let shedinja = holder.species == Some(crate::ids::SpeciesId::SHEDINJA);
+        let shedinja = holder.species == Some(SpeciesId::SHEDINJA);
         if let Some(holder) = self.state.pokemon_mut(pokemon) {
             holder.volatiles.set_dynamax(base_max_hp);
             holder.volatiles.remove(VolatileConditionKind::Minimize);
@@ -270,19 +272,16 @@ impl BattleEngine {
         let Some((tera_type, own, battling)) = self
             .state
             .pokemon(pokemon)
-            .map(|p| (p.tera_type, p.species, crate::engine::species_of(p)))
+            .map(|p| (p.tera_type, p.species, engine::species_of(p)))
         else {
             return Err(BattleError::UnknownPokemon(pokemon));
         };
         // Ogerpon's Tera type is one of its masks' (Showdown's `hint`): anything else does
         // nothing at all (44.10 的 S2).
-        if own.is_some_and(|own| own.same_species(crate::ids::SpeciesId::OGERPON))
+        if own.is_some_and(|own| own.same_species(SpeciesId::OGERPON))
             && !matches!(
                 tera_type,
-                crate::dex::PokemonType::Fire
-                    | crate::dex::PokemonType::Grass
-                    | crate::dex::PokemonType::Rock
-                    | crate::dex::PokemonType::Water
+                PokemonType::Fire | PokemonType::Grass | PokemonType::Rock | PokemonType::Water
             )
         {
             return Ok(false);
@@ -296,11 +295,9 @@ impl BattleEngine {
             .and_then(|illusion| self.state.pokemon(illusion))
             .and_then(|illusion| illusion.species);
         if disguised.is_some_and(|species| {
-            species.same_species(crate::ids::SpeciesId::OGERPON)
-                || species.same_species(crate::ids::SpeciesId::TERAPAGOS)
+            species.same_species(SpeciesId::OGERPON) || species.same_species(SpeciesId::TERAPAGOS)
         }) {
-            crate::engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
-                .end_illusion(pokemon);
+            BattleContext::new(&mut self.state, &self.rules, &mut self.trace).end_illusion(pokemon);
         }
         if let Some(holder) = self.state.pokemon_mut(pokemon) {
             holder.terastallized = Some(tera_type);
@@ -310,21 +307,20 @@ impl BattleEngine {
             .push(TraceEvent::Terastallized { pokemon, tera_type });
         // Ogerpon's `-Tera` forme (its masks' forms, permanent and source-less): its ability
         // becomes the matching Embody Aspect, which starts and raises its stat.
-        if let Some(forme) = battling.and_then(crate::effects::abilities::tera::ogerpon_tera_forme)
+        if let Some(forme) = battling.and_then(tera::ogerpon_tera_forme)
             && let Some(holder) = self.state.pokemon(pokemon)
             && holder.forme_of(forme).is_some()
         {
-            crate::engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
-                .forme_change(
-                    pokemon,
-                    forme,
-                    crate::engine::FormeChangeKind::Permanent,
-                    EffectSource::Rule,
-                );
+            BattleContext::new(&mut self.state, &self.rules, &mut self.trace).forme_change(
+                pokemon,
+                forme,
+                FormeChangeKind::Permanent,
+                EffectSource::Rule,
+            );
         }
         // Morpeko keeps the forme it is in (Showdown marks it `formeRegression` and takes it
         // as the base): a faint puts the set's Morpeko back (DESIGN.md §44.6).
-        if battling.is_some_and(|species| species.same_species(crate::ids::SpeciesId::MORPEKO))
+        if battling.is_some_and(|species| species.same_species(SpeciesId::MORPEKO))
             && let Some(holder) = self.state.pokemon(pokemon)
             && holder.transform.is_none()
             && holder.species != battling
@@ -335,14 +331,13 @@ impl BattleEngine {
             holder.forme_regression = true;
         }
         // Terapagos-Terastal becomes its Stellar forme (Teraform Zero then runs below).
-        if battling == Some(crate::ids::SpeciesId::TERAPAGOS_TERASTAL) {
-            crate::engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
-                .forme_change(
-                    pokemon,
-                    crate::ids::SpeciesId::TERAPAGOS_STELLAR,
-                    crate::engine::FormeChangeKind::Permanent,
-                    EffectSource::Rule,
-                );
+        if battling == Some(SpeciesId::TERAPAGOS_TERASTAL) {
+            BattleContext::new(&mut self.state, &self.rules, &mut self.trace).forme_change(
+                pokemon,
+                SpeciesId::TERAPAGOS_STELLAR,
+                FormeChangeKind::Permanent,
+                EffectSource::Rule,
+            );
         }
         self.run_after_terastallization();
         Ok(true)
@@ -352,31 +347,28 @@ impl BattleEngine {
     /// (Opportunist) and items' (Mirror Herb) `onAnyAfterTerastallization`, fastest first, a
     /// holder's ability before its item.
     fn run_after_terastallization(&mut self) {
-        let mut holders: Vec<(PokemonId, u32, u8, crate::effects::SwitchHandler)> = Vec::new();
+        let mut holders: Vec<(PokemonId, u32, u8, SwitchHandler)> = Vec::new();
         for pokemon in self.active_pokemon() {
-            let speed = crate::engine::stats::handler_speed(&self.state, pokemon);
+            let speed = stats::handler_speed(&self.state, pokemon);
             // The Terastallized Pokémon's own `onAfterTerastallization` (Teraform Zero) runs
             // with the others'.
             if let Some(handler) = self.state.pokemon(pokemon).and_then(|p| {
-                let behavior = crate::engine::ability_handlers(&self.state, &self.rules, p);
+                let behavior = engine::ability_handlers(&self.state, &self.rules, p);
                 behavior
                     .after_terastallization
                     .or(behavior.any_after_terastallization)
             }) {
                 holders.push((pokemon, speed, 0, handler));
             }
-            if let Some(handler) =
-                crate::engine::item_handler(&self.state, &self.rules, pokemon, |b| {
-                    b.any_after_terastallization
-                })
-            {
+            if let Some(handler) = engine::item_handler(&self.state, &self.rules, pokemon, |b| {
+                b.any_after_terastallization
+            }) {
                 holders.push((pokemon, speed, 1, handler));
             }
         }
         holders.sort_by_key(|(_, speed, sub, _)| (std::cmp::Reverse(*speed), *sub));
         for (pokemon, _, _, handler) in holders {
-            let mut ctx =
-                crate::engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
+            let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
             handler(&mut ctx, pokemon);
         }
     }

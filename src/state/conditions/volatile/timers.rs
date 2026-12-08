@@ -2,7 +2,7 @@
 //! Magnet Rise, Telekinesis, Laser Focus, Micle Berry, Syrup Bomb, Perish Song, confusion,
 //! Lock-On.
 
-use crate::ids::PokemonId;
+use crate::ids::{PokemonId, SideId};
 
 use super::kinds::{VolatileCondition, VolatileConditionKind};
 use super::volatile_state::VolatileState;
@@ -84,7 +84,7 @@ impl VolatileState {
     }
 
     /// Yawning for `turns`, at the doing of `source`'s side; false when already yawning.
-    pub fn set_yawn(&mut self, turns: u8, source: Option<crate::ids::SideId>) -> bool {
+    pub fn set_yawn(&mut self, turns: u8, source: Option<SideId>) -> bool {
         if self.contains(VolatileConditionKind::Yawn) {
             return false;
         }
@@ -93,7 +93,7 @@ impl VolatileState {
     }
 
     /// The side whose Pokémon yawned at the holder.
-    pub fn yawn_source(&self) -> Option<crate::ids::SideId> {
+    pub fn yawn_source(&self) -> Option<SideId> {
         self.entries.iter().find_map(|entry| match entry {
             VolatileCondition::Yawn { source, .. } => *source,
             _ => None,

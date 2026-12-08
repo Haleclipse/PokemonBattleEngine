@@ -3,6 +3,7 @@
 //! skipped, `isWeather` answers no); Utility Umbrella hides sun and rain from its holder
 //! (`Pokemon.effectiveWeather`).
 
+use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
 use crate::ids::{PokemonId, SideId};
 use crate::rules::ResolvedRules;
 use crate::state::{BattleState, WeatherKind};
@@ -56,15 +57,15 @@ pub fn weather_for(
 pub fn strong_weather_stops(
     state: &BattleState,
     rules: &ResolvedRules,
-    move_def: &crate::dex::ResolvedMove,
+    move_def: &ResolvedMove,
 ) -> Option<WeatherKind> {
     let weather = state.field.weather.filter(|weather| weather.strong)?;
-    if suppressed(state, rules) || move_def.category == crate::dex::MoveCategory::Status {
+    if suppressed(state, rules) || move_def.category == MoveCategory::Status {
         return None;
     }
     let stopped = match weather.kind {
-        WeatherKind::Sun => crate::dex::PokemonType::Water,
-        WeatherKind::Rain => crate::dex::PokemonType::Fire,
+        WeatherKind::Sun => PokemonType::Water,
+        WeatherKind::Rain => PokemonType::Fire,
         _ => return None,
     };
     (move_def.move_type == stopped).then_some(weather.kind)

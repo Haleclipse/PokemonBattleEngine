@@ -17,7 +17,7 @@ impl<'d> TeamValidator<'d> {
     pub(in crate::format) fn learnset_data_or_none(&self, id: &str) -> &'d Learnset {
         match &self.learnsets {
             Some(learnsets) => learnsets.data(id),
-            None => crate::format::learnset::Learnset::none(),
+            None => Learnset::none(),
         }
     }
 

@@ -2,15 +2,20 @@
 //! request — each queued action run (`execute_queued_action`) — Dynamax's end, the faint check,
 //! the next turn.
 
+use crate::engine;
 use crate::engine::action::{ActionStep, QueuedAction};
 use crate::engine::choice::{ActionChoice, MechanicChoice, SideChoice};
 use crate::engine::context::{BattleContext, PendingFaints};
 use crate::engine::error::BattleError;
 use crate::engine::execution::{BattleRequest, EngineStep, PendingExecution};
-use crate::engine::move_pipeline::MovePipeline;
+use crate::engine::move_pipeline::{ActionEffects, MovePipeline};
 use crate::engine::trace::TraceEvent;
-use crate::ids::{PokemonId, SideId};
-use crate::state::{BattlePhase, VolatileConditionKind};
+use crate::engine::{CureReason, choice, stats};
+use crate::ids::{MoveId, MoveSlot, PokemonId, SideId};
+use crate::rules::{DeclaredTarget, RageEnd, TargetPattern};
+use crate::state::{
+    BattlePhase, NonVolatileStatus, QueueRequest, QueuedMove, VolatileConditionKind,
+};
 
 use super::engine::BattleEngine;
 
@@ -43,17 +48,16 @@ impl BattleEngine {
             for action in &mut actions {
                 let fight = order.sleeping_frozen_act_with_last_selected
                     && self.state.pokemon(action.actor).is_some_and(|pokemon| {
-                        pokemon.has_status(crate::state::NonVolatileStatus::Freeze)
-                            || pokemon.has_status(crate::state::NonVolatileStatus::Sleep)
+                        pokemon.has_status(NonVolatileStatus::Freeze)
+                            || pokemon.has_status(NonVolatileStatus::Sleep)
                     });
                 if let ActionChoice::Move { slot, .. } = &mut action.choice
                     && (fight
                         || (order.recharge_acts_with_last_selected
-                            && crate::engine::choice::recharging(&self.state, action.actor)))
+                            && choice::recharging(&self.state, action.actor)))
                     && let Some(pokemon) = self.state.pokemon(action.actor)
-                    && let Some(last) = crate::ids::MoveSlot::new(
-                        self.state.side(pokemon.side).last_selected_move_slot as u8,
-                    )
+                    && let Some(last) =
+                        MoveSlot::new(self.state.side(pokemon.side).last_selected_move_slot as u8)
                 {
                     *slot = last;
                     self.state.fight_actors.push(action.actor);
@@ -72,9 +76,7 @@ impl BattleEngine {
             .pending_movers
             .iter()
             .copied()
-            .filter(|actor| {
-                crate::engine::choice::must_struggle(&self.state, &self.rules, &self.dex, *actor)
-            })
+            .filter(|actor| choice::must_struggle(&self.state, &self.rules, &self.dex, *actor))
             .collect();
         self.state.cannot_move = self.bound_movers();
         self.state.curse_glitched.clear();
@@ -99,12 +101,12 @@ impl BattleEngine {
                 // A locked Pokémon's action is its lock: Me First copies a rampage's next turn
                 // (R-M8-66).
                 let move_id = if self.state.struggling.contains(&action.actor) {
-                    crate::ids::MoveId::STRUGGLE
+                    MoveId::STRUGGLE
                 } else {
                     self.action_move(action.actor, slot)?
                 };
                 let category = self.dex.move_by_id(move_id)?.category;
-                Some(crate::state::QueuedMove {
+                Some(QueuedMove {
                     actor: action.actor,
                     move_id,
                     category,
@@ -176,28 +178,28 @@ impl BattleEngine {
     /// (`RageEnd::Gen4`).
     fn rage_turn_start(&mut self) {
         let end = self.rules.conditions.rage.end;
-        if end == crate::rules::RageEnd::BeforeMove {
+        if end == RageEnd::BeforeMove {
             return;
         }
-        let raging: Vec<PokemonId> =
-            [SideId::P1, SideId::P2]
-                .into_iter()
-                .flat_map(|side| self.state.side(side).active.iter().flatten().copied())
-                .filter(|id| {
-                    self.state
-                        .pokemon(*id)
-                        .is_some_and(|p| !p.is_fainted() && p.volatiles.rage().is_some())
-                })
-                .filter(|id| {
-                    !self.state.queued_moves.iter().any(|queued| {
-                        queued.actor == *id && queued.move_id == crate::ids::MoveId::RAGE
-                    })
-                })
-                .collect();
-        let mut ctx =
-            crate::engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
+        let raging: Vec<PokemonId> = [SideId::P1, SideId::P2]
+            .into_iter()
+            .flat_map(|side| self.state.side(side).active.iter().flatten().copied())
+            .filter(|id| {
+                self.state
+                    .pokemon(*id)
+                    .is_some_and(|p| !p.is_fainted() && p.volatiles.rage().is_some())
+            })
+            .filter(|id| {
+                !self
+                    .state
+                    .queued_moves
+                    .iter()
+                    .any(|queued| queued.actor == *id && queued.move_id == MoveId::RAGE)
+            })
+            .collect();
+        let mut ctx = engine::BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
         for pokemon in raging {
-            if end == crate::rules::RageEnd::TurnStart {
+            if end == RageEnd::TurnStart {
                 ctx.end_rage(pokemon);
             } else {
                 ctx.rage_wipe(pokemon);
@@ -453,10 +455,10 @@ impl BattleEngine {
                     .position(|pokemon| *pokemon == action.actor)
                 {
                     self.state.custap_ready.remove(index);
-                    if crate::engine::item_handler(&self.state, &self.rules, action.actor, |b| {
+                    if engine::item_handler(&self.state, &self.rules, action.actor, |b| {
                         b.pinch_priority
                     }) {
-                        let mut ctx = crate::engine::BattleContext::new(
+                        let mut ctx = engine::BattleContext::new(
                             &mut self.state,
                             &self.rules,
                             &mut self.trace,
@@ -487,7 +489,7 @@ impl BattleEngine {
                         self.state
                             .pokemon(action.actor)
                             .and_then(|pokemon| self.rules.topology.position(pokemon.side, 0))
-                            .map(crate::rules::DeclaredTarget)
+                            .map(DeclaredTarget)
                             .or(target)
                     }
                     None => target,
@@ -505,7 +507,7 @@ impl BattleEngine {
                                 self.dex.move_by_id(slot_state.move_id).cloned()
                             });
                         base.and_then(|base| {
-                            crate::engine::used_z_move(
+                            engine::used_z_move(
                                 &self.state,
                                 &self.rules,
                                 &self.dex,
@@ -526,7 +528,7 @@ impl BattleEngine {
                         .and_then(|pokemon| pokemon.move_slot(slot))
                         .and_then(|slot_state| self.dex.move_by_id(slot_state.move_id));
                     base.and_then(|base| {
-                        let modified = crate::engine::modified_move_cow(
+                        let modified = engine::modified_move_cow(
                             &self.state,
                             &self.rules,
                             action.actor,
@@ -534,12 +536,7 @@ impl BattleEngine {
                             false,
                         )
                         .0;
-                        crate::engine::max_move_execution(
-                            &self.state,
-                            &self.dex,
-                            action.actor,
-                            &modified,
-                        )
+                        engine::max_move_execution(&self.state, &self.dex, action.actor, &modified)
                     })
                 };
                 let mut pipeline =
@@ -558,7 +555,7 @@ impl BattleEngine {
                 }
                 let execution = pipeline.execute(action.actor, slot, target)?;
                 // What the action's runs asked of the queue (DESIGN.md §48.3).
-                let crate::engine::move_pipeline::ActionEffects {
+                let ActionEffects {
                     promote_pledge,
                     prioritize_move,
                     prioritize_actors: armed,
@@ -587,11 +584,9 @@ impl BattleEngine {
                 }
                 for request in std::mem::take(&mut self.state.queue_requests) {
                     match request {
-                        crate::state::QueueRequest::Prioritize(actor) => {
-                            self.prioritize_actor(actor)
-                        }
-                        crate::state::QueueRequest::Quash(actor) => self.quash_actor(actor),
-                        crate::state::QueueRequest::Instruct {
+                        QueueRequest::Prioritize(actor) => self.prioritize_actor(actor),
+                        QueueRequest::Quash(actor) => self.quash_actor(actor),
+                        QueueRequest::Instruct {
                             actor,
                             slot,
                             target_position,
@@ -611,8 +606,7 @@ impl BattleEngine {
                     .dex
                     .move_by_id(outermost.unwrap_or(execution.move_id))
                     .is_some_and(|m| m.self_switch.is_some());
-                let aimed_at_self =
-                    used.is_some_and(|m| m.target == crate::rules::TargetPattern::SelfOnly);
+                let aimed_at_self = used.is_some_and(|m| m.target == TargetPattern::SelfOnly);
                 if execution.stopped || !self_switch {
                     self.run_after_own_action(action.actor, execution.stopped, aimed_at_self);
                 }
@@ -641,7 +635,7 @@ impl BattleEngine {
             .map(|pokemon| {
                 (
                     pokemon,
-                    crate::engine::stats::action_speed(&self.state, &self.rules, pokemon, None),
+                    stats::action_speed(&self.state, &self.rules, pokemon, None),
                 )
             })
             .collect();
@@ -652,7 +646,7 @@ impl BattleEngine {
     }
 
     pub(super) fn check_fainted(&mut self) {
-        let fainted: Vec<(PokemonId, crate::state::NonVolatileStatus)> = self
+        let fainted: Vec<(PokemonId, NonVolatileStatus)> = self
             .state
             .all_pokemon()
             .iter()
@@ -667,7 +661,7 @@ impl BattleEngine {
                 target: pokemon,
                 seen_as: pokemon,
                 status,
-                reason: crate::engine::CureReason::Fainted,
+                reason: CureReason::Fainted,
             });
         }
     }
@@ -684,7 +678,7 @@ impl BattleEngine {
                     continue;
                 }
                 let Some(handler) =
-                    crate::engine::item_handler(&self.state, &self.rules, holder, |b| b.turn_start)
+                    engine::item_handler(&self.state, &self.rules, holder, |b| b.turn_start)
                 else {
                     continue;
                 };
@@ -733,9 +727,9 @@ impl BattleEngine {
                     .choice_locked_move()
                     .is_some_and(|locked| {
                         pokemon.move_slot_of(locked).is_none()
-                            || !crate::engine::holds_choice_item(&self.rules, pokemon)
+                            || !engine::holds_choice_item(&self.rules, pokemon)
                             || (set_aside_ends_it
-                                && crate::engine::held_item_of(&self.state, &self.rules, pokemon)
+                                && engine::held_item_of(&self.state, &self.rules, pokemon)
                                     .is_none())
                     })
             });

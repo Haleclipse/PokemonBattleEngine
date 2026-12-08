@@ -6,7 +6,7 @@
 use crate::engine::{BattleContext, ConditionApplyError};
 use crate::ids::PokemonId;
 use crate::rules::ResolvedTarget;
-use crate::state::FieldConditionKind;
+use crate::state::{FieldConditionKind, SlotHealKind};
 
 fn started(started: bool) -> Result<(), ConditionApplyError> {
     if started {
@@ -88,7 +88,7 @@ pub fn healing_wish(
     user: PokemonId,
     _targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
-    ctx.wish_for_the_next(user, crate::state::SlotHealKind::HealingWish)
+    ctx.wish_for_the_next(user, SlotHealKind::HealingWish)
 }
 
 pub fn lunar_dance(
@@ -96,7 +96,7 @@ pub fn lunar_dance(
     user: PokemonId,
     _targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
-    ctx.wish_for_the_next(user, crate::state::SlotHealKind::LunarDance)
+    ctx.wish_for_the_next(user, SlotHealKind::LunarDance)
 }
 
 pub fn revival_blessing(

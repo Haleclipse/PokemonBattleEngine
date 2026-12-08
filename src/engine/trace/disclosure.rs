@@ -4,8 +4,8 @@
 use crate::engine::before_move::{BeforeMoveBlockReason, CanMoveResult};
 use crate::engine::context::EffectSource;
 use crate::engine::damage::HitBlockReason;
-use crate::ids::MoveId;
-use crate::state::VolatileConditionKind;
+use crate::ids::{AbilityId, ItemId, MoveId};
+use crate::state::{CallSource, Disclosure, VolatileConditionKind};
 
 use super::event::TraceEvent;
 use super::reasons::{AbilityChangeLine, CureReason, MoveFailReason};
@@ -100,7 +100,7 @@ impl TraceEvent {
     /// What the event shows everyone (DESIGN.md §47.0 item 12): the one table of the views'
     /// disclosures, at most two an event. An event `push_with` may leave unbuilt shows nothing
     /// (`tests/battle_view.rs`).
-    pub fn disclosures(&self) -> [Option<crate::state::Disclosure>; 2] {
+    pub fn disclosures(&self) -> [Option<Disclosure>; 2] {
         use crate::state::Disclosure;
         let one = |disclosure| [disclosure, None];
         match self {
@@ -128,10 +128,7 @@ impl TraceEvent {
                     disguise: *disguise,
                     shown: *shown,
                 }),
-                Some(Disclosure::AbilityShown(
-                    *holder,
-                    crate::ids::AbilityId::ILLUSION,
-                )),
+                Some(Disclosure::AbilityShown(*holder, AbilityId::ILLUSION)),
             ],
             Self::LeftTheField {
                 pokemon,
@@ -180,8 +177,7 @@ impl TraceEvent {
             Self::FormeChanged {
                 source:
                     EffectSource::Ability {
-                        ability:
-                            crate::ids::AbilityId::ZEN_MODE | crate::ids::AbilityId::GULP_MISSILE,
+                        ability: AbilityId::ZEN_MODE | AbilityId::GULP_MISSILE,
                         ..
                     },
                 ..
@@ -252,7 +248,7 @@ impl TraceEvent {
                 identified,
             } => [
                 identified.then_some(Disclosure::ItemShown(*holder, *item)),
-                Some(Disclosure::AbilityShown(*by, crate::ids::AbilityId::FRISK)),
+                Some(Disclosure::AbilityShown(*by, AbilityId::FRISK)),
             ],
             Self::ItemAnnounced { holder, item, .. } => {
                 one(Some(Disclosure::ItemShown(*holder, *item)))
@@ -291,7 +287,7 @@ impl TraceEvent {
             Self::HealApplied {
                 source:
                     EffectSource::Ability {
-                        ability: crate::ids::AbilityId::REGENERATOR,
+                        ability: AbilityId::REGENERATOR,
                         ..
                     },
                 ..
@@ -308,7 +304,7 @@ impl TraceEvent {
                 source:
                     EffectSource::Item {
                         pokemon,
-                        item: item @ crate::ids::ItemId::STICKY_BARB,
+                        item: item @ ItemId::STICKY_BARB,
                     },
                 ..
             } if pokemon == target => [
@@ -341,9 +337,7 @@ impl TraceEvent {
                     matches!(
                         source,
                         EffectSource::Item {
-                            item: crate::ids::ItemId::LEFTOVERS
-                                | crate::ids::ItemId::BLACK_SLUDGE
-                                | crate::ids::ItemId::SHELL_BELL,
+                            item: ItemId::LEFTOVERS | ItemId::BLACK_SLUDGE | ItemId::SHELL_BELL,
                             ..
                         }
                     ),
@@ -366,10 +360,9 @@ impl TraceEvent {
                 item: Some(crystal),
                 ..
             } => one(Some(Disclosure::ItemShown(*actor, *crystal))),
-            Self::DancerActivated { dancer, .. } => one(Some(Disclosure::AbilityShown(
-                *dancer,
-                crate::ids::AbilityId::DANCER,
-            ))),
+            Self::DancerActivated { dancer, .. } => {
+                one(Some(Disclosure::AbilityShown(*dancer, AbilityId::DANCER)))
+            }
             // The refusal's line names the ability, or the item the holder keeps (Clear Amulet).
             Self::StatChangeBlocked {
                 shown_by: Some(by), ..
@@ -402,7 +395,7 @@ impl TraceEvent {
             Self::MoveUsed {
                 actor,
                 move_id,
-                called_by: Some(crate::state::CallSource::Move(MoveId::SLEEP_TALK)),
+                called_by: Some(CallSource::Move(MoveId::SLEEP_TALK)),
                 ..
             } => [
                 Some(Disclosure::MoveShown(*actor, *move_id)),
@@ -411,8 +404,8 @@ impl TraceEvent {
             Self::MoveUsed {
                 called_by:
                     Some(
-                        crate::state::CallSource::Move(MoveId::MAGIC_COAT)
-                        | crate::state::CallSource::Ability(crate::ids::AbilityId::MAGIC_BOUNCE),
+                        CallSource::Move(MoveId::MAGIC_COAT)
+                        | CallSource::Ability(AbilityId::MAGIC_BOUNCE),
                     ),
                 ..
             } => [None, None],
@@ -507,10 +500,7 @@ impl TraceEvent {
                 result: CanMoveResult::Blocked(BeforeMoveBlockReason::Truant),
                 ..
             } => [
-                Some(Disclosure::AbilityShown(
-                    *actor,
-                    crate::ids::AbilityId::TRUANT,
-                )),
+                Some(Disclosure::AbilityShown(*actor, AbilityId::TRUANT)),
                 Some(Disclosure::Acted(*actor)),
             ],
             // An ability that refuses a move as it starts names itself and its holder (Damp:
@@ -642,7 +632,7 @@ impl TraceEvent {
 
 /// What an effect at work shows of its source: an ability names itself (`[from] ability: …`);
 /// an item, where `held` says the holder keeps it, is seen at work (`[from] item: …`).
-fn shown_by(source: EffectSource, held: bool) -> Option<crate::state::Disclosure> {
+fn shown_by(source: EffectSource, held: bool) -> Option<Disclosure> {
     use crate::state::Disclosure;
     match source {
         EffectSource::Ability { pokemon, ability } => {

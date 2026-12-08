@@ -5,8 +5,9 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, StatSpread, build_pokemon};
+use pokemon_battle_engine::dex::{
+    DexResolver, PokemonSet, ResolvedDex, ResolvedMove, StatSpread, build_pokemon,
+};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
@@ -15,6 +16,7 @@ use pokemon_battle_engine::state::{
     BattleRng, BattleState, PokemonState, RandomOverride, RandomRequestKind, SideState,
     WeatherKind, WeatherState,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const A: PokemonId = PokemonId(1);
 const B: PokemonId = PokemonId(2);
@@ -299,7 +301,7 @@ fn accuracy(
     prepare(&mut state);
     let move_id = state.pokemon(A).unwrap().moves[0].move_id;
     let move_def = dex.move_by_id(move_id).unwrap().clone();
-    pokemon_battle_engine::engine::accuracy_roll(&state, &rules, A, B, &move_def)
+    engine::accuracy_roll(&state, &rules, A, B, &move_def)
 }
 
 #[test]
@@ -377,13 +379,7 @@ fn accuracy_items_follow_the_generation() {
 }
 
 /// A's first move as the dex resolves it and as A uses it (`engine::modified_move`).
-fn moves_of(
-    generation: Generation,
-    user: PokemonSet,
-) -> Vec<(
-    pokemon_battle_engine::dex::ResolvedMove,
-    pokemon_battle_engine::dex::ResolvedMove,
-)> {
+fn moves_of(generation: Generation, user: PokemonSet) -> Vec<(ResolvedMove, ResolvedMove)> {
     let rules = RulesResolver::resolve(&BattleSpec::new(generation, BattleMode::Singles, "custom"))
         .unwrap();
     let dex = DexResolver::resolve(generation);
@@ -404,8 +400,7 @@ fn moves_of(
         .iter()
         .map(|slot| {
             let move_def = dex.move_by_id(slot.move_id).unwrap().clone();
-            let (modified, _) =
-                pokemon_battle_engine::engine::modified_move(&state, &rules, A, &move_def, false);
+            let (modified, _) = engine::modified_move(&state, &rules, A, &move_def, false);
             (move_def, modified)
         })
         .collect()
@@ -720,8 +715,7 @@ fn kings_rock_adds_a_flinch_of_its_own() {
             .move_by_id(state.pokemon(A).unwrap().moves[0].move_id)
             .unwrap()
             .clone();
-        let (modified, _) =
-            pokemon_battle_engine::engine::modified_move(&state, &rules, A, &move_def, false);
+        let (modified, _) = engine::modified_move(&state, &rules, A, &move_def, false);
         modified
             .secondaries
             .iter()

@@ -1,9 +1,16 @@
 //! A generation's `ConditionRules` (`resolve`).
 
 use crate::dex::PokemonType;
-use crate::ids::{AbilityId, SpeciesId};
+use crate::ids::{AbilityId, MoveId, SpeciesId};
 use crate::rules::generation::Fraction;
 use crate::rules::generation::two_turn::DamageBonusStage;
+use crate::rules::retaliation::GEN2_NO_LAST_MOVE;
+use crate::rules::{
+    BerryRules, CurseRules, DefogRules, FaintBondRules, FieldRules, FuryCutterRules,
+    FutureAttackRules, IdentifyRules, ItemTransferRules, LockOnRules, PpRules, RageRules,
+    RampageRules, RetaliationRules, ScreenRules, SelfFaintRules, SideProtectionRules,
+    SwitchingRules, TerrainRules, TruantRules, UproarRules,
+};
 use crate::spec::Generation;
 
 use super::abilities::{AbilityChangeRules, FormeRules, StartNewAbility};
@@ -139,9 +146,9 @@ pub(in crate::rules::generation) fn resolve(generation: Generation) -> Condition
                 _ => None,
             },
             nature_power: match generation {
-                Generation::Gen3 => Some(crate::ids::MoveId::SWIFT),
-                Generation::Gen4 => Some(crate::ids::MoveId::TRI_ATTACK),
-                Generation::Gen5 => Some(crate::ids::MoveId::EARTHQUAKE),
+                Generation::Gen3 => Some(MoveId::SWIFT),
+                Generation::Gen4 => Some(MoveId::TRI_ATTACK),
+                Generation::Gen5 => Some(MoveId::EARTHQUAKE),
                 _ => None,
             },
             // Gen 3: a Sleep Talk draw that lands on a move with no PP left is `cant nopp`.
@@ -375,7 +382,7 @@ pub(in crate::rules::generation) fn resolve(generation: Generation) -> Condition
             _ => RechargeCheck::First,
         },
         moves_leaving_no_last_move: if generation == Generation::Gen2 {
-            crate::rules::retaliation::GEN2_NO_LAST_MOVE
+            GEN2_NO_LAST_MOVE
         } else {
             &[]
         },
@@ -465,31 +472,31 @@ pub(in crate::rules::generation) fn resolve(generation: Generation) -> Condition
         rain_fire_modifier: Fraction::new(1, 2),
         rain_halves_sun_charge: (generation == Generation::Gen2).then(|| Fraction::new(1, 2)),
         rain_water_modifier: Fraction::new(3, 2),
-        terrain: crate::rules::TerrainRules::for_generation(generation),
-        defog: crate::rules::DefogRules::for_generation(generation),
-        field: crate::rules::FieldRules::for_generation(generation),
-        items: crate::rules::ItemTransferRules::for_generation(generation),
-        self_faint: crate::rules::SelfFaintRules::for_generation(generation),
-        switching: crate::rules::SwitchingRules::for_generation(generation),
-        berries: crate::rules::BerryRules::for_generation(generation),
-        retaliation: crate::rules::RetaliationRules::for_generation(generation),
-        rampage: crate::rules::RampageRules::for_generation(generation),
-        uproar: crate::rules::UproarRules::for_generation(generation),
-        lock_on: crate::rules::LockOnRules::for_generation(generation),
-        pp: crate::rules::PpRules::for_generation(generation),
-        curse: crate::rules::CurseRules::for_generation(generation),
-        fury_cutter: crate::rules::FuryCutterRules::for_generation(generation),
-        rage: crate::rules::RageRules::for_generation(generation),
-        truant: crate::rules::TruantRules::for_generation(generation),
-        future_attack: crate::rules::FutureAttackRules::for_generation(generation),
+        terrain: TerrainRules::for_generation(generation),
+        defog: DefogRules::for_generation(generation),
+        field: FieldRules::for_generation(generation),
+        items: ItemTransferRules::for_generation(generation),
+        self_faint: SelfFaintRules::for_generation(generation),
+        switching: SwitchingRules::for_generation(generation),
+        berries: BerryRules::for_generation(generation),
+        retaliation: RetaliationRules::for_generation(generation),
+        rampage: RampageRules::for_generation(generation),
+        uproar: UproarRules::for_generation(generation),
+        lock_on: LockOnRules::for_generation(generation),
+        pp: PpRules::for_generation(generation),
+        curse: CurseRules::for_generation(generation),
+        fury_cutter: FuryCutterRules::for_generation(generation),
+        rage: RageRules::for_generation(generation),
+        truant: TruantRules::for_generation(generation),
+        future_attack: FutureAttackRules::for_generation(generation),
         sky_drop_heavy_fails: generation >= Generation::Gen6,
-        faint_bonds: crate::rules::FaintBondRules::for_generation(generation),
-        identify: crate::rules::IdentifyRules::for_generation(generation),
+        faint_bonds: FaintBondRules::for_generation(generation),
+        identify: IdentifyRules::for_generation(generation),
         magnet_rise_fails_with_levitate: generation == Generation::Gen4,
         oblivious_covers_taunt: generation >= Generation::Gen6,
         soundproof_blocks_own_moves: generation <= Generation::Gen7,
         wonder_guard_spared_moves: if generation <= Generation::Gen4 {
-            &[crate::ids::MoveId::FIRE_FANG]
+            &[MoveId::FIRE_FANG]
         } else {
             &[]
         },
@@ -500,7 +507,7 @@ pub(in crate::rules::generation) fn resolve(generation: Generation) -> Condition
             150
         },
         powder_before_strong_weather: generation == Generation::Gen6,
-        screens: crate::rules::ScreenRules::for_generation(generation),
-        side_protections: crate::rules::SideProtectionRules::for_generation(generation),
+        screens: ScreenRules::for_generation(generation),
+        side_protections: SideProtectionRules::for_generation(generation),
     }
 }

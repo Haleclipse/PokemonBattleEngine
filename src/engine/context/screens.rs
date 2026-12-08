@@ -2,12 +2,13 @@
 //! Screen, Aurora Veil), Mist, Safeguard and Lucky Chant going up, and the screens coming down
 //! before their time (Brick Break's `onTryHit`, Screen Cleaner's `onStart`).
 
+use crate::engine;
+use crate::engine::{ConditionApplyError, TraceEvent};
 use crate::ids::{ItemId, PokemonId, SideId};
 use crate::rules::ResolvedTarget;
 use crate::state::{SideConditionKind, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::{ConditionApplyError, TraceEvent};
 
 /// The side conditions a screen breaker or Screen Cleaner takes down, in Showdown's order.
 const SCREENS: [SideConditionKind; 3] = [
@@ -29,8 +30,7 @@ impl<'a> BattleContext<'a> {
     ) -> Result<(), ConditionApplyError> {
         if let Some(side) = Self::target_side(targets) {
             let turns = if SCREENS.contains(&kind)
-                && crate::engine::held_item_id(self.state, self.rules, user)
-                    == Some(ItemId::LIGHT_CLAY)
+                && engine::held_item_id(self.state, self.rules, user) == Some(ItemId::LIGHT_CLAY)
             {
                 self.rules.conditions.screens.light_clay_turns
             } else {

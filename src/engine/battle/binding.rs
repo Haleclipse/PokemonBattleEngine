@@ -2,11 +2,13 @@
 //! and the caught Pokémon's turns counted down at the end of the turn, and the gen1 `endTurn`
 //! clean-up of the pair.
 
+use crate::engine::TraceEvent;
 use crate::ids::PokemonId;
-use crate::state::{NonVolatileStatus, PokemonState, SelectedMove, VolatileConditionKind};
+use crate::state::{
+    BattleState, NonVolatileStatus, PokemonState, SelectedMove, VolatileConditionKind,
+};
 
 use super::BattleEngine;
-use crate::engine::TraceEvent;
 
 impl BattleEngine {
     /// Showdown gen1 `commitChoices`, run after the side's last selected move is recorded
@@ -77,7 +79,7 @@ impl BattleEngine {
         if !self.rules.conditions.switching.binding_locks_user {
             return;
         }
-        let gone = |state: &crate::state::BattleState, other: PokemonId, kind| {
+        let gone = |state: &BattleState, other: PokemonId, kind| {
             state
                 .pokemon(other)
                 .is_none_or(|p| p.is_fainted() || !p.volatiles.contains(kind))

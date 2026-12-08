@@ -2,6 +2,9 @@
 //! `MovePipeline`'s (`HoldsForTheMove`), Focus Band and Gen 5+ Focus Sash also answer a
 //! `DamageRequest` (`damage_resolution`).
 
+use crate::effects::items::HoldsForTheMove;
+use crate::engine;
+use crate::engine::{EffectSource, TraceEvent};
 use crate::ids::PokemonId;
 
 use super::BattleContext;
@@ -17,8 +20,8 @@ impl<'a> BattleContext<'a> {
             .pokemon(holder)
             .is_some_and(|pokemon| pokemon.hp == pokemon.max_hp && amount >= pokemon.hp);
         if full_and_lethal
-            && crate::engine::item_handler(self.state, self.rules, holder, |b| {
-                b.holds_for_the_move == Some(crate::effects::items::HoldsForTheMove::FromFullHp)
+            && engine::item_handler(self.state, self.rules, holder, |b| {
+                b.holds_for_the_move == Some(HoldsForTheMove::FromFullHp)
             })
             && let Some(item) = self.consume_item(holder)
         {
@@ -27,11 +30,11 @@ impl<'a> BattleContext<'a> {
                 .pokemon(holder)
                 .map_or(amount, |pokemon| pokemon.hp - 1);
             // Traced as every other hold is (the replay reads a sash's hold off it).
-            self.trace.push(crate::engine::TraceEvent::DamageReduced {
+            self.trace.push(TraceEvent::DamageReduced {
                 target: holder,
                 requested: amount,
                 applied: held,
-                by: crate::engine::EffectSource::Item {
+                by: EffectSource::Item {
                     pokemon: holder,
                     item,
                 },

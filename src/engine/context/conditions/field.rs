@@ -1,7 +1,11 @@
 //! The field conditions: the pseudo-weathers (Trick Room), weather by move and by ability,
 //! terrain.
 
+use crate::effects::items;
+use crate::effects::items::{FieldItemWhen, UsedOnField};
+use crate::engine;
 use crate::engine::context::battle_context::BattleContext;
+use crate::engine::stats;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{AbilityId, ItemId, PokemonId, SideId};
 use crate::state::{FieldConditionKind, TerrainKind, WeatherKind};
@@ -16,8 +20,7 @@ impl BattleContext<'_> {
             .into_iter()
             .flat_map(|side| self.state.side(side).active.iter().flatten().copied())
             .map(|pokemon| {
-                let speed =
-                    crate::engine::stats::action_speed(self.state, self.rules, pokemon, None);
+                let speed = stats::action_speed(self.state, self.rules, pokemon, None);
                 (pokemon, speed)
             })
             .collect();
@@ -26,13 +29,13 @@ impl BattleContext<'_> {
             if self.held_item(pokemon).is_some_and(|(_, behavior)| {
                 matches!(
                     behavior.used_on_field,
-                    Some(crate::effects::items::UsedOnField {
-                        when: crate::effects::items::FieldItemWhen::TrickRoom,
+                    Some(UsedOnField {
+                        when: FieldItemWhen::TrickRoom,
                         ..
                     })
                 )
             }) {
-                crate::effects::items::use_if_the_field_has_it(self, pokemon);
+                items::use_if_the_field_has_it(self, pokemon);
             }
         }
     }
@@ -81,7 +84,7 @@ impl BattleContext<'_> {
             WeatherKind::Snow => Some(ItemId::ICY_ROCK),
             WeatherKind::StrongWinds => None,
         };
-        if rock.is_some() && crate::engine::held_item_id(self.state, self.rules, source) == rock {
+        if rock.is_some() && engine::held_item_id(self.state, self.rules, source) == rock {
             self.rules.weather.rock_turns
         } else {
             self.rules.conditions.weather_turns
@@ -141,7 +144,7 @@ impl BattleContext<'_> {
             return false;
         }
         let rules = self.rules.conditions.terrain;
-        let turns = if crate::engine::held_item_id(self.state, self.rules, source)
+        let turns = if engine::held_item_id(self.state, self.rules, source)
             == Some(ItemId::TERRAIN_EXTENDER)
         {
             rules.extender_turns

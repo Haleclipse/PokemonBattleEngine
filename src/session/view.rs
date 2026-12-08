@@ -2,8 +2,8 @@
 //! Preview's entries and the open team sheets, each projected from the registered sets as
 //! Showdown shows them — never the sets themselves.
 
-use crate::dex::{PokemonType, build_pokemon};
-use crate::format::{TeamSet, to_id};
+use crate::dex::{HIDDEN_FORMES, PokemonType, build_pokemon};
+use crate::format::{Named, TeamSet, to_id};
 use crate::ids::{PokemonId, SideId};
 use crate::state::{Gender, MemberSheet, PokemonState, PreviewedMember, TeamPreview};
 
@@ -74,7 +74,7 @@ impl SessionFormat<'_> {
     /// gender (`M` / `F`; a fixed one the set leaves out included).
     pub(super) fn details(&self, set: &TeamSet) -> String {
         let species = self.validator.species(&set.species);
-        let name = if crate::dex::HIDDEN_FORMES.contains(&species.name.as_str()) {
+        let name = if HIDDEN_FORMES.contains(&species.name.as_str()) {
             species.base_species.clone()
         } else {
             species.name.clone()
@@ -214,7 +214,7 @@ impl SessionFormat<'_> {
             let knows_hidden_power = set.moves.iter().any(|name| {
                 matches!(
                     self.validator.legality.move_named(self.validator.aliases, name),
-                    crate::format::Named::Found(found) if found.id == "hiddenpower"
+                    Named::Found(found) if found.id == "hiddenpower"
                 )
             });
             if knows_hidden_power {

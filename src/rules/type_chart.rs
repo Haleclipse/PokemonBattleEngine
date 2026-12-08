@@ -1,3 +1,4 @@
+use crate::data;
 use crate::dex::PokemonType;
 use crate::spec::Generation;
 
@@ -19,7 +20,7 @@ impl TypeChart {
     /// availability (no Dark / Steel in Gen 1, no Fairy before Gen 6) and every historical
     /// quirk (Gen 1 Ghost vs Psychic) come from the data, not from code.
     pub fn for_generation(generation: Generation) -> Self {
-        let snapshot = crate::data::snapshot(generation);
+        let snapshot = data::snapshot(generation);
         let mut chart = Self {
             table: [[Fraction::ONE; TYPE_COUNT]; TYPE_COUNT],
             available: [false; TYPE_COUNT],

@@ -2,12 +2,13 @@
 //! pseudo-weathers — Gravity's accuracy (a hit decides nothing about the rate) and the choices
 //! Gravity and Fairy Lock refuse (a script only holds legal choices).
 
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
+use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::engine::{
     ActionChoice, ChoiceError, SideChoice, SlotChoice, must_struggle, validate_side_choice,
 };
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
+use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, FieldConditionKind, SideState};
 
@@ -28,11 +29,7 @@ fn battle(
     user: PokemonSet,
     target: PokemonSet,
     field: &[FieldConditionKind],
-) -> (
-    BattleState,
-    pokemon_battle_engine::rules::ResolvedRules,
-    pokemon_battle_engine::dex::ResolvedDex,
-) {
+) -> (BattleState, ResolvedRules, ResolvedDex) {
     let rules = RulesResolver::resolve(&BattleSpec::new(generation, BattleMode::Singles, "custom"))
         .unwrap();
     let dex = DexResolver::resolve(generation);
@@ -68,7 +65,7 @@ fn accuracy(
     let (state, rules, dex) = battle(generation, user, target, field);
     let move_id = state.pokemon(A).unwrap().moves[0].move_id;
     let move_def = dex.move_by_id(move_id).unwrap().clone();
-    pokemon_battle_engine::engine::accuracy_roll(&state, &rules, A, B, &move_def)
+    engine::accuracy_roll(&state, &rules, A, B, &move_def)
 }
 
 #[test]
@@ -104,7 +101,7 @@ fn gravity_raises_accuracy_as_the_generation_does() {
     assert_eq!(accuracy(Generation::Gen4, hypnosis, plain(), true), None);
 }
 
-fn move_choice(rules: &pokemon_battle_engine::rules::ResolvedRules, slot: u8) -> SideChoice {
+fn move_choice(rules: &ResolvedRules, slot: u8) -> SideChoice {
     SideChoice {
         side: SideId::P1,
         actions: vec![SlotChoice {

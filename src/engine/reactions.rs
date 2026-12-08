@@ -5,6 +5,7 @@
 
 use crate::dex::ResolvedMove;
 use crate::effects::abilities::{DealtHitStatus, HitReaction};
+use crate::engine;
 use crate::ids::{AbilityId, MoveId, PokemonId};
 use crate::rules::{EffectSporeRoll, Fraction, ResolvedRules};
 use crate::state::{BattleState, NonVolatileStatus, VolatileConditionKind};
@@ -67,8 +68,7 @@ pub fn move_makes_contact(
     attacker: PokemonId,
     move_def: &ResolvedMove,
 ) -> bool {
-    move_def.flags.contact
-        && !crate::engine::item_handler(state, rules, attacker, |b| b.pads_no_contact)
+    move_def.flags.contact && !engine::item_handler(state, rules, attacker, |b| b.pads_no_contact)
 }
 
 /// How Effect Spore draws on a hit by `move_def` that dealt `damage` to its holder, when it

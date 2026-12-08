@@ -3,17 +3,20 @@
 
 use std::sync::Arc;
 
+use crate::dex;
 use crate::dex::ResolvedDex;
-use crate::engine::choice;
+use crate::effects::{BehaviorRegistry, items};
 use crate::engine::choice::{
     ChoiceError, ChoiceOptions, ForcedSwitchChoice, LegalActions, MechanicOptions, SideChoice,
 };
 use crate::engine::error::{BattleError, BattleInitError};
 use crate::engine::execution::{BattleSnapshot, EngineStep, PendingExecution};
 use crate::engine::trace::{BattleTrace, TraceEvent, TraceMode};
-use crate::ids::{PokemonId, SideId};
+use crate::engine::{BattleContext, EffectSource, FormeChangeKind, choice};
+use crate::events::{EventMode, EventRecord};
+use crate::ids::{PokemonId, PositionId, SideId, SpeciesId};
 use crate::rules::ResolvedRules;
-use crate::state::{BattlePhase, BattleState, MechanicUsage};
+use crate::state::{ActiveSlots, BattlePhase, BattleRng, BattleState, MechanicUsage};
 
 use super::invariants;
 use super::replacements::TurnResult;
@@ -58,14 +61,14 @@ impl BattleEngine {
             invariants::validate_battle_invariants(&rules, &dex, &state)?;
             // Resolve the generation's behavior registry before the battle starts, so the first
             // lookup on a battle's path is a lookup, not a resolution (DESIGN.md §25.1).
-            crate::effects::BehaviorRegistry::for_generation(rules.generation);
+            BehaviorRegistry::for_generation(rules.generation);
 
             // Mega Rayquaza Clause (`onBegin`: `canMegaEvo = null` for a Rayquaza, DESIGN.md §45.7).
             if rules.clauses.mega_rayquaza_clause {
                 let ids: Vec<PokemonId> = state.pokemon_ids().collect();
                 for id in ids {
                     if let Some(pokemon) = state.pokemon_mut(id)
-                        && pokemon.species == Some(crate::ids::SpeciesId::RAYQUAZA)
+                        && pokemon.species == Some(SpeciesId::RAYQUAZA)
                     {
                         pokemon.mega_evolves_into = None;
                     }
@@ -94,45 +97,38 @@ impl BattleEngine {
                 // Nobody is on the field yet — Showdown runs `onBattleStart` before the leads'
                 // `switchIn` — so the Gen 5+ bench rules apply while the forme is fixed (an
                 // Intrepid Sword starts only as the holder enters).
-                let benched: Vec<crate::state::ActiveSlots> =
-                    [crate::ids::SideId::P1, crate::ids::SideId::P2]
-                        .iter()
-                        .map(|side| std::mem::take(&mut state.side_mut(*side).active))
-                        .collect();
+                let benched: Vec<ActiveSlots> = [SideId::P1, SideId::P2]
+                    .iter()
+                    .map(|side| std::mem::take(&mut state.side_mut(*side).active))
+                    .collect();
                 let ids: Vec<PokemonId> = state.pokemon_ids().collect();
                 let mut crowned = Vec::new();
                 {
-                    let mut ctx = crate::engine::BattleContext::new(&mut state, &rules, &mut trace)
-                        .with_dex(&dex);
+                    let mut ctx = BattleContext::new(&mut state, &rules, &mut trace).with_dex(&dex);
                     for id in ids {
-                        let Some((item, forme)) =
-                            crate::effects::items::battle_start_forme(&ctx, id)
-                        else {
+                        let Some((item, forme)) = items::battle_start_forme(&ctx, id) else {
                             continue;
                         };
                         ctx.fix_own_forme(
                             id,
                             forme,
-                            crate::engine::FormeChangeKind::Base,
-                            crate::engine::EffectSource::Item { pokemon: id, item },
+                            FormeChangeKind::Base,
+                            EffectSource::Item { pokemon: id, item },
                         );
                         crowned.push((id, item));
                     }
                 }
                 for (id, item) in crowned {
-                    if let Some((from, to)) = crate::effects::items::crowned_move_swap(item) {
+                    if let Some((from, to)) = items::crowned_move_swap(item) {
                         let Some(move_def) = dex.move_by_id(to) else {
                             continue;
                         };
-                        let max_pp = crate::dex::pp_with_ups(rules.generation, move_def);
-                        crate::engine::BattleContext::new(&mut state, &rules, &mut trace)
+                        let max_pp = dex::pp_with_ups(rules.generation, move_def);
+                        BattleContext::new(&mut state, &rules, &mut trace)
                             .swap_move(id, from, to, max_pp);
                     }
                 }
-                for (side, slots) in [crate::ids::SideId::P1, crate::ids::SideId::P2]
-                    .into_iter()
-                    .zip(benched)
-                {
+                for (side, slots) in [SideId::P1, SideId::P2].into_iter().zip(benched) {
                     state.side_mut(side).active = slots;
                 }
             }
@@ -241,7 +237,7 @@ impl BattleEngine {
     /// on the same. A plan of random values given for a replay is not carried over.
     pub fn fork(&self, seed: u64) -> Self {
         let mut fork = self.clone();
-        fork.state.rng = crate::state::BattleRng::new(seed);
+        fork.state.rng = BattleRng::new(seed);
         fork
     }
 
@@ -315,7 +311,7 @@ impl BattleEngine {
     );
 
     /// Whether the battle records its public events (DESIGN.md §48.4.5): off by default.
-    pub fn event_mode(&self) -> crate::events::EventMode {
+    pub fn event_mode(&self) -> EventMode {
         self.trace.event_mode()
     }
 
@@ -323,7 +319,7 @@ impl BattleEngine {
     /// trace's mode does not change them, nor they the battle. A `rewind` keeps the mode; a
     /// `restore`d battle starts with them off. Their numbers go on from the last one
     /// recorded, whatever stopped in between, and a snapshot carries them on.
-    pub fn set_event_mode(&mut self, mode: crate::events::EventMode) {
+    pub fn set_event_mode(&mut self, mode: EventMode) {
         // The turn the records start in: none before the leads come in, whose events come
         // before the first turn's start (Showdown's `turn|1`).
         let started = self
@@ -331,7 +327,7 @@ impl BattleEngine {
             .pokemon_ids()
             .any(|pokemon| self.state.knowledge.has_appeared(pokemon));
         let turn = if started { self.state.turn } else { 0 };
-        let starting = self.trace.event_mode() == crate::events::EventMode::Off;
+        let starting = self.trace.event_mode() == EventMode::Off;
         self.trace.set_event_mode(mode, turn, self.positions());
         // Before the battle, its events start with the team preview it showed, then the
         // teams.
@@ -344,7 +340,7 @@ impl BattleEngine {
     }
 
     /// Where the Pokémon on the field stand, for the event log (DESIGN.md §48.4.5, E3b).
-    fn positions(&self) -> Vec<(PokemonId, crate::ids::PositionId)> {
+    fn positions(&self) -> Vec<(PokemonId, PositionId)> {
         let topology = self.rules.topology();
         topology
             .positions()
@@ -358,13 +354,13 @@ impl BattleEngine {
     }
 
     /// The public events not taken yet, in order (`take_events` takes them).
-    pub fn events(&self) -> &[crate::events::EventRecord] {
+    pub fn events(&self) -> &[EventRecord] {
         self.trace.records()
     }
 
     /// The public events since they were last taken, in order, each with what every observer
     /// sees of it (`EventRecord::seen_by`).
-    pub fn take_events(&mut self) -> Vec<crate::events::EventRecord> {
+    pub fn take_events(&mut self) -> Vec<EventRecord> {
         self.trace.take_records()
     }
 

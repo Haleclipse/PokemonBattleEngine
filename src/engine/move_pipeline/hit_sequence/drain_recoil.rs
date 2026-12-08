@@ -1,13 +1,19 @@
 //! A heal instead of the damage (Present, Pollen Puff), drain, recoil and a crash.
 
 use crate::dex::{Recoil, ResolvedMove};
+use crate::engine;
 use crate::engine::context::{BattleContext, EffectSource};
 use crate::engine::damage::DamageAmount;
 use crate::engine::move_pipeline::rage::RageHit;
 use crate::engine::move_pipeline::{HitOutcome, MovePipeline};
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
-use crate::rules::{Fraction, Rounding};
+use crate::engine::{
+    DamageFlags, DamageKind, DamageRequest, HealBlockReason, HealDrain, HealInstead, HealRequest,
+    HealResult, HitBlockReason, MoveFailReason, SelfDamageRecipient,
+};
+use crate::ids::{MoveId, PokemonId};
+use crate::rules::{CrashDamage, Fraction, Rounding};
+use crate::spec::Generation;
 
 impl MovePipeline<'_> {
     /// A hit that heals its target instead (`HealInstead`): Showdown `moveData.heal` for
@@ -18,7 +24,7 @@ impl MovePipeline<'_> {
         actor: PokemonId,
         target: PokemonId,
         move_def: &ResolvedMove,
-        heal: crate::engine::HealInstead,
+        heal: HealInstead,
     ) -> HitOutcome {
         // Before Gen 6 a Substitute takes no heal: it asks for damage, and there is none.
         let behind_substitute = self
@@ -31,8 +37,8 @@ impl MovePipeline<'_> {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id: move_def.id,
-                reason: crate::engine::MoveFailReason::NoEffect,
-                shown: self.rules.generation() >= crate::spec::Generation::Gen3,
+                reason: MoveFailReason::NoEffect,
+                shown: self.rules.generation() >= Generation::Gen3,
                 named: actor,
             });
             return HitOutcome::NoEffect { target };
@@ -40,10 +46,8 @@ impl MovePipeline<'_> {
         // Showdown `moveData.heal` / Pollen Puff: a share of the target's `baseMaxhp`.
         let max_hp = self.state.pokemon(target).map_or(0, |p| p.base_max_hp());
         let (fraction, round_half_up) = match heal {
-            crate::engine::HealInstead::Drawn(fraction) => {
-                (fraction, self.rules.conditions.heal_rounds_half_up)
-            }
-            crate::engine::HealInstead::Ally(fraction) => (fraction, false),
+            HealInstead::Drawn(fraction) => (fraction, self.rules.conditions.heal_rounds_half_up),
+            HealInstead::Ally(fraction) => (fraction, false),
         };
         let numerator = u32::from(max_hp) * u32::from(fraction.numerator);
         let denominator = u32::from(fraction.denominator.max(1));
@@ -54,7 +58,7 @@ impl MovePipeline<'_> {
         };
         let result = {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-            ctx.apply_heal(crate::engine::HealRequest {
+            ctx.apply_heal(HealRequest {
                 target,
                 amount: amount.clamp(1, u32::from(u16::MAX)) as u16,
                 source: EffectSource::Move {
@@ -64,15 +68,15 @@ impl MovePipeline<'_> {
                 direct: false,
             })
         };
-        if matches!(result, crate::engine::HealResult::Applied { .. }) {
+        if matches!(result, HealResult::Applied { .. }) {
             // The heal is the hit's: the `Hit` event follows (Gen 5+ Rage).
             self.rage_struck(actor, target, move_def, RageHit::Heal);
             return HitOutcome::Effect { target };
         }
         // Heal Block's `onTryHeal` on Pollen Puff's heal of an ally below its max HP says so —
         // as `cant|user|move: Heal Block|Pollen Puff`, Showdown's own FIXME (R-M11-291).
-        if result == crate::engine::HealResult::Blocked(crate::engine::HealBlockReason::HealBlock)
-            && matches!(heal, crate::engine::HealInstead::Ally(_))
+        if result == HealResult::Blocked(HealBlockReason::HealBlock)
+            && matches!(heal, HealInstead::Ally(_))
             && self
                 .state
                 .pokemon(target)
@@ -82,37 +86,35 @@ impl MovePipeline<'_> {
                 actor,
                 target,
                 move_id: move_def.id,
-                reason: crate::engine::HitBlockReason::HealBlock,
+                reason: HitBlockReason::HealBlock,
                 shown: true,
             });
         }
         let fails = match heal {
-            crate::engine::HealInstead::Drawn(_) => true,
-            crate::engine::HealInstead::Ally(_) => self.rules.hits.ally_heal_fails_at_full_hp,
+            HealInstead::Drawn(_) => true,
+            HealInstead::Ally(_) => self.rules.hits.ally_heal_fails_at_full_hp,
         };
         if fails {
             // Gen 7 Pollen Puff's own `onHit`: an ally it cannot heal is `-immune` (`null`, no
             // `-fail`); Present's full-HP target fails the move (R-M11-293).
-            if matches!(heal, crate::engine::HealInstead::Ally(_)) {
+            if matches!(heal, HealInstead::Ally(_)) {
                 self.trace.push(TraceEvent::HitBlocked {
                     actor,
                     target,
                     move_id: move_def.id,
-                    reason: crate::engine::HitBlockReason::MoveImmunity,
+                    reason: HitBlockReason::MoveImmunity,
                     shown: true,
                 });
             } else {
                 // Present's heal at full HP: `-fail|target|heal`; one refused (Heal Block's
                 // `onTryHeal`), `-fail|user`. Gen 1-2's `moveHit`: a bare `-fail|target`.
-                let early = self.rules.generation() <= crate::spec::Generation::Gen2;
+                let early = self.rules.generation() <= Generation::Gen2;
                 let (reason, named) = if early {
-                    (crate::engine::MoveFailReason::NoEffect, target)
-                } else if result
-                    == crate::engine::HealResult::Blocked(crate::engine::HealBlockReason::FullHp)
-                {
-                    (crate::engine::MoveFailReason::FullHp, target)
+                    (MoveFailReason::NoEffect, target)
+                } else if result == HealResult::Blocked(HealBlockReason::FullHp) {
+                    (MoveFailReason::FullHp, target)
                 } else {
-                    (crate::engine::MoveFailReason::NoEffect, actor)
+                    (MoveFailReason::NoEffect, actor)
                 };
                 self.trace.push(TraceEvent::MoveFailed {
                     actor,
@@ -163,7 +165,7 @@ impl MovePipeline<'_> {
             }
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             ctx.drain_heal(
-                crate::engine::HealRequest {
+                HealRequest {
                     target: actor,
                     amount: amount.min(u32::from(u16::MAX)) as u16,
                     source: EffectSource::Move {
@@ -173,7 +175,7 @@ impl MovePipeline<'_> {
                     direct: false,
                 },
                 target,
-                crate::engine::HealDrain::Move(move_def.id),
+                HealDrain::Move(move_def.id),
             );
         }
     }
@@ -245,22 +247,22 @@ impl MovePipeline<'_> {
     ) {
         // Struggle's recoil is Showdown `directDamage`: an HP cost no ability or item refuses.
         let kind = if recoil == Recoil::Struggle {
-            crate::engine::DamageKind::Direct
+            DamageKind::Direct
         } else {
-            crate::engine::DamageKind::Recoil
+            DamageKind::Recoil
         };
         // Rock Head (`onDamage`): no recoil from the holder's move — but Struggle's (Gen 3's
         // `recoil: [1, 4]`; pokeemerald `BattleScript_MoveEffectRecoil` checks Struggle first).
-        if kind == crate::engine::DamageKind::Recoil
-            && move_def.id != crate::ids::MoveId::STRUGGLE
+        if kind == DamageKind::Recoil
+            && move_def.id != MoveId::STRUGGLE
             && self.state.pokemon(actor).is_some_and(|p| {
-                crate::engine::ability_handler(self.state, self.rules, p, |b| b.blocks_recoil)
+                engine::ability_handler(self.state, self.rules, p, |b| b.blocks_recoil)
             })
         {
             return;
         }
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target: actor,
             amount: DamageAmount(amount),
             kind,
@@ -268,7 +270,7 @@ impl MovePipeline<'_> {
                 pokemon: actor,
                 move_id: move_def.id,
             },
-            flags: crate::engine::DamageFlags {
+            flags: DamageFlags {
                 bypass_substitute: true,
                 spare_one_hp: false,
                 instafaint: false,
@@ -292,8 +294,8 @@ impl MovePipeline<'_> {
         }
         let max_hp = self.state.pokemon(actor).map_or(0, |p| p.base_max_hp());
         let (amount, kind) = match self.rules.hits.crash {
-            crate::rules::CrashDamage::OneHp => (1, crate::engine::DamageKind::Direct),
-            crate::rules::CrashDamage::ShareOfDamage {
+            CrashDamage::OneHp => (1, DamageKind::Direct),
+            CrashDamage::ShareOfDamage {
                 divisor,
                 immune_spared,
                 capped_at_half_target_max_hp,
@@ -305,7 +307,7 @@ impl MovePipeline<'_> {
                 // The target's immunity as the move meets it (Showdown `runImmunity('Fighting')`,
                 // `getDamage`): a Ghost Foresight identified is no longer immune (R-M11-126).
                 let (effectiveness, _) =
-                    crate::engine::type_immunity(self.state, self.rules, target, move_def);
+                    engine::type_immunity(self.state, self.rules, target, move_def);
                 let damage = if effectiveness.is_zero() {
                     if immune_spared {
                         return;
@@ -328,21 +330,17 @@ impl MovePipeline<'_> {
                 if capped_at_half_target_max_hp {
                     amount = amount.min(target_max_hp / 2);
                 }
-                (amount, crate::engine::DamageKind::SelfHit)
+                (amount, DamageKind::SelfHit)
             }
             // Showdown `baseMaxhp / 2`.
-            crate::rules::CrashDamage::HalfUserMaxHp => {
-                (max_hp / 2, crate::engine::DamageKind::Other)
-            }
+            CrashDamage::HalfUserMaxHp => (max_hp / 2, DamageKind::Other),
         };
         // Gen 1: behind the user's own Substitute the crash strikes the foe's, or nothing.
         let (recipient, kind, bypass_substitute) =
-            match crate::engine::self_damage_recipient(self.state, self.rules, actor) {
-                crate::engine::SelfDamageRecipient::Own => (actor, kind, true),
-                crate::engine::SelfDamageRecipient::FoeSubstitute(foe) => {
-                    (foe, crate::engine::DamageKind::Move, false)
-                }
-                crate::engine::SelfDamageRecipient::Nothing => {
+            match engine::self_damage_recipient(self.state, self.rules, actor) {
+                SelfDamageRecipient::Own => (actor, kind, true),
+                SelfDamageRecipient::FoeSubstitute(foe) => (foe, DamageKind::Move, false),
+                SelfDamageRecipient::Nothing => {
                     // The crash strikes nothing but is the last damage all the same, as the
                     // confusion self-hit is (pokered sets `wDamage` to 1 before applying it;
                     // `directDamage` sets `lastDamage` before it looks at the Substitutes): a Bide
@@ -354,7 +352,7 @@ impl MovePipeline<'_> {
                 }
             };
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target: recipient,
             amount: DamageAmount(amount),
             kind,
@@ -362,7 +360,7 @@ impl MovePipeline<'_> {
                 pokemon: actor,
                 move_id: move_def.id,
             },
-            flags: crate::engine::DamageFlags {
+            flags: DamageFlags {
                 bypass_substitute,
                 spare_one_hp: false,
                 instafaint: false,

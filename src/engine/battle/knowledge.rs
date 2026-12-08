@@ -2,6 +2,7 @@
 //! disclosures moved into the state's knowledge, and the checks on what they may see.
 
 use crate::ids::PokemonId;
+use crate::state::{Disclosure, Knowledge, TeamPreview};
 
 use super::engine::BattleEngine;
 
@@ -29,7 +30,7 @@ impl BattleEngine {
         /// What the team preview showed before the battle (DESIGN.md §47.0 item 14), for the
         /// views: an open team sheet's item, ability and moves known of the Pokémon brought from
         /// the start. Call once, before `run_lead_switch_ins`.
-        pub fn show_team_preview(&mut self, preview: crate::state::TeamPreview) {
+        pub fn show_team_preview(&mut self, preview: TeamPreview) {
             self.forget_request();
             self.trace.preview(&preview);
             self.state.knowledge.show_team_preview(preview);
@@ -38,7 +39,7 @@ impl BattleEngine {
 
     /// The state's knowledge with what the trace disclosed since control last went back (none,
     /// at any moment a caller sees): what the views and a snapshot read.
-    pub(crate) fn knowledge(&self) -> std::borrow::Cow<'_, crate::state::Knowledge> {
+    pub(crate) fn knowledge(&self) -> std::borrow::Cow<'_, Knowledge> {
         if self.trace.disclosed().is_empty() {
             return std::borrow::Cow::Borrowed(&self.state.knowledge);
         }
@@ -49,7 +50,7 @@ impl BattleEngine {
 
     /// `knowledge` (a copy of the state's) learns what the trace disclosed since control last
     /// went back.
-    pub(super) fn learn_disclosed(&self, knowledge: &mut crate::state::Knowledge) {
+    pub(super) fn learn_disclosed(&self, knowledge: &mut Knowledge) {
         for disclosure in self.trace.disclosed() {
             knowledge.learn(*disclosure, &self.rules.conditions.volatile_visibility);
         }
@@ -62,8 +63,8 @@ impl BattleEngine {
             || self.trace.disclosed().iter().any(|disclosure| {
                 matches!(
                     disclosure,
-                    crate::state::Disclosure::Appeared { seen_as, .. }
-                        | crate::state::Disclosure::Unmasked { holder: seen_as, .. }
+                    Disclosure::Appeared { seen_as, .. }
+                        | Disclosure::Unmasked { holder: seen_as, .. }
                         if *seen_as == pokemon
                 )
             })

@@ -1,6 +1,6 @@
 //! Curse on its target (Showdown `curse`'s `onTryHit`, `onHit` and condition; DESIGN.md §15.16).
 
-use crate::engine::{ConditionApplyError, EffectSource};
+use crate::engine::{ConditionApplyError, DamageRequest, EffectSource};
 use crate::ids::{MoveId, PokemonId};
 use crate::state::VolatileConditionKind;
 
@@ -20,7 +20,7 @@ impl<'a> BattleContext<'a> {
         }
         self.set_marker_volatile(target, VolatileConditionKind::Curse)?;
         let max_hp = self.state.pokemon(user).map_or(0, |p| p.max_hp);
-        self.apply_damage(crate::engine::DamageRequest::cost(
+        self.apply_damage(DamageRequest::cost(
             user,
             max_hp / 2,
             EffectSource::Move {

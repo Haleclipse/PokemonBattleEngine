@@ -3,7 +3,8 @@
 //! it from the pinned @pkmn/sim (`tests/fixtures/formats/ruletables.json`).
 
 use pokemon_battle_engine::format::{
-    ComplexBan, DataError, FORMATS_SCHEMA, FormatError, FormatLibrary, FormatResolver, RuleTable,
+    ComplexBan, DataError, FORMATS_SCHEMA, FormatError, FormatLibrary, FormatResolver, OrderedMap,
+    RuleTable,
 };
 use serde_json::{Value, json};
 
@@ -21,7 +22,7 @@ fn resolver() -> FormatResolver<'static> {
     FormatResolver::new(library())
 }
 
-fn pairs(map: &pokemon_battle_engine::format::OrderedMap) -> Value {
+fn pairs(map: &OrderedMap) -> Value {
     Value::Array(map.iter().map(|(key, value)| json!([key, value])).collect())
 }
 

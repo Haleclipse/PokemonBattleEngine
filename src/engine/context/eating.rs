@@ -1,12 +1,18 @@
 //! Eating a berry (Showdown `eatItem`, DESIGN.md §40.4) and what can refuse it (`TryEatItem`): a
 //! foe's Unnerve, the holder's Berserk / Anger Shell, Heal Block for a healing berry.
 
+use crate::effects::abilities;
 use crate::effects::items::{EatEffect, ItemUpdate};
+use crate::engine;
 use crate::engine::mutation::{HealRequest, StatChangeCause, StatChangeRequest};
+use crate::engine::protections::Culprit;
 use crate::engine::trace::{CureReason, TraceEvent};
+use crate::engine::{STAGED_STATS, stats};
 use crate::ids::{AbilityId, ItemId, PokemonId};
-use crate::rules::{BerryHeal, HpShare, StatusBerryTiming};
-use crate::state::{MoveSlotState, RandomRequestKind, Stat, VolatileConditionKind};
+use crate::rules::{BerryHeal, HpShare, ResolvedRules, StatusBerryTiming};
+use crate::state::{
+    BattleState, ItemState, MoveSlotState, RandomRequestKind, Stat, VolatileConditionKind,
+};
 
 use super::battle_context::BattleContext;
 use super::effect_source::EffectSource;
@@ -36,7 +42,7 @@ impl<'a> BattleContext<'a> {
         // while it is still `isActive`: a faint already processed (`faintMessages`, an
         // instafaint's: Gen 5-6 Aftermath knocking the attacker out at once takes the holder
         // with it) leaves it off the field (R-M11-56).
-        let at_no_hp = crate::engine::item_behavior(self.rules, item)
+        let at_no_hp = engine::item_behavior(self.rules, item)
             .recoil_berry
             .is_some();
         if (pokemon.hp == 0 && !at_no_hp)
@@ -51,7 +57,7 @@ impl<'a> BattleContext<'a> {
             }
             // Ripen's `onTryEatItem` (priority −1: once nothing refused the berry) announces it.
             if let Some(ability) = self.running_ability(holder)
-                && crate::engine::ability_behavior(self.rules, ability).ripen
+                && engine::ability_behavior(self.rules, ability).ripen
             {
                 self.ability_activated(holder, ability);
             }
@@ -66,7 +72,7 @@ impl<'a> BattleContext<'a> {
         self.eat_settles_staleness(holder, item);
         if let Some(pokemon) = self.state.pokemon_mut(holder) {
             pokemon.held_item = None;
-            pokemon.item_state = crate::state::ItemState::default();
+            pokemon.item_state = ItemState::default();
             pokemon.history.last_item = Some(item);
             pokemon.history.used_item_this_turn = true;
             pokemon.history.ate_berry = true;
@@ -87,7 +93,7 @@ impl<'a> BattleContext<'a> {
         let berries = &self.rules.conditions.berries;
         let spoilt = berries.taken_confusion_berry_needs_damage
             && matches!(
-                crate::engine::item_behavior(self.rules, item).eat_effect,
+                engine::item_behavior(self.rules, item).eat_effect,
                 Some(EatEffect::ConfusionBerryHeal(_))
             )
             && unharmed;
@@ -130,7 +136,7 @@ impl<'a> BattleContext<'a> {
         taken: bool,
         thrower: Option<PokemonId>,
     ) -> bool {
-        if crate::engine::item_behavior(self.rules, item).eat_effect == Some(EatEffect::Inert) {
+        if engine::item_behavior(self.rules, item).eat_effect == Some(EatEffect::Inert) {
             return false;
         }
         if effect {
@@ -151,16 +157,16 @@ impl<'a> BattleContext<'a> {
     fn sets_items_aside(&self, eater: PokemonId, klutz_regardless: bool) -> bool {
         self.state.pokemon(eater).is_none_or(|pokemon| {
             if klutz_regardless {
-                crate::engine::sets_any_item_aside(self.state, self.rules, pokemon)
+                engine::sets_any_item_aside(self.state, self.rules, pokemon)
             } else {
-                crate::engine::ignores_items(self.state, self.rules, pokemon)
+                engine::ignores_items(self.state, self.rules, pokemon)
             }
         })
     }
 
     /// The berry's `onEat` on `eater` (Showdown `singleEvent('Eat')`); `thrower` flung it.
     fn eat_effect(&mut self, eater: PokemonId, item: ItemId, thrower: Option<PokemonId>) {
-        match crate::engine::item_behavior(self.rules, item).eat_effect {
+        match engine::item_behavior(self.rules, item).eat_effect {
             Some(EatEffect::CureStatus(statuses)) => {
                 if self.state.pokemon(eater).is_some_and(|pokemon| {
                     statuses.iter().any(|status| pokemon.has_status(*status))
@@ -200,11 +206,11 @@ impl<'a> BattleContext<'a> {
                             .berries
                             .safeguard_stops_own_berry_confusion
                     {
-                        crate::engine::protections::Culprit::Another {
+                        Culprit::Another {
                             infiltrating: false,
                         }
                     } else {
-                        crate::engine::protections::Culprit::None
+                        Culprit::None
                     };
                     let _ = self.confuse_berry_eater(eater, culprit);
                 }
@@ -243,8 +249,8 @@ impl<'a> BattleContext<'a> {
     /// hand (Bug Bite, Pluck: its `onEatItem` skips them).
     fn ate_item(&mut self, eater: PokemonId, item: ItemId, taken: bool) {
         if let Some(ability) = self.running_ability(eater) {
-            let behavior = crate::engine::ability_behavior(self.rules, ability);
-            crate::effects::abilities::ate_item(self, behavior, eater, item, taken);
+            let behavior = engine::ability_behavior(self.rules, ability);
+            abilities::ate_item(self, behavior, eater, item, taken);
         }
     }
 
@@ -285,9 +291,7 @@ impl<'a> BattleContext<'a> {
         if !self.sets_items_aside(holder, false) {
             self.eat_effect(holder, item, None);
         }
-        if crate::engine::item_behavior(self.rules, item)
-            .eat_effect
-            .is_some()
+        if engine::item_behavior(self.rules, item).eat_effect.is_some()
             && let Some(pokemon) = self.state.pokemon_mut(holder)
         {
             pokemon.history.ate_berry = true;
@@ -316,7 +320,7 @@ impl<'a> BattleContext<'a> {
         // `setItem`: a fresh `itemState`, `pendingStaleness` (DESIGN.md §45.7).
         if let Some(pokemon) = self.state.pokemon_mut(holder) {
             pokemon.held_item = Some(item);
-            pokemon.item_state = crate::state::ItemState::default();
+            pokemon.item_state = ItemState::default();
             pokemon.pending_staleness = true;
             pokemon.history.last_item = None;
         }
@@ -339,14 +343,14 @@ impl<'a> BattleContext<'a> {
         let Some(pokemon) = self.state.pokemon(holder) else {
             return false;
         };
-        let behavior = crate::engine::item_behavior(self.rules, item);
+        let behavior = engine::item_behavior(self.rules, item);
         let heals = matches!(
             behavior.eat_effect,
             Some(EatEffect::Heal(_) | EatEffect::SitrusHeal | EatEffect::ConfusionBerryHeal(_))
         ) || behavior.super_effective_heal.is_some();
         if heals
             && pokemon.ability_state.hp_berries_wait
-            && crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.half_hp_boosts)
+            && engine::ability_handler(self.state, self.rules, pokemon, |b| b.half_hp_boosts)
                 .is_some()
         {
             return true;
@@ -413,7 +417,7 @@ impl<'a> BattleContext<'a> {
             return;
         };
         let mut amount = amount.of(pokemon.base_max_hp());
-        if crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.ripen) {
+        if engine::ability_handler(self.state, self.rules, pokemon, |b| b.ripen) {
             amount = amount.saturating_mul(2);
         }
         self.apply_heal(HealRequest {
@@ -430,7 +434,7 @@ impl<'a> BattleContext<'a> {
     /// Whether the holder's HP is down to `share` for a berry (the generation's half, Gluttony).
     pub fn berry_hp_reached(&self, holder: PokemonId, share: HpShare) -> bool {
         self.state.pokemon(holder).is_some_and(|pokemon| {
-            let gluttony = crate::engine::gluttony(self.state, self.rules, pokemon);
+            let gluttony = engine::gluttony(self.state, self.rules, pokemon);
             self.rules
                 .conditions
                 .berries
@@ -446,7 +450,7 @@ impl<'a> BattleContext<'a> {
             || self.state.pokemon(holder).is_none_or(|pokemon| {
                 pokemon
                     .held_item
-                    .and_then(|item| crate::engine::item_behavior(self.rules, item).eat_effect)
+                    .and_then(|item| engine::item_behavior(self.rules, item).eat_effect)
                     .is_none_or(|effect| effect.has_room(pokemon))
             })
     }
@@ -487,7 +491,7 @@ impl<'a> BattleContext<'a> {
         let Some(pokemon) = self.state.pokemon(holder) else {
             return;
         };
-        let Some((_, item)) = crate::engine::held_item(self.state, self.rules, holder) else {
+        let Some((_, item)) = engine::held_item(self.state, self.rules, holder) else {
             return;
         };
         let berries = &self.rules.conditions.berries;
@@ -505,7 +509,7 @@ impl<'a> BattleContext<'a> {
         let Some(pokemon) = self.state.pokemon(holder) else {
             return;
         };
-        let Some((_, item)) = crate::engine::held_item(self.state, self.rules, holder) else {
+        let Some((_, item)) = engine::held_item(self.state, self.rules, holder) else {
             return;
         };
         let berries = &self.rules.conditions.berries;
@@ -523,7 +527,7 @@ impl<'a> BattleContext<'a> {
         let Some(pokemon) = self.state.pokemon(holder) else {
             return;
         };
-        let ripen = crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.ripen);
+        let ripen = engine::ability_handler(self.state, self.rules, pokemon, |b| b.ripen);
         // Gen 3: the own slots (`BerryRules::pp_berry_reads_own_slots`, issues.md I185).
         let own = self.rules.conditions.berries.pp_berry_reads_own_slots;
         let slots: Vec<MoveSlotState> = if own {
@@ -606,12 +610,8 @@ impl<'a> BattleContext<'a> {
 
     /// White Herb's restoration, held or flung (`fling.effect`, DESIGN.md R-M8-86): every
     /// stat stage of `pokemon` below 0 goes back to 0 (`setBoost`, no stat change event).
-    pub fn clear_lowered_stages(
-        &mut self,
-        pokemon: PokemonId,
-        source: crate::engine::EffectSource,
-    ) {
-        for stat in crate::engine::STAGED_STATS {
+    pub fn clear_lowered_stages(&mut self, pokemon: PokemonId, source: engine::EffectSource) {
+        for stat in STAGED_STATS {
             if self.stage(pokemon, stat) < 0 {
                 self.set_stage(pokemon, stat, 0, source);
             }
@@ -662,7 +662,7 @@ impl<'a> BattleContext<'a> {
             .iter()
             .flat_map(|side| side.active.iter().flatten().copied())
             .filter(|id| self.state.pokemon(*id).is_some_and(|p| !p.is_fainted()))
-            .map(|id| (id, crate::engine::stats::handler_speed(self.state, id)))
+            .map(|id| (id, stats::handler_speed(self.state, id)))
             .collect();
         order.sort_by_key(|(_, speed)| std::cmp::Reverse(*speed));
         for (holder, _) in order {
@@ -690,7 +690,7 @@ impl<'a> BattleContext<'a> {
     /// (its `onSourceModifyDamage`) — at once when the berry was eaten for that hit, later when
     /// it was eaten otherwise (Stuff Cheeks, Teatime, Bug Bite).
     pub fn note_berry_weaken(&mut self, holder: PokemonId, item: ItemId) {
-        let weakening = crate::engine::item_behavior(self.rules, item)
+        let weakening = engine::item_behavior(self.rules, item)
             .weakening_berry
             .is_some();
         if let Some(pokemon) = self.state.pokemon_mut(holder) {
@@ -710,8 +710,8 @@ impl<'a> BattleContext<'a> {
 /// An opposing Pokémon on the field whose Unnerve (or As One) has started refuses `holder` any
 /// berry (`onFoeTryEatItem`: `!effectState.unnerved`).
 pub(crate) fn unnerved_by_a_foe(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     holder: PokemonId,
 ) -> bool {
     let Some(side) = state.pokemon(holder).map(|pokemon| pokemon.side) else {
@@ -726,6 +726,6 @@ pub(crate) fn unnerved_by_a_foe(
         .any(|foe| {
             !foe.is_fainted()
                 && foe.ability_state.unnerved
-                && crate::engine::ability_handler(state, rules, foe, |b| b.unnerve)
+                && engine::ability_handler(state, rules, foe, |b| b.unnerve)
         })
 }

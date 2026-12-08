@@ -3,22 +3,25 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
     DexResolver, MoveCategory, PokemonSet, PokemonType, build_pokemon,
 };
 use pokemon_battle_engine::engine::{
-    ActionChoice, EngineStep, MechanicChoice, SideChoice, SlotChoice,
+    ActionChoice, ChoiceError, EngineStep, MaxMoveOption, MechanicChoice, SideChoice, SlotChoice,
+    TraceEvent,
 };
-use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::RulesResolver;
+use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::rules::{ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
-use pokemon_battle_engine::state::{BattleState, MechanicUsage, SideState, VolatileConditionKind};
+use pokemon_battle_engine::state::{
+    BattleState, MechanicUsage, SideState, StatusState, VolatileConditionKind,
+};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const TARGET: PokemonId = PokemonId(2);
 
-fn rules() -> Arc<pokemon_battle_engine::rules::ResolvedRules> {
+fn rules() -> Arc<ResolvedRules> {
     Arc::new(
         RulesResolver::resolve(&BattleSpec::new(
             Generation::Gen8,
@@ -174,33 +177,27 @@ fn the_max_moves_a_dynamaxed_pokemon_uses() {
     let tackle = dex.move_by_name("Tackle").unwrap().clone();
     let harden = dex.move_by_name("Harden").unwrap().clone();
     // Not Dynamaxed: no Max Move.
-    assert!(
-        pokemon_battle_engine::engine::max_move_execution(&snapshot.state, &dex, USER, &tackle)
-            .is_none()
-    );
+    assert!(engine::max_move_execution(&snapshot.state, &dex, USER, &tackle).is_none());
     {
         let holder = snapshot.state.pokemon_mut(USER).unwrap();
         holder.volatiles.set_dynamax(holder.max_hp);
     }
     let engine = BattleEngine::restore(rules(), Arc::new(dex.clone()), snapshot).unwrap();
-    let max =
-        pokemon_battle_engine::engine::max_move_execution(engine.state(), &dex, USER, &tackle)
-            .expect("Tackle becomes Max Strike");
+    let max = engine::max_move_execution(engine.state(), &dex, USER, &tackle)
+        .expect("Tackle becomes Max Strike");
     assert_eq!(max.move_def.name, "Max Strike");
     assert_eq!(max.move_def.base_power, 90);
     assert_eq!(max.move_def.category, MoveCategory::Physical);
     assert_eq!(max.move_def.move_type, PokemonType::Normal);
     // A status move is Max Guard (its own power and category).
-    let guard =
-        pokemon_battle_engine::engine::max_move_execution(engine.state(), &dex, USER, &harden)
-            .expect("Harden becomes Max Guard");
+    let guard = engine::max_move_execution(engine.state(), &dex, USER, &harden)
+        .expect("Harden becomes Max Guard");
     assert_eq!(guard.move_def.name, "Max Guard");
     assert_eq!(guard.move_def.category, MoveCategory::Status);
     // Struggle stays itself.
     let struggle = dex.move_by_name("Struggle").unwrap().clone();
-    let unchanged =
-        pokemon_battle_engine::engine::max_move_execution(engine.state(), &dex, USER, &struggle)
-            .expect("Struggle is itself");
+    let unchanged = engine::max_move_execution(engine.state(), &dex, USER, &struggle)
+        .expect("Struggle is itself");
     assert_eq!(unchanged.move_def.id, struggle.id);
 }
 
@@ -211,16 +208,12 @@ fn a_species_the_dex_forbids_cannot_dynamax() {
         set("Eternatus", "Pressure", &["Tackle", "Harden"]),
         set("Blissey", "Natural Cure", &["Harden"]),
     );
-    assert!(!pokemon_battle_engine::engine::can_dynamax(
-        engine.state(),
-        engine.dex(),
-        USER
-    ));
+    assert!(!engine::can_dynamax(engine.state(), engine.dex(), USER));
     assert!(!engine.mechanic_options(USER).dynamax);
     let mut engine = engine;
     assert!(matches!(
         turn_checked(&mut engine, dynamax_choice(USER, 0), plain(TARGET, 0)),
-        Err(pokemon_battle_engine::engine::ChoiceError::MechanicNotApplicable { .. })
+        Err(ChoiceError::MechanicNotApplicable { .. })
     ));
 
     // Zacian too.
@@ -235,7 +228,7 @@ fn turn_checked(
     engine: &mut BattleEngine,
     p1: SlotChoice,
     p2: SlotChoice,
-) -> Result<(), pokemon_battle_engine::engine::ChoiceError> {
+) -> Result<(), ChoiceError> {
     engine.validate_choice(
         SideId::P1,
         &SideChoice {
@@ -257,7 +250,7 @@ fn mechanic_options_offer_the_max_moves() {
     assert!(options.dynamax);
     let max_moves = options.max_moves.expect("Max Moves");
     assert_eq!(max_moves.len(), 2);
-    let name = |option: &pokemon_battle_engine::engine::MaxMoveOption| {
+    let name = |option: &MaxMoveOption| {
         engine
             .dex()
             .move_by_id(option.move_id)
@@ -297,10 +290,7 @@ fn edit(engine: BattleEngine, edit: impl FnOnce(&mut BattleState)) -> BattleEngi
 }
 
 /// `engine` with `pokemon` Dynamaxed, its HP doubled as the entry does it.
-fn dynamaxed_mon(
-    engine: BattleEngine,
-    pokemon: pokemon_battle_engine::ids::PokemonId,
-) -> BattleEngine {
+fn dynamaxed_mon(engine: BattleEngine, pokemon: PokemonId) -> BattleEngine {
     edit(engine, move |state| {
         let holder = state.pokemon_mut(pokemon).unwrap();
         let base = holder.max_hp;
@@ -325,7 +315,7 @@ fn the_weight_moves_and_a_one_hit_ko_fail_against_a_dynamaxed_target() {
         engine.trace().events().iter().any(|event| {
             matches!(
                 event,
-                pokemon_battle_engine::engine::TraceEvent::HitBlocked {
+                TraceEvent::HitBlocked {
                     target,
                     reason: seen,
                     ..
@@ -420,7 +410,7 @@ fn instruct_refuses_a_dynamaxed_target_and_a_max_move() {
         engine.trace().events().iter().any(|event| {
             matches!(
                 event,
-                pokemon_battle_engine::engine::TraceEvent::Instructed { target, .. }
+                TraceEvent::Instructed { target, .. }
                     if *target == TARGET
             )
         })
@@ -434,7 +424,7 @@ fn instruct_refuses_a_dynamaxed_target_and_a_max_move() {
     let dex = build().dex().clone();
     let tackle = dex.move_by_name("Tackle").unwrap().id;
     let max_strike = dex.move_by_name("Max Strike").unwrap().id;
-    let last_move_is = |engine: BattleEngine, last: pokemon_battle_engine::ids::MoveId| {
+    let last_move_is = |engine: BattleEngine, last: MoveId| {
         edit(engine, move |state| {
             let target = state.pokemon_mut(TARGET).unwrap();
             target.last_move = Some(last);
@@ -568,25 +558,11 @@ fn the_hp_reading_moves_read_the_undynamaxed_hp() {
     let undynamaxed = target.undynamaxed_hp(None);
     assert!(undynamaxed < target.hp, "the doubling is in effect");
     let super_fang = dex.move_by_name("Super Fang").unwrap().clone();
-    let dealt = pokemon_battle_engine::engine::fixed_damage(
-        engine.state(),
-        &rules,
-        USER,
-        TARGET,
-        &super_fang,
-    )
-    .unwrap();
+    let dealt = engine::fixed_damage(engine.state(), &rules, USER, TARGET, &super_fang).unwrap();
     assert_eq!(dealt, (undynamaxed / 2).max(1));
     let user_hp = engine.state().pokemon(USER).unwrap().hp;
     let endeavor = dex.move_by_name("Endeavor").unwrap().clone();
-    let dealt = pokemon_battle_engine::engine::fixed_damage(
-        engine.state(),
-        &rules,
-        USER,
-        TARGET,
-        &endeavor,
-    )
-    .unwrap();
+    let dealt = engine::fixed_damage(engine.state(), &rules, USER, TARGET, &endeavor).unwrap();
     assert_eq!(dealt, undynamaxed.saturating_sub(user_hp));
 }
 
@@ -644,7 +620,7 @@ fn the_residual_emergency_exit_reads_the_undynamaxed_hp() {
             holder.max_hp = 25;
             holder.hp = 13;
             holder.volatiles.set_dynamax(17);
-            holder.status = Some(pokemon_battle_engine::state::StatusState::new(status));
+            holder.status = Some(StatusState::new(status));
         })
     };
     // Burn: one point, 13 → 12 — the doubled numbers cross half (2 × 12 ≤ 25 with 13 above
@@ -746,7 +722,7 @@ fn mimic_refuses_a_max_move() {
             .move_slot(MoveSlot::new(0).unwrap())
             .unwrap()
             .move_id,
-        pokemon_battle_engine::ids::MoveId::MIMIC,
+        MoveId::MIMIC,
         "Mimic did not copy the Max Move"
     );
 }

@@ -4,7 +4,9 @@
 use std::borrow::Cow;
 
 use crate::dex::PokemonType;
+use crate::engine;
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId, SpeciesId};
+use crate::rules::HpReport;
 use crate::state::{
     Gender, Knowledge, MoveSlotState, NonVolatileStatus, PokemonState, Sighting, Stat,
     VolatileConditionKind,
@@ -176,7 +178,7 @@ impl<'a> PokemonView<'a> {
     pub fn species(&self) -> Option<SpeciesId> {
         let species = match self.sighting {
             Some(sighting) => sighting.species?,
-            None => crate::engine::species_of(self.shown)?,
+            None => engine::species_of(self.shown)?,
         };
         if self.known() {
             return Some(species);
@@ -359,11 +361,11 @@ impl VolatilesView<'_> {
 }
 
 /// HP as the format shares it with the other side and spectators (`HpReport`).
-pub(crate) fn shared_hp(report: crate::rules::HpReport, hp: u16, max: u16) -> Hp {
+pub(crate) fn shared_hp(report: HpReport, hp: u16, max: u16) -> Hp {
     match report {
-        crate::rules::HpReport::Exact => Hp::Exact { hp, max },
-        crate::rules::HpReport::Percentage => Hp::Percent(shared_percent(hp, max)),
-        crate::rules::HpReport::Pixels => Hp::Pixels(shared_pixels(hp, max)),
+        HpReport::Exact => Hp::Exact { hp, max },
+        HpReport::Percentage => Hp::Percent(shared_percent(hp, max)),
+        HpReport::Pixels => Hp::Pixels(shared_pixels(hp, max)),
     }
 }
 

@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ids::SideId;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NonVolatileStatus {
     Burn,
@@ -43,7 +45,7 @@ pub struct StatusState {
     /// The side of the Pokémon whose doing the status is (Showdown `statusState.source`):
     /// Sleep Clause Mod counts a sleep a foe caused, not a Rest (DESIGN.md §45.7).
     #[serde(with = "crate::snapshot::wire")]
-    pub inflicted_by: Option<crate::ids::SideId>,
+    pub inflicted_by: Option<SideId>,
 }
 
 impl StatusState {

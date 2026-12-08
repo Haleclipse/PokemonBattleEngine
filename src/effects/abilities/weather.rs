@@ -3,7 +3,7 @@
 //! are `WeatherRules`, applied by `BattleContext::set_weather_by_ability`; the Groudon / Kyogre
 //! orb exceptions are not modelled (the orbs are unsupported items).
 
-use crate::engine::BattleContext;
+use crate::engine::{BattleContext, CureReason, DamagingHit, EffectSource, HealRequest};
 use crate::ids::{AbilityId, PokemonId};
 use crate::state::WeatherKind;
 
@@ -59,7 +59,7 @@ pub fn flower_gift(ctx: &mut BattleContext<'_>, source: PokemonId) {
 
 /// Sand Spit (`onDamagingHit`): a hit that reached the holder starts a sandstorm, as a weather
 /// ability does (`setWeather` with the ability as its source).
-pub fn sand_spit(ctx: &mut BattleContext<'_>, hit: crate::engine::DamagingHit) {
+pub fn sand_spit(ctx: &mut BattleContext<'_>, hit: DamagingHit) {
     ctx.set_weather_by_ability(WeatherKind::Sandstorm, hit.holder, AbilityId::SAND_SPIT);
 }
 
@@ -71,10 +71,10 @@ pub fn rain_dish(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     let Some(max_hp) = ctx.base_max_hp(holder) else {
         return;
     };
-    ctx.apply_heal(crate::engine::HealRequest {
+    ctx.apply_heal(HealRequest {
         target: holder,
         amount: (max_hp / 16).max(1),
-        source: crate::engine::EffectSource::Ability {
+        source: EffectSource::Ability {
             pokemon: holder,
             ability: AbilityId::RAIN_DISH,
         },
@@ -88,8 +88,5 @@ pub fn hydration(ctx: &mut BattleContext<'_>, holder: PokemonId) {
         return;
     }
     ctx.ability_activated(holder, AbilityId::HYDRATION);
-    ctx.cure_status(
-        holder,
-        crate::engine::CureReason::Ability(AbilityId::HYDRATION),
-    );
+    ctx.cure_status(holder, CureReason::Ability(AbilityId::HYDRATION));
 }

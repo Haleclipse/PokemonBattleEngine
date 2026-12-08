@@ -4,7 +4,7 @@
 
 use crate::dex::{MoveCategory, PokemonType};
 use crate::engine::{BattleContext, DamagingHit, EffectSource};
-use crate::ids::PokemonId;
+use crate::ids::{AbilityId, PokemonId};
 use crate::state::PokemonTypes;
 
 /// Color Change: the holder, still standing, takes a damaging move's type unless it is `???`
@@ -43,7 +43,7 @@ fn retype(
     }
     let ability = ctx
         .raw_ability_of(holder)
-        .unwrap_or(crate::ids::AbilityId::COLOR_CHANGE);
+        .unwrap_or(AbilityId::COLOR_CHANGE);
     ctx.set_type(
         holder,
         PokemonTypes::mono(move_type),

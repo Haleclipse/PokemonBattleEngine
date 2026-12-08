@@ -1,7 +1,11 @@
 //! `BattleTrace`: the events a battle records, what they disclosed, and the public event
 //! log where the battle keeps one.
 
+use crate::dex::ResolvedDex;
+use crate::events::{EventLog, EventMode, EventRecord};
 use crate::ids::{PokemonId, PositionId};
+use crate::rules::ResolvedRules;
+use crate::state::{BattleState, Disclosure, TeamPreview};
 
 use super::category::{TraceCategory, TraceMode};
 use super::event::TraceEvent;
@@ -12,10 +16,10 @@ pub struct BattleTrace {
     mode: TraceMode,
     /// What the events since control last went back to the caller disclosed, whatever the mode
     /// keeps (DESIGN.md §47.0 item 12): the engine moves it into the state's knowledge then.
-    disclosed: Vec<crate::state::Disclosure>,
+    disclosed: Vec<Disclosure>,
     /// The public events (DESIGN.md §48.4.5), where the battle records them: noted here whatever
     /// the mode keeps, rendered as control goes back.
-    log: Option<Box<crate::events::EventLog>>,
+    log: Option<Box<EventLog>>,
     /// The next public event's sequence number while the battle records none (the log has it
     /// while it does): a log started again, or a snapshot, numbers on from it (E6).
     event_seq: u32,
@@ -80,20 +84,20 @@ impl BattleTrace {
     }
 
     /// What the events disclosed and the state's knowledge has not taken in yet.
-    pub fn disclosed(&self) -> &[crate::state::Disclosure] {
+    pub fn disclosed(&self) -> &[Disclosure] {
         &self.disclosed
     }
 
     /// Takes the disclosures out, for the state's knowledge (the list kept for the next ones).
-    pub fn drain_disclosed(&mut self) -> std::vec::Drain<'_, crate::state::Disclosure> {
+    pub fn drain_disclosed(&mut self) -> std::vec::Drain<'_, Disclosure> {
         self.disclosed.drain(..)
     }
 
     /// Whether the trace notes the public events (DESIGN.md §48.4.5).
-    pub(crate) fn event_mode(&self) -> crate::events::EventMode {
+    pub(crate) fn event_mode(&self) -> EventMode {
         match self.log {
-            Some(_) => crate::events::EventMode::On,
-            None => crate::events::EventMode::Off,
+            Some(_) => EventMode::On,
+            None => EventMode::Off,
         }
     }
 
@@ -102,20 +106,16 @@ impl BattleTrace {
     /// taken (`Off`).
     pub(crate) fn set_event_mode(
         &mut self,
-        mode: crate::events::EventMode,
+        mode: EventMode,
         turn: u32,
         positions: Vec<(PokemonId, PositionId)>,
     ) {
         match mode {
-            crate::events::EventMode::On if self.log.is_none() => {
-                self.log = Some(Box::new(crate::events::EventLog::new(
-                    turn,
-                    positions,
-                    self.event_seq,
-                )));
+            EventMode::On if self.log.is_none() => {
+                self.log = Some(Box::new(EventLog::new(turn, positions, self.event_seq)));
             }
-            crate::events::EventMode::On => {}
-            crate::events::EventMode::Off => {
+            EventMode::On => {}
+            EventMode::Off => {
                 self.event_seq = self.next_event_seq();
                 self.log = None;
             }
@@ -127,9 +127,9 @@ impl BattleTrace {
     /// the trace notes none.
     pub(crate) fn render_events(
         &mut self,
-        state: &mut crate::state::BattleState,
-        rules: &crate::rules::ResolvedRules,
-        dex: &crate::dex::ResolvedDex,
+        state: &mut BattleState,
+        rules: &ResolvedRules,
+        dex: &ResolvedDex,
     ) -> bool {
         let Some(log) = self.log.as_mut() else {
             return false;
@@ -140,30 +140,26 @@ impl BattleTrace {
     }
 
     /// Records the teams as the battle starts, where the trace notes the public events.
-    pub(crate) fn teams(
-        &mut self,
-        state: &crate::state::BattleState,
-        rules: &crate::rules::ResolvedRules,
-    ) {
+    pub(crate) fn teams(&mut self, state: &BattleState, rules: &ResolvedRules) {
         if let Some(log) = &mut self.log {
             log.teams(state, rules);
         }
     }
 
     /// Records the team preview's members, where the trace notes the public events.
-    pub(crate) fn preview(&mut self, preview: &crate::state::TeamPreview) {
+    pub(crate) fn preview(&mut self, preview: &TeamPreview) {
         if let Some(log) = &mut self.log {
             log.preview(preview);
         }
     }
 
     /// The public events rendered and not taken yet.
-    pub(crate) fn records(&self) -> &[crate::events::EventRecord] {
+    pub(crate) fn records(&self) -> &[EventRecord] {
         self.log.as_ref().map_or(&[], |log| log.records())
     }
 
     /// The public events rendered so far, leaving none (empty where the trace notes none).
-    pub(crate) fn take_records(&mut self) -> Vec<crate::events::EventRecord> {
+    pub(crate) fn take_records(&mut self) -> Vec<EventRecord> {
         self.log
             .as_mut()
             .map(|log| log.take_records())

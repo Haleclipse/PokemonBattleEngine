@@ -1,11 +1,14 @@
 //! Who takes the damage a Pokémon deals itself (a confusion self-hit, a crash).
+use crate::ids::PokemonId;
+use crate::rules::ResolvedRules;
+use crate::state::{BattleState, VolatileConditionKind};
 
 /// Who takes damage a Pokémon deals itself (a confusion self-hit, a crash).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SelfDamageRecipient {
     Own,
     /// Gen 1: behind its own Substitute, the foe's Substitute takes it.
-    FoeSubstitute(crate::ids::PokemonId),
+    FoeSubstitute(PokemonId),
     /// Gen 1: behind its own Substitute with no foe Substitute, nothing is dealt.
     Nothing,
 }
@@ -14,15 +17,14 @@ pub(crate) enum SelfDamageRecipient {
 /// damage taken behind the Pokémon's own Substitute strikes the foe's Substitute instead, or
 /// nothing when the foe has none (`ConditionRules::substitute_gen1`).
 pub(crate) fn self_damage_recipient(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    actor: crate::ids::PokemonId,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    actor: PokemonId,
 ) -> SelfDamageRecipient {
-    let behind_substitute = |id: crate::ids::PokemonId| {
-        state.pokemon(id).is_some_and(|p| {
-            p.volatiles
-                .contains(crate::state::VolatileConditionKind::Substitute)
-        })
+    let behind_substitute = |id: PokemonId| {
+        state
+            .pokemon(id)
+            .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Substitute))
     };
     if !rules.conditions.substitute_gen1 || !behind_substitute(actor) {
         return SelfDamageRecipient::Own;

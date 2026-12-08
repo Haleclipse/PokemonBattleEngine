@@ -4,14 +4,17 @@
 //! the move itself, computed then (Gen 5+), or with the damage computed at use (Gen 2-4,
 //! `FutureAttackRules::damage_at_use`).
 
-use crate::dex::PokemonType;
-use crate::dex::{FixedDamage, ResolvedMove};
-use crate::ids::{PokemonId, SideId};
-use crate::rules::{DamageAlgorithm, DeclaredTarget, ForeseenRoll, Fraction, ResolvedTargets};
+use crate::dex::{FixedDamage, PokemonType, ResolvedDex, ResolvedMove};
+use crate::engine;
+use crate::engine::{BattleContext, MoveFailReason, PendingFaints, TraceEvent};
+use crate::ids::{AbilityId, PokemonId, SideId};
+use crate::rules::{
+    DamageAlgorithm, DeclaredTarget, ForeseenRoll, Fraction, ResolvedRules, ResolvedTargets,
+};
+use crate::spec::Generation;
 use crate::state::{FutureAttack, MoveResult, RandomRequestKind};
 
 use super::{HitOutcome, MoveExecution, MovePipeline};
-use crate::engine::{MoveFailReason, TraceEvent};
 
 /// Residuals from the use to the strike: the use's turn, the next, then the strike's.
 const FUTURE_ATTACK_TURNS: u8 = 3;
@@ -80,7 +83,7 @@ impl<'a> MovePipeline<'a> {
                 actor,
                 move_id: move_def.id,
                 reason: MoveFailReason::NoEffect,
-                shown: self.rules.generation() >= crate::spec::Generation::Gen4,
+                shown: self.rules.generation() >= Generation::Gen4,
                 named: actor,
             });
             return execution(MoveResult::Failed);
@@ -170,12 +173,7 @@ impl<'a> MovePipeline<'a> {
                 .active_position(attack.source, &self.rules.topology)
                 .is_some()
             && self.state.pokemon(attack.source).is_some_and(|pokemon| {
-                crate::engine::has_ability(
-                    self.state,
-                    self.rules,
-                    pokemon,
-                    crate::ids::AbilityId::NORMALIZE,
-                )
+                engine::has_ability(self.state, self.rules, pokemon, AbilityId::NORMALIZE)
             })
         {
             strike.move_type = PokemonType::Normal;
@@ -185,7 +183,7 @@ impl<'a> MovePipeline<'a> {
         // (`moveData.infiltrates`), as its own moves do (R-M10-81).
         if self.rules.conditions.substitute_honors_infiltrates
             && self.state.pokemon(attack.source).is_some_and(|pokemon| {
-                crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.infiltrates)
+                engine::ability_handler(self.state, self.rules, pokemon, |b| b.infiltrates)
             })
         {
             strike.flags.bypass_substitute = true;
@@ -204,7 +202,7 @@ impl<'a> MovePipeline<'a> {
             Err(outcome) => vec![outcome],
         };
         self.record_attack(source, target, &strike, &outcomes);
-        let mut ctx = crate::engine::BattleContext::new(self.state, self.rules, self.trace);
+        let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
         ctx.announce_faints();
         // `hitStepMoveHitLoop`'s `Update` once the faints are processed, when the strike did
         // something (`damage.some(val => !!val || val === 0)`).
@@ -216,7 +214,7 @@ impl<'a> MovePipeline<'a> {
                     | HitOutcome::Effect { .. }
             )
         }) {
-            ctx.run_update(crate::engine::PendingFaints::Processed);
+            ctx.run_update(PendingFaints::Processed);
         }
         // `trySpreadMoveHit`'s close: the target's `AfterMoveSecondary` (Maranga Berry, Red Card,
         // Eject Button …) and its Emergency Exit (DESIGN.md R277).
@@ -230,8 +228,8 @@ impl<'a> MovePipeline<'a> {
 /// drawing its random factor once the strike hit (`FixedDamage::Foreseen`; Gen 2 drew it before,
 /// `strike_future_attack`).
 pub fn future_strike(
-    rules: &crate::rules::ResolvedRules,
-    dex: &crate::dex::ResolvedDex,
+    rules: &ResolvedRules,
+    dex: &ResolvedDex,
     attack: &FutureAttack,
 ) -> Option<ResolvedMove> {
     let mut strike = dex.move_by_id(attack.move_id)?.clone();

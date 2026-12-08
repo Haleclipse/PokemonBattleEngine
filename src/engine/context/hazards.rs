@@ -1,13 +1,14 @@
 //! `BattleContext`'s entry hazards cleared, laid by a hit or swapped (DESIGN.md §14.2): Rapid
 //! Spin, Mortal Spin, Stone Axe, Ceaseless Edge, Defog, Court Change, Toxic Debris.
 
+use crate::engine;
+use crate::engine::{
+    EffectSource, StatChangeCause, StatChangeRequest, StatChangeResult, TraceEvent,
+};
 use crate::ids::{MoveId, PokemonId, SideId};
 use crate::state::{SideConditionKind, Stat, VolatileConditionKind};
 
 use super::{BattleContext, ConditionApplyError};
-use crate::engine::{
-    EffectSource, StatChangeCause, StatChangeRequest, StatChangeResult, TraceEvent,
-};
 
 /// The entry hazards, in the order Showdown's lists remove them.
 const HAZARDS: [SideConditionKind; 4] = [
@@ -111,7 +112,7 @@ impl<'a> BattleContext<'a> {
                 .contains(VolatileConditionKind::Substitute)
         });
         let infiltrates = self.rules.conditions.substitute_honors_infiltrates
-            && crate::engine::infiltrates(self.state, self.rules, user);
+            && engine::infiltrates(self.state, self.rules, user);
         let mut success = false;
         if !behind_substitute || infiltrates {
             success = matches!(

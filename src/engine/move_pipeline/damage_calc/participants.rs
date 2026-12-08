@@ -1,13 +1,14 @@
 //! The stat modifiers of a hit: every `ModifyAtk` / `ModifySpA` and `ModifyDef` / `ModifySpD`
 //! participant, with the Ruin abilities, Flower Gift, Flash Fire and the paradox boosts.
 
-use crate::dex::{MoveCategory, ResolvedMove};
-use crate::effects;
+use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
 use crate::engine::context::OffensiveStatContext;
 use crate::engine::modifier::{ModifierDescriptor, ModifierSource, ModifierStage};
 use crate::engine::move_pipeline::pipeline::MovePipeline;
-use crate::ids::PokemonId;
-use crate::rules::TypeItemStage;
+use crate::ids::{AbilityId, ItemId, PokemonId, SpeciesId};
+use crate::rules::{FlashFireBoost, TypeItemStage};
+use crate::state::{Stat, VolatileConditionKind, WeatherKind};
+use crate::{effects, engine};
 
 impl<'a> MovePipeline<'a> {
     /// Every `ModifyAtk` / `ModifySpA` participant of the hit, unsorted, with its 4096-based
@@ -19,15 +20,15 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         target: PokemonId,
         move_def: &ResolvedMove,
-        actor_ability: Option<crate::ids::AbilityId>,
-        actor_item: Option<crate::ids::ItemId>,
+        actor_ability: Option<AbilityId>,
+        actor_item: Option<ItemId>,
     ) -> Vec<(ModifierDescriptor, u32)> {
         let mut offense_participants: Vec<(ModifierDescriptor, u32)> = Vec::new();
         {
             let mut ctx =
                 OffensiveStatContext::new(self.state, self.rules, actor, target, move_def);
             if let Some(ability) = actor_ability {
-                let behavior = crate::engine::ability_behavior(self.rules, ability);
+                let behavior = engine::ability_behavior(self.rules, ability);
                 let source = ModifierSource::AbilityInstance {
                     holder: actor,
                     ability,
@@ -48,7 +49,7 @@ impl<'a> MovePipeline<'a> {
                 // (§44.5).
                 if let Some(offense) = behavior.offense_boost
                     && !(behavior.boost_suspended_by_dynamax
-                        && crate::engine::dynamaxed(self.state, actor))
+                        && engine::dynamaxed(self.state, actor))
                     && let Some(modifier) =
                         offense.modifier_for(self.state, self.rules, actor, target, move_def)
                 {
@@ -64,11 +65,8 @@ impl<'a> MovePipeline<'a> {
             }
             // The target's ability (`onSourceModifyAtk` / `onSourceModifySpA`: Thick Fat).
             if let Some(ability) = self.state.pokemon(target).and_then(|p| {
-                crate::engine::ability_running_with(self.state, self.rules, p, |b| {
-                    b.foe_offense.is_some()
-                })
-            }) && let Some(boost) =
-                crate::engine::ability_behavior(self.rules, ability).foe_offense
+                engine::ability_running_with(self.state, self.rules, p, |b| b.foe_offense.is_some())
+            }) && let Some(boost) = engine::ability_behavior(self.rules, ability).foe_offense
                 && let Some(modifier) =
                     boost.modifier_for(self.state, self.rules, target, actor, move_def)
             {
@@ -87,15 +85,15 @@ impl<'a> MovePipeline<'a> {
             // Tablets / Vessel of Ruin: the stat the event modifies follows the move's category
             // (Body Press's Defense is modified as Attack).
             let stat = if move_def.category == MoveCategory::Physical {
-                crate::state::Stat::Attack
+                Stat::Attack
             } else {
-                crate::state::Stat::SpecialAttack
+                Stat::SpecialAttack
             };
             if let Some(entry) = self.ruin(actor, stat, ModifierStage::OffensiveStat) {
                 offense_participants.push(entry);
             }
             // Flower Gift on the user's side (`onAllyModifyAtk`, priority 3): Attack only.
-            if stat == crate::state::Stat::Attack {
+            if stat == Stat::Attack {
                 offense_participants.extend(self.flower_gift(
                     actor,
                     ModifierStage::OffensiveStat,
@@ -109,25 +107,25 @@ impl<'a> MovePipeline<'a> {
             }
             // Flash Fire's volatile on a Fire move (Gen 5+ `onModifyAtk` / `onModifySpA`,
             // priority 5).
-            if self.rules.conditions.flash_fire.boost == crate::rules::FlashFireBoost::OffensiveStat
+            if self.rules.conditions.flash_fire.boost == FlashFireBoost::OffensiveStat
                 && self.flash_fire_boosts(actor, move_def)
             {
                 offense_participants.push((
                     ModifierDescriptor::new(
                         ModifierStage::OffensiveStat,
-                        ModifierSource::Volatile(crate::state::VolatileConditionKind::FlashFire),
+                        ModifierSource::Volatile(VolatileConditionKind::FlashFire),
                         5,
                     ),
                     6144,
                 ));
             }
             if let Some(item) = actor_item {
-                let behavior = crate::engine::item_behavior(self.rules, item);
+                let behavior = engine::item_behavior(self.rules, item);
                 // The Choice items' `onModifyAtk` / `onModifySpA`: no boost while the holder is
                 // Dynamaxed (§44.5).
                 if let Some(ordered) = behavior.modify_offense
                     && !(behavior.boosts_suspended_by_dynamax
-                        && crate::engine::dynamaxed(self.state, actor))
+                        && engine::dynamaxed(self.state, actor))
                     && let Some(modifier) = effects::items::modify_offense(behavior, &mut ctx)
                 {
                     offense_participants.push((
@@ -144,7 +142,7 @@ impl<'a> MovePipeline<'a> {
                 }
                 // A species' own item (Light Ball, Thick Club, Deep Sea Tooth …), on the stat
                 // the event modifies.
-                let boost = if stat == crate::state::Stat::Attack {
+                let boost = if stat == Stat::Attack {
                     behavior.attack_boost
                 } else {
                     behavior.special_attack_boost
@@ -203,17 +201,17 @@ impl<'a> MovePipeline<'a> {
         move_def: &ResolvedMove,
     ) -> Vec<(ModifierDescriptor, u32)> {
         let defends_with_defense = match move_def.stat_sources.defense_stat {
-            Some(stat) => stat == crate::engine::Stat::Defense,
+            Some(stat) => stat == engine::Stat::Defense,
             None => move_def.category == MoveCategory::Physical,
         };
         let mut defense_participants: Vec<(ModifierDescriptor, u32)> = Vec::new();
         if defends_with_defense
             && let Some(ability) = self.state.pokemon(target).and_then(|p| {
-                crate::engine::ability_running_with(self.state, self.rules, p, |b| {
+                engine::ability_running_with(self.state, self.rules, p, |b| {
                     b.defense_boost.is_some()
                 })
             })
-            && let Some(boost) = crate::engine::ability_behavior(self.rules, ability).defense_boost
+            && let Some(boost) = engine::ability_behavior(self.rules, ability).defense_boost
             && let Some(modifier) =
                 boost.modifier_for(self.state, self.rules, target, actor, move_def)
         {
@@ -230,9 +228,9 @@ impl<'a> MovePipeline<'a> {
             ));
         }
         let stat = if defends_with_defense {
-            crate::state::Stat::Defense
+            Stat::Defense
         } else {
-            crate::state::Stat::SpecialDefense
+            Stat::SpecialDefense
         };
         if let Some(entry) = self.ruin(target, stat, ModifierStage::DefensiveStat) {
             defense_participants.push(entry);
@@ -241,13 +239,13 @@ impl<'a> MovePipeline<'a> {
             defense_participants.push(entry);
         }
         // Flower Gift on the target's side (`onAllyModifySpD`, priority 4).
-        if stat == crate::state::Stat::SpecialDefense {
+        if stat == Stat::SpecialDefense {
             defense_participants.extend(self.flower_gift(target, ModifierStage::DefensiveStat, 4));
         }
         // The target's item (Metal Powder, Deep Sea Scale, Gen 3-6 Soul Dew).
         if let Some(pokemon) = self.state.pokemon(target)
             && let Some((item, behavior)) =
-                crate::engine::held_item_with(self.state, self.rules, target, |b| {
+                engine::held_item_with(self.state, self.rules, target, |b| {
                     b.defense_boost.is_some()
                         || b.special_defense_boost.is_some()
                         || b.unevolved_defenses.is_some()
@@ -302,18 +300,18 @@ impl<'a> MovePipeline<'a> {
     fn ruin(
         &self,
         pokemon: PokemonId,
-        stat: crate::state::Stat,
+        stat: Stat,
         stage: ModifierStage,
     ) -> Option<(ModifierDescriptor, u32)> {
         let own = self
             .state
             .pokemon(pokemon)
-            .and_then(|p| crate::engine::ability_handler(self.state, self.rules, p, |b| b.ruin));
+            .and_then(|p| engine::ability_handler(self.state, self.rules, p, |b| b.ruin));
         if own == Some(stat) {
             return None;
         }
         let (holder, ability) =
-            crate::engine::active_holder(self.state, self.rules, |b| b.ruin == Some(stat))?;
+            engine::active_holder(self.state, self.rules, |b| b.ruin == Some(stat))?;
         Some((
             ModifierDescriptor::new(
                 stage,
@@ -337,9 +335,7 @@ impl<'a> MovePipeline<'a> {
         let Some(side) = self.state.pokemon(pokemon).map(|p| p.side) else {
             return Vec::new();
         };
-        if crate::engine::weather_for(self.state, self.rules, pokemon)
-            != Some(crate::state::WeatherKind::Sun)
-        {
+        if engine::weather_for(self.state, self.rules, pokemon) != Some(WeatherKind::Sun) {
             return Vec::new();
         }
         let mut boosts: Vec<(ModifierDescriptor, u32)> = self
@@ -353,21 +349,16 @@ impl<'a> MovePipeline<'a> {
                 !holder.is_fainted()
                     && if stage != ModifierStage::DefensiveStat && rules.attack_ignores_mold_breaker
                     {
-                        crate::engine::active_ability_handler(self.state, self.rules, holder, |b| {
+                        engine::active_ability_handler(self.state, self.rules, holder, |b| {
                             b.flower_gift
                         })
                     } else {
-                        crate::engine::ability_handler(self.state, self.rules, holder, |b| {
-                            b.flower_gift
-                        })
+                        engine::ability_handler(self.state, self.rules, holder, |b| b.flower_gift)
                     }
                     && (!rules.holder_must_be_cherrim
                         || matches!(
                             holder.species,
-                            Some(
-                                crate::ids::SpeciesId::CHERRIM
-                                    | crate::ids::SpeciesId::CHERRIM_SUNSHINE
-                            )
+                            Some(SpeciesId::CHERRIM | SpeciesId::CHERRIM_SUNSHINE)
                         ))
             })
             .map(|holder| {
@@ -376,7 +367,7 @@ impl<'a> MovePipeline<'a> {
                         stage,
                         ModifierSource::AbilityInstance {
                             holder: holder.id(),
-                            ability: crate::engine::raw_ability(holder),
+                            ability: engine::raw_ability(holder),
                         },
                         priority,
                     ),
@@ -399,15 +390,13 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         move_def: &ResolvedMove,
     ) -> bool {
-        let needs_ability =
-            self.rules.conditions.flash_fire.boost == crate::rules::FlashFireBoost::OffensiveStat;
-        move_def.move_type == crate::dex::PokemonType::Fire
+        let needs_ability = self.rules.conditions.flash_fire.boost == FlashFireBoost::OffensiveStat;
+        move_def.move_type == PokemonType::Fire
             && self.state.pokemon(actor).is_some_and(|p| {
-                p.volatiles
-                    .contains(crate::state::VolatileConditionKind::FlashFire)
+                p.volatiles.contains(VolatileConditionKind::FlashFire)
                     && (!needs_ability
-                        || crate::engine::ability_active(self.state, self.rules, p)
-                            == Some(crate::ids::AbilityId::FLASH_FIRE))
+                        || engine::ability_active(self.state, self.rules, p)
+                            == Some(AbilityId::FLASH_FIRE))
             })
     }
 
@@ -418,19 +407,17 @@ impl<'a> MovePipeline<'a> {
     fn paradox_boost(
         &self,
         pokemon: PokemonId,
-        stat: crate::state::Stat,
+        stat: Stat,
         stage: ModifierStage,
         priority: i16,
     ) -> Option<(ModifierDescriptor, u32)> {
         let holder = self.state.pokemon(pokemon)?;
         let (kind, raised) = holder.volatiles.paradox_boost()?;
-        (raised == stat && !crate::engine::ignoring_ability(self.state, self.rules, holder)).then(
-            || {
-                (
-                    ModifierDescriptor::new(stage, ModifierSource::Volatile(kind), priority),
-                    5325,
-                )
-            },
-        )
+        (raised == stat && !engine::ignoring_ability(self.state, self.rules, holder)).then(|| {
+            (
+                ModifierDescriptor::new(stage, ModifierSource::Volatile(kind), priority),
+                5325,
+            )
+        })
     }
 }

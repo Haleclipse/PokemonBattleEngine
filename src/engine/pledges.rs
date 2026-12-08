@@ -2,6 +2,7 @@
 //! combine into one 150-power move whose type and side condition the pair decides. The table is
 //! Showdown's `onModifyMove` per (move, `sourceEffect`) pair.
 
+use crate::dex::PokemonType;
 use crate::ids::MoveId;
 use crate::state::SideConditionKind;
 
@@ -16,7 +17,7 @@ pub enum PledgeSide {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PledgeCombo {
-    pub move_type: crate::dex::PokemonType,
+    pub move_type: PokemonType,
     pub condition: SideConditionKind,
     pub side: PledgeSide,
 }

@@ -3,9 +3,12 @@
 //! holder looks for a foe whose ability it can copy as it comes in and at every `Update` until
 //! it copies one.
 
-use super::BattleContext;
-use crate::ids::PokemonId;
+use crate::engine;
+use crate::ids::{ItemId, PokemonId};
+use crate::rules::StartNewAbility;
 use crate::state::RandomRequestKind;
+
+use super::BattleContext;
 
 impl BattleContext<'_> {
     /// Trace's `onStart`: the holder starts looking (`seek`) and looks at once — unless it holds
@@ -15,14 +18,9 @@ impl BattleContext<'_> {
         let Some(pokemon) = self.state.pokemon(holder) else {
             return;
         };
-        let shielded = crate::engine::has_item(
-            self.state,
-            self.rules,
-            pokemon,
-            crate::ids::ItemId::ABILITY_SHIELD,
-        );
+        let shielded = engine::has_item(self.state, self.rules, pokemon, ItemId::ABILITY_SHIELD);
         if shielded {
-            self.item_activated(holder, crate::ids::ItemId::ABILITY_SHIELD);
+            self.item_activated(holder, ItemId::ABILITY_SHIELD);
         }
         if let Some(pokemon) = self.state.pokemon_mut(holder) {
             pokemon.ability_state.trace_seek = !shielded;
@@ -44,7 +42,7 @@ impl BattleContext<'_> {
         {
             return;
         }
-        let candidates = crate::engine::trace_candidates(self.state, self.rules, holder);
+        let candidates = engine::trace_candidates(self.state, self.rules, holder);
         let target = match candidates.len() {
             0 => return,
             1 => candidates[0],
@@ -63,8 +61,7 @@ impl BattleContext<'_> {
         if self
             .set_ability(holder, ability, Some(target), None)
             .is_some()
-            && self.rules.conditions.ability_change.start_new
-                == crate::rules::StartNewAbility::Unannounced
+            && self.rules.conditions.ability_change.start_new == StartNewAbility::Unannounced
         {
             self.announce_if_unannounced(holder);
         }

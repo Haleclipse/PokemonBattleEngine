@@ -7,13 +7,13 @@
 mod support_choices;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice};
 use pokemon_battle_engine::ids::{AbilityId, MoveSlot, PokemonId, SideId, SpeciesId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, SideState, TransformState};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const FOE: PokemonId = PokemonId(2);
@@ -109,7 +109,7 @@ fn a_forme_change_writes_the_formes_stats_and_the_ones_it_returns_to() {
     let pokemon = engine.state().pokemon(USER).unwrap();
     assert_eq!(pokemon.forme, Some(SpeciesId::AEGISLASH_BLADE));
     assert_eq!(
-        pokemon_battle_engine::engine::species_of(pokemon),
+        engine::species_of(pokemon),
         Some(SpeciesId::AEGISLASH_BLADE)
     );
     // Its own species is still the one the item and the dex ask of it.
@@ -132,12 +132,9 @@ fn a_transformed_pokemon_has_no_notransform_ability() {
     let state = engine.state();
     let rules = engine.rules();
     let mimikyu = state.pokemon(USER).unwrap();
-    assert_eq!(
-        pokemon_battle_engine::engine::raw_ability(mimikyu),
-        AbilityId::DISGUISE
-    );
+    assert_eq!(engine::raw_ability(mimikyu), AbilityId::DISGUISE);
     assert!(
-        !pokemon_battle_engine::engine::ignoring_ability(state, rules, mimikyu),
+        !engine::ignoring_ability(state, rules, mimikyu),
         "Disguise is not the least suppressible on an untransformed Mimikyu"
     );
     let transformed = |ability| {
@@ -154,19 +151,11 @@ fn a_transformed_pokemon_has_no_notransform_ability() {
         pokemon
     };
     assert!(
-        pokemon_battle_engine::engine::ignoring_ability(
-            state,
-            rules,
-            &transformed(AbilityId::GULP_MISSILE)
-        ),
+        engine::ignoring_ability(state, rules, &transformed(AbilityId::GULP_MISSILE)),
         "the Gulp Missile it copied has no effect on a transformed Pokémon"
     );
     assert!(
-        !pokemon_battle_engine::engine::ignoring_ability(
-            state,
-            rules,
-            &transformed(AbilityId::THICK_FAT)
-        ),
+        !engine::ignoring_ability(state, rules, &transformed(AbilityId::THICK_FAT)),
         "an ability without the flag counts as usual"
     );
 }

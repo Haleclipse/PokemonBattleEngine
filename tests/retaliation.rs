@@ -5,13 +5,15 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
-use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
+use pokemon_battle_engine::engine::{
+    ActionChoice, EffectSource, EngineStep, SideChoice, SlotChoice, TraceEvent,
+};
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, SideState};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const A: PokemonId = PokemonId(1);
 const C: PokemonId = PokemonId(2);
@@ -90,7 +92,7 @@ fn doubles_counter_strikes_back_at_its_attacker_whatever_the_draw() {
             .filter_map(|event| match event {
                 TraceEvent::DamageApplied {
                     target,
-                    source: pokemon_battle_engine::engine::EffectSource::Move { pokemon: A, .. },
+                    source: EffectSource::Move { pokemon: A, .. },
                     ..
                 } => Some(*target),
                 _ => None,
@@ -101,7 +103,7 @@ fn doubles_counter_strikes_back_at_its_attacker_whatever_the_draw() {
                 event,
                 TraceEvent::DamageApplied {
                     target: A,
-                    source: pokemon_battle_engine::engine::EffectSource::Move { pokemon: C, .. },
+                    source: EffectSource::Move { pokemon: C, .. },
                     ..
                 }
             )
@@ -157,7 +159,7 @@ fn gen2_counter_answers_neither_a_counter_nor_an_attack_for_nothing() {
             side
         };
         let state = BattleState::new(vec![user, foe], [side(vec![A]), side(vec![B])], 1);
-        pokemon_battle_engine::engine::retaliation_record(&state, &rules, A, Retaliation::Counter)
+        engine::retaliation_record(&state, &rules, A, Retaliation::Counter)
             .map(|(_, damage)| damage)
     };
     assert_eq!(answer(Generation::Gen2, MoveId::TACKLE, 40), Some(80));

@@ -6,6 +6,7 @@
 //! chosen and ordered. A real format reaches the engine through the session, which derives these
 //! switches from its rule table; `custom` is the engine's own free ruleset.
 
+use crate::ids::AbilityId;
 use crate::spec::{BattleMode, Generation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +66,7 @@ pub enum MaybeTrappedBy {
     /// A custom game's or hackmons': no species tells what a foe may have.
     ItsAbility,
     SpeciesAbilities {
-        banned: Vec<crate::ids::AbilityId>,
+        banned: Vec<AbilityId>,
     },
 }
 

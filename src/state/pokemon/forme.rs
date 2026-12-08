@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dex::PokemonType;
-use crate::ids::{AbilityId, PokemonId, SpeciesId};
+use crate::ids::{AbilityId, MoveId, PokemonId, SpeciesId};
 use crate::state::types::PokemonTypes;
 
 use super::move_slots::MoveSlots;
@@ -34,7 +34,7 @@ pub struct Forme {
     pub mega: bool,
     /// The move this forme needs (Showdown `requiredMove`; Mega Rayquaza only).
     #[serde(with = "crate::snapshot::wire")]
-    pub required_move: Option<crate::ids::MoveId>,
+    pub required_move: Option<MoveId>,
 }
 
 /// What Transform copied from its target (Showdown `transformInto`, DESIGN.md §41.7): read in

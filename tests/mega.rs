@@ -4,20 +4,20 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{
     ActionChoice, ChoiceError, EngineStep, MechanicChoice, SideChoice, SlotChoice,
 };
-use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId, SpeciesId};
-use pokemon_battle_engine::rules::RulesResolver;
+use pokemon_battle_engine::ids::{ItemId, MoveSlot, PokemonId, SideId, SpeciesId};
+use pokemon_battle_engine::rules::{ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, MechanicUsage, SideState};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const TARGET: PokemonId = PokemonId(2);
 
-fn rules(generation: Generation) -> Arc<pokemon_battle_engine::rules::ResolvedRules> {
+fn rules(generation: Generation) -> Arc<ResolvedRules> {
     Arc::new(
         RulesResolver::resolve(&BattleSpec::new(generation, BattleMode::Singles, "custom"))
             .unwrap(),
@@ -122,15 +122,9 @@ fn a_mega_stone_changes_the_forme_and_starts_its_ability() {
     );
     turn(&mut engine, mega(USER, 0), plain(TARGET, 0));
     let holder = engine.state().pokemon(USER).unwrap();
-    assert_eq!(
-        pokemon_battle_engine::engine::species_of(holder),
-        Some(SpeciesId::VENUSAUR_MEGA)
-    );
+    assert_eq!(engine::species_of(holder), Some(SpeciesId::VENUSAUR_MEGA));
     assert_eq!(raw_ability(holder), AbilityId::THICK_FAT);
-    assert_eq!(
-        holder.held_item,
-        Some(pokemon_battle_engine::ids::ItemId::VENUSAURITE)
-    );
+    assert_eq!(holder.held_item, Some(ItemId::VENUSAURITE));
     assert_eq!(
         engine.state().side(SideId::P1).mechanics.mega,
         MechanicUsage::Consumed
@@ -225,10 +219,7 @@ fn ultra_burst_is_a_mechanic_of_its_own() {
     );
     turn(&mut engine, ultra(USER, 0), plain(TARGET, 0));
     let holder = engine.state().pokemon(USER).unwrap();
-    assert_eq!(
-        pokemon_battle_engine::engine::species_of(holder),
-        Some(SpeciesId::NECROZMA_ULTRA)
-    );
+    assert_eq!(engine::species_of(holder), Some(SpeciesId::NECROZMA_ULTRA));
     assert_eq!(raw_ability(holder), AbilityId::NEUROFORCE);
     assert_eq!(
         engine.state().side(SideId::P1).mechanics.ultra_burst,
@@ -272,7 +263,7 @@ const FOE_ALLY: PokemonId = PokemonId(4);
 const BENCH: PokemonId = PokemonId(5);
 const FOE_BENCH: PokemonId = PokemonId(6);
 
-fn doubles_rules(generation: Generation) -> Arc<pokemon_battle_engine::rules::ResolvedRules> {
+fn doubles_rules(generation: Generation) -> Arc<ResolvedRules> {
     Arc::new(
         RulesResolver::resolve(&BattleSpec::new(generation, BattleMode::Doubles, "custom"))
             .unwrap(),
@@ -451,7 +442,7 @@ fn a_switch_orders_before_a_mega_step() {
         .count();
     assert_eq!(drawn, 0, "distinct priorities: nothing to draw");
     assert_eq!(
-        pokemon_battle_engine::engine::species_of(engine.state().pokemon(ALLY).unwrap()),
+        engine::species_of(engine.state().pokemon(ALLY).unwrap()),
         Some(SpeciesId::SLOWBRO_MEGA)
     );
 }
@@ -482,10 +473,7 @@ fn a_fainted_mega_goes_back_to_the_sets_species() {
     turn(&mut engine, mega(USER, 0), plain(TARGET, 0));
     let holder = engine.state().pokemon(USER).unwrap();
     assert!(holder.is_fainted());
-    assert_eq!(
-        pokemon_battle_engine::engine::species_of(holder),
-        Some(SpeciesId::VENUSAUR)
-    );
+    assert_eq!(engine::species_of(holder), Some(SpeciesId::VENUSAUR));
     assert_eq!(raw_ability(holder), AbilityId::OVERGROW);
     assert_eq!(holder.max_hp, base, "the base forme's max HP");
     assert!(!holder.forme_regression, "the mark is spent");

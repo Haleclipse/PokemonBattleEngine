@@ -3,6 +3,7 @@
 //! Veil for the holder and its allies (`onAllySetStatus`, `onAllyTryBoost`), and Healer's cure of
 //! an adjacent ally at the end of the turn.
 
+use crate::dex::PokemonType;
 use crate::engine::{
     BattleContext, CureReason, EffectSource, StatChangeBlockReason, StatChangeContext,
     StatusBlockReason, TrySetStatusContext, TrySetStatusResult, TryStatChangeResult,
@@ -77,7 +78,7 @@ pub fn flower_veil_status(ctx: &TrySetStatusContext<'_>) -> TrySetStatusResult {
     );
     blocked_by(
         AbilityId::FLOWER_VEIL,
-        ctx.target_has_type(crate::dex::PokemonType::Grass) && ctx.by_another(),
+        ctx.target_has_type(PokemonType::Grass) && ctx.by_another(),
         ctx.carried() || psycho_shift,
     )
 }
@@ -85,10 +86,7 @@ pub fn flower_veil_status(ctx: &TrySetStatusContext<'_>) -> TrySetStatusResult {
 /// Flower Veil (`onAllyTryBoost`): no stat drop someone else causes on a Grass-type holder or
 /// ally.
 pub fn flower_veil_drops(ctx: &StatChangeContext<'_>) -> TryStatChangeResult {
-    if ctx.stages() < 0
-        && !ctx.is_self_inflicted()
-        && ctx.target_has_type(crate::dex::PokemonType::Grass)
-    {
+    if ctx.stages() < 0 && !ctx.is_self_inflicted() && ctx.target_has_type(PokemonType::Grass) {
         // `-block|target|ability: Flower Veil|[of] holder`, but for a secondary effect.
         TryStatChangeResult::Blocked {
             reason: StatChangeBlockReason::Ability(AbilityId::FLOWER_VEIL),

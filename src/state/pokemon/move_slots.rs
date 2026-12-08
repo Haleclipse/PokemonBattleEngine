@@ -2,8 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::MoveId;
+use crate::ids::{MoveId, PositionId};
 use crate::inline_vec::{InlineItem, InlineVec};
+use crate::rules::TargetPattern;
 use crate::state::conditions::VolatileConditionKind;
 
 /// A Pokémon's move slots at most: four, as `MoveSlot` indexes them (a set naming more is
@@ -19,7 +20,7 @@ pub type MoveSlots = InlineVec<MoveSlotState, MAX_MOVES>;
 pub struct MoveLock {
     pub move_id: MoveId,
     pub by: VolatileConditionKind,
-    pub target: Option<crate::ids::PositionId>,
+    pub target: Option<PositionId>,
 }
 
 /// Mimic's rewrite of the move slots (Showdown `moveSlots` after `mimic`, DESIGN.md §42.3): the
@@ -46,7 +47,7 @@ pub struct MoveSlotState {
     /// of a use whose `onModifyMove` aimed it elsewhere (a non-Ghost's Curse: its user). The
     /// request reads it — whether a target is chosen —, the move itself does not.
     #[serde(with = "crate::snapshot::wire")]
-    pub target: Option<crate::rules::TargetPattern>,
+    pub target: Option<TargetPattern>,
 }
 
 impl InlineItem for MoveSlotState {

@@ -8,7 +8,8 @@ use std::path::PathBuf;
 
 use pokemon_battle_engine::data::to_id;
 use pokemon_battle_engine::dex::{
-    DexResolver, MoveCategory, MultiHit, PokemonType, ZStatusEffect, max_move_power, z_move_power,
+    DexResolver, MoveCategory, MultiHit, PokemonType, ResolvedMove, ZStatusEffect, max_move_power,
+    z_move_power,
 };
 use pokemon_battle_engine::spec::Generation;
 use pokemon_battle_engine::state::Stat;
@@ -27,7 +28,7 @@ fn fixture(key: &str) -> BTreeMap<String, u16> {
 /// Every move of the generation with a power of `power(move)`, by Showdown id.
 fn engine_powers(
     generation: Generation,
-    power: impl Fn(&pokemon_battle_engine::dex::ResolvedMove) -> Option<u16>,
+    power: impl Fn(&ResolvedMove) -> Option<u16>,
 ) -> BTreeMap<String, u16> {
     DexResolver::resolve(generation)
         .moves()

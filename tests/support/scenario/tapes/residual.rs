@@ -1,8 +1,12 @@
 //! The residual's plan, and the berries' draws around it.
 
-use pokemon_battle_engine::dex::ResolvedDex;
-use pokemon_battle_engine::ids::{PokemonId, SideId};
-use pokemon_battle_engine::rules::{ResidualKind, ResolvedRules};
+use pokemon_battle_engine::dex::{FixedDamage, ResolvedDex};
+use pokemon_battle_engine::engine;
+use pokemon_battle_engine::engine::{CriticalRoll, two_turn};
+use pokemon_battle_engine::ids::{ItemId, PokemonId, SideId};
+use pokemon_battle_engine::rules::{
+    ForeseenRoll, ResidualKind, ResolvedRules, UNORDERED_VOLATILE_SUB_ORDER,
+};
 use pokemon_battle_engine::spec::Generation;
 use pokemon_battle_engine::state::{
     BattleState, NonVolatileStatus, RandomOverride, RandomRequestKind, VolatileConditionKind,
@@ -118,7 +122,7 @@ pub(in crate::support::scenario) fn residual_tape(
     // (`residual_tie_tape` planned it), and one holder's draws keep their own order.
     for (rank, (holder, kind, draw)) in moody.iter().enumerate() {
         let (order, sub_order) = rules.residual().key(*kind).unwrap_or((u8::MAX, u8::MAX));
-        let speed = pokemon_battle_engine::engine::residual_speed(state, rules, *holder);
+        let speed = engine::residual_speed(state, rules, *holder);
         decisions.push((
             (order, std::cmp::Reverse(speed), sub_order, rank, usize::MAX),
             *draw,
@@ -151,7 +155,7 @@ pub(in crate::support::scenario) fn residual_tape(
             if who_to_id(state, who) != Some(id) {
                 continue;
             }
-            let speed = pokemon_battle_engine::engine::residual_speed(state, rules, id);
+            let speed = engine::residual_speed(state, rules, id);
             let key = match (at, berry) {
                 (BerryConfusionAt::AfterWeather, _) => (
                     weather,
@@ -181,7 +185,7 @@ pub(in crate::support::scenario) fn residual_tape(
     let key_of = |id: PokemonId, kind: ResidualKind| -> Option<ResidualScheduleKey> {
         let (order, sub_order) = rules.residual().key(kind)?;
         let index = actives.iter().position(|active| *active == id)?;
-        let speed = pokemon_battle_engine::engine::residual_speed(state, rules, id);
+        let speed = engine::residual_speed(state, rules, id);
         Some((
             order,
             std::cmp::Reverse(speed),
@@ -192,7 +196,7 @@ pub(in crate::support::scenario) fn residual_tape(
     };
     let healer_of = |id: PokemonId| {
         state.pokemon(id).is_some_and(|pokemon| {
-            pokemon_battle_engine::engine::ability_handlers(state, rules, pokemon)
+            engine::ability_handlers(state, rules, pokemon)
                 .residual
                 .is_some_and(|participant| participant.kind == ResidualKind::Healer)
         })
@@ -237,7 +241,7 @@ pub(in crate::support::scenario) fn residual_tape(
         if pokemon.is_fainted() {
             continue;
         }
-        let speed = pokemon_battle_engine::engine::residual_speed(state, rules, id);
+        let speed = engine::residual_speed(state, rules, id);
         let cured = |kind: ResidualKind| {
             cures
                 .iter()
@@ -257,7 +261,7 @@ pub(in crate::support::scenario) fn residual_tape(
                 ));
             }
         };
-        let sheds = pokemon_battle_engine::engine::ability_handlers(state, rules, pokemon)
+        let sheds = engine::ability_handlers(state, rules, pokemon)
             .residual
             .is_some_and(|participant| participant.kind == ResidualKind::ShedSkin);
         if sheds
@@ -275,7 +279,7 @@ pub(in crate::support::scenario) fn residual_tape(
         // Harvest rolls at every turn's end out of the sun, with a berry to bring back or not:
         // it succeeded when the berry came back. Optional: in the sun it rolls nothing, and a
         // sun that runs out in this residual leaves it rolling after all.
-        let harvests = pokemon_battle_engine::engine::ability_handlers(state, rules, pokemon)
+        let harvests = engine::ability_handlers(state, rules, pokemon)
             .residual
             .is_some_and(|participant| participant.kind == ResidualKind::Harvest);
         if harvests
@@ -295,7 +299,7 @@ pub(in crate::support::scenario) fn residual_tape(
             ));
         }
         // Healer: one roll per adjacent ally with a status, in adjacency order.
-        let healer = pokemon_battle_engine::engine::ability_handlers(state, rules, pokemon)
+        let healer = engine::ability_handlers(state, rules, pokemon)
             .residual
             .is_some_and(|participant| participant.kind == ResidualKind::Healer);
         if healer
@@ -362,11 +366,11 @@ pub(in crate::support::scenario) fn residual_tape(
         else {
             continue;
         };
-        let speed = pokemon_battle_engine::engine::residual_speed(state, rules, id);
-        let (order, sub_order) = rules.residual().key(ResidualKind::Rampage).unwrap_or((
-            u8::MAX,
-            pokemon_battle_engine::rules::UNORDERED_VOLATILE_SUB_ORDER,
-        ));
+        let speed = engine::residual_speed(state, rules, id);
+        let (order, sub_order) = rules
+            .residual()
+            .key(ResidualKind::Rampage)
+            .unwrap_or((u8::MAX, UNORDERED_VOLATILE_SUB_ORDER));
         // Two locks ending in one residual at a speed tie: in the order the log shows their
         // fatigue (R-M8-79).
         decisions.push((
@@ -402,8 +406,7 @@ pub(in crate::support::scenario) fn residual_tape(
             else {
                 continue;
             };
-            let Some(strike_def) = pokemon_battle_engine::engine::future_strike(rules, dex, attack)
-            else {
+            let Some(strike_def) = engine::future_strike(rules, dex, attack) else {
                 continue;
             };
             let source = attack.source;
@@ -411,7 +414,7 @@ pub(in crate::support::scenario) fn residual_tape(
             let speed = if rules.conditions().future_attack.battler_order {
                 u32::MAX - (u32::from(spec.slot) * 2 + u32::from(spec.side == SideId::P2))
             } else {
-                pokemon_battle_engine::engine::residual_speed(state, rules, target)
+                engine::residual_speed(state, rules, target)
             };
             let key = (
                 order,
@@ -426,8 +429,7 @@ pub(in crate::support::scenario) fn residual_tape(
                 .flatten()
                 .unwrap_or(rules.damage().random_max);
             // Gen 2 on the cartridge: the random factor first, hit, miss or dodge (none for 1).
-            if rules.conditions().future_attack.damage_at_use
-                == Some(pokemon_battle_engine::rules::ForeseenRoll::BeforeAccuracy)
+            if rules.conditions().future_attack.damage_at_use == Some(ForeseenRoll::BeforeAccuracy)
                 && attack.damage.is_some_and(|damage| damage > 1)
             {
                 decisions.push((
@@ -436,14 +438,7 @@ pub(in crate::support::scenario) fn residual_tape(
                 ));
             }
             if strike.immune
-                || pokemon_battle_engine::engine::two_turn::dodged_by(
-                    state,
-                    rules,
-                    source,
-                    target,
-                    &strike_def,
-                )
-                .is_some()
+                || two_turn::dodged_by(state, rules, source, target, &strike_def).is_some()
             {
                 continue;
             }
@@ -463,15 +458,8 @@ pub(in crate::support::scenario) fn residual_tape(
             }
             if strike_def.fixed_damage.is_none()
                 && matches!(
-                    pokemon_battle_engine::engine::critical_roll(
-                        state,
-                        rules,
-                        dex,
-                        source,
-                        target,
-                        &strike_def
-                    ),
-                    pokemon_battle_engine::engine::CriticalRoll::Chance(..)
+                    engine::critical_roll(state, rules, dex, source, target, &strike_def),
+                    CriticalRoll::Chance(..)
                 )
             {
                 decisions.push((
@@ -484,7 +472,7 @@ pub(in crate::support::scenario) fn residual_tape(
                     key,
                     RandomOverride::range(RandomRequestKind::DamageRoll, roll),
                 )),
-                Some(pokemon_battle_engine::dex::FixedDamage::Foreseen(_)) => decisions.push((
+                Some(FixedDamage::Foreseen(_)) => decisions.push((
                     key,
                     RandomOverride::range(RandomRequestKind::DamageRoll, roll).optional(),
                 )),
@@ -493,9 +481,7 @@ pub(in crate::support::scenario) fn residual_tape(
             // The target's Focus Band, as any hit's (DESIGN.md R277): Gen 3-4 on every hit,
             // later only on one that would knock it out — optional, as the damage search tries
             // rolls that would or would not.
-            if pokemon_battle_engine::engine::held_item_id(state, rules, target)
-                == Some(pokemon_battle_engine::ids::ItemId::FOCUS_BAND)
-            {
+            if engine::held_item_id(state, rules, target) == Some(ItemId::FOCUS_BAND) {
                 let decision =
                     RandomOverride::bool(RandomRequestKind::FocusBand, strike.focus_band_held);
                 decisions.push((
@@ -511,10 +497,10 @@ pub(in crate::support::scenario) fn residual_tape(
             // Touch): it rolls on a strike that reached the target's HP, as the engine's hit
             // reactions have it (R-M11-33).
             if strike.hp_after.is_some()
-                && pokemon_battle_engine::engine::dealt_hit_status(
+                && engine::dealt_hit_status(
                     state,
                     rules,
-                    pokemon_battle_engine::engine::chance_reactors(state, rules, source, target),
+                    engine::chance_reactors(state, rules, source, target),
                     target,
                     &strike_def,
                 )

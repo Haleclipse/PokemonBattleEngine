@@ -1,10 +1,17 @@
 //! `ConditionRules`: a generation's conditions, abilities and items in battle, and the values
 //! its fields take.
 
-use crate::ids::MoveId;
+use crate::ids::{AbilityId, MoveId};
 use crate::rules::generation::Fraction;
 use crate::rules::generation::two_turn::DamageBonusStage;
+use crate::rules::{
+    BerryRules, CurseRules, DefogRules, FaintBondRules, FieldRules, FuryCutterRules,
+    FutureAttackRules, IdentifyRules, ItemTransferRules, LockOnRules, PpRules, RageRules,
+    RampageRules, RetaliationRules, ScreenRules, SelfFaintRules, SideProtectionRules,
+    SwitchingRules, TerrainRules, TruantRules, UproarRules,
+};
 use crate::spec::Generation;
+use crate::state::{VolatileConditionKind, VolatileVisibility};
 
 use super::abilities::{AbilityChangeRules, AbilitySet, FormeRules};
 use super::calls::CallRules;
@@ -17,7 +24,7 @@ pub struct TeamCure {
     /// Team members with one of these abilities (`hasAbility`, so a benched one's only where
     /// `ConditionRules::bench_abilities_ignored` is off) are left alone, with `-immune` when
     /// active.
-    pub immune: &'static [crate::ids::AbilityId],
+    pub immune: &'static [AbilityId],
     /// The user's own ability keeps it off the user too (Gen 3-4, Gen 6-7 Heal Bell); later
     /// only the others' (`ally !== source`).
     pub user_immune_too: bool,
@@ -90,7 +97,7 @@ pub struct HazeRules {
     /// Volatiles it ends on every active Pokémon: Gen 1 (the gen1 mod's `onHit`) Disable,
     /// confusion, Mist, Focus Energy, Leech Seed, Light Screen, Reflect and the Toxic counter;
     /// Gen 4 (the gen4 mod's `onHitField`) Focus Energy.
-    pub ends: &'static [crate::state::VolatileConditionKind],
+    pub ends: &'static [VolatileConditionKind],
     /// Gen 1: every other active Pokémon's status is cured (silently; a sleeping or frozen one
     /// that has not moved yet loses its action, `cannotmove`), and the user's bad poison turns
     /// into poison.
@@ -587,7 +594,7 @@ pub struct ConditionRules {
     /// reach like one behind a Substitute.
     pub intimidate_blocked_by_u_turn_broken_substitute: bool,
     /// Which volatiles the observers see start and go (DESIGN.md §47.0 item 13, R-M10-26).
-    pub volatile_visibility: crate::state::VolatileVisibility,
+    pub volatile_visibility: VolatileVisibility,
     /// Gen 3-4 Intimidate is not announced when no adjacent foe is in reach: the gen3 mod's
     /// `onStart` only hints that every target has a Substitute (pokeemerald's
     /// `BattleScript_IntimidateActivatesLoop` skips a target behind one, its message per target
@@ -614,45 +621,45 @@ pub struct ConditionRules {
     pub rain_halves_sun_charge: Option<Fraction>,
     pub rain_water_modifier: Fraction,
     /// The terrains (Electric, Grassy, Misty, Psychic).
-    pub terrain: crate::rules::TerrainRules,
+    pub terrain: TerrainRules,
     /// Defog (DESIGN.md §14.2).
-    pub defog: crate::rules::DefogRules,
+    pub defog: DefogRules,
     /// The pseudo-weathers (DESIGN.md §23.4).
-    pub field: crate::rules::FieldRules,
+    pub field: FieldRules,
     /// Knock Off, Thief / Covet, Sticky Hold (DESIGN.md §39.3).
-    pub items: crate::rules::ItemTransferRules,
+    pub items: ItemTransferRules,
     /// A user fainting by its own move (DESIGN.md §30.4).
-    pub self_faint: crate::rules::SelfFaintRules,
+    pub self_faint: SelfFaintRules,
     /// Moves that send their user out (DESIGN.md §30.6).
-    pub switching: crate::rules::SwitchingRules,
+    pub switching: SwitchingRules,
     /// Berry numbers by generation (DESIGN.md §40.3).
-    pub berries: crate::rules::BerryRules,
-    pub retaliation: crate::rules::RetaliationRules,
+    pub berries: BerryRules,
+    pub retaliation: RetaliationRules,
     /// Thrash and its kind (DESIGN.md §15.12).
-    pub rampage: crate::rules::RampageRules,
+    pub rampage: RampageRules,
     /// Uproar (DESIGN.md §15.12).
-    pub uproar: crate::rules::UproarRules,
+    pub uproar: UproarRules,
     /// Lock-On, Mind Reader (DESIGN.md §15.14).
-    pub lock_on: crate::rules::LockOnRules,
+    pub lock_on: LockOnRules,
     /// Spite, Eerie Spell (DESIGN.md §15.15).
-    pub pp: crate::rules::PpRules,
+    pub pp: PpRules,
     /// Curse (DESIGN.md §15.16).
-    pub curse: crate::rules::CurseRules,
+    pub curse: CurseRules,
     /// Fury Cutter (DESIGN.md §15.18).
-    pub fury_cutter: crate::rules::FuryCutterRules,
+    pub fury_cutter: FuryCutterRules,
     /// Rage (DESIGN.md §15.19).
-    pub rage: crate::rules::RageRules,
+    pub rage: RageRules,
     /// Truant (DESIGN.md §15.21).
-    pub truant: crate::rules::TruantRules,
+    pub truant: TruantRules,
     /// Future Sight and Doom Desire (DESIGN.md §15.22).
-    pub future_attack: crate::rules::FutureAttackRules,
+    pub future_attack: FutureAttackRules,
     /// Gen 6+ Sky Drop (DESIGN.md §15.23): a target of 200 kg or more is too heavy to carry up
     /// (`-fail … [heavy]`); the gen5 `onTryHit` has no such check.
     pub sky_drop_heavy_fails: bool,
     /// Destiny Bond, Grudge (DESIGN.md §15.9).
-    pub faint_bonds: crate::rules::FaintBondRules,
+    pub faint_bonds: FaintBondRules,
     /// Foresight, Odor Sleuth, Miracle Eye (DESIGN.md §41.5).
-    pub identify: crate::rules::IdentifyRules,
+    pub identify: IdentifyRules,
     /// Gen 4 (pokeplatinum effect script 0252's `CheckAbility`; Showdown's gen4 `onStart` reads
     /// the ability itself, issues.md I95): Magnet Rise fails on a user with Levitate in effect.
     pub magnet_rise_fails_with_levitate: bool,
@@ -665,7 +672,7 @@ pub struct ConditionRules {
     pub soundproof_blocks_own_moves: bool,
     /// The gen4 mod's Wonder Guard (Gen 3-4) lets these through ("Fire Fang is always able to
     /// hit through Wonder Guard").
-    pub wonder_guard_spared_moves: &'static [crate::ids::MoveId],
+    pub wonder_guard_spared_moves: &'static [MoveId],
     /// Gen 6+ Anticipation reads Hidden Power as its user's type (`target.hpType`); the gen5
     /// mod's (Gen 4-5) reads the move's own.
     pub anticipation_reads_hidden_power_type: bool,
@@ -676,9 +683,9 @@ pub struct ConditionRules {
     /// priority −1 from Gen 7.
     pub powder_before_strong_weather: bool,
     /// Reflect / Light Screen / Aurora Veil.
-    pub screens: crate::rules::ScreenRules,
+    pub screens: ScreenRules,
     /// The timed side conditions (the screens, Mist, Safeguard, Lucky Chant) and Mist.
-    pub side_protections: crate::rules::SideProtectionRules,
+    pub side_protections: SideProtectionRules,
 }
 
 /// How long a timed volatile lasts: a fixed number of turns or a `Duration` decision (inclusive

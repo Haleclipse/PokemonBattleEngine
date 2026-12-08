@@ -12,8 +12,9 @@ use pokemon_battle_engine::ids::{ItemId, MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
-    BattleRng, BattleState, Gender, NonVolatileStatus, PokemonState, RandomOverride,
-    RandomRequestKind, SideConditionKind, SideState, Stat, StatusState, VolatileConditionKind,
+    BattlePhase, BattleRng, BattleState, Gender, NonVolatileStatus, PokemonState, RandomOverride,
+    RandomRequestKind, SideConditionKind, SideState, Stat, StatusState, TerrainKind, TerrainState,
+    VolatileConditionKind,
 };
 
 const A: PokemonId = PokemonId(1);
@@ -572,7 +573,7 @@ fn a_gen2_status_berry_waits_for_the_end_of_the_turn() {
         matches!(
             e,
             TraceEvent::PhaseChanged {
-                to: pokemon_battle_engine::state::BattlePhase::EndTurn,
+                to: BattlePhase::EndTurn,
                 ..
             }
         )
@@ -779,8 +780,8 @@ fn a_seed_starts_after_the_other_switch_in_handlers() {
         ],
     );
     let mut snapshot = arena.engine.snapshot();
-    snapshot.state.field.terrain = Some(pokemon_battle_engine::state::TerrainState {
-        kind: pokemon_battle_engine::state::TerrainKind::Electric,
+    snapshot.state.field.terrain = Some(TerrainState {
+        kind: TerrainKind::Electric,
         source: B,
         turns_remaining: 5,
     });

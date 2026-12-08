@@ -5,10 +5,18 @@
 use std::ops::ControlFlow;
 
 use crate::dex::ResolvedMove;
-use crate::effects;
-use crate::engine::{BattleContext, MoveExecution, MoveFailReason, MovePipeline, TraceEvent};
+use crate::engine::pledges::PledgeCombo;
+use crate::engine::{
+    BattleContext, ConditionApplyError, MoveExecution, MoveFailReason, MovePipeline, TraceEvent,
+    context, pledges, stats,
+};
 use crate::ids::{MoveId, PokemonId};
-use crate::state::{MoveResult, NonVolatileStatus, RandomRequestKind, VolatileConditionKind};
+use crate::rules::{ResolvedTargets, TypedSureHit};
+use crate::spec::Generation;
+use crate::state::{
+    CallSource, CallTarget, MoveResult, NonVolatileStatus, RandomRequestKind, VolatileConditionKind,
+};
+use crate::{effects, engine};
 
 use super::run::MoveStage;
 
@@ -24,15 +32,15 @@ impl MovePipeline<'_> {
         actor: PokemonId,
         move_id: MoveId,
         move_def: ResolvedMove,
-        targets: &crate::rules::ResolvedTargets,
+        targets: &ResolvedTargets,
         pokemon_target_count: usize,
-    ) -> MoveStage<(ResolvedMove, Option<crate::engine::pledges::PledgeCombo>)> {
+    ) -> MoveStage<(ResolvedMove, Option<PledgeCombo>)> {
         // A custom primary's own `onTry` / `onPrepareHit` (Teleport, Rest, a stalling move's
         // roll …), before the `PrepareHit` handlers: a move it fails never meets Protean. Gen 5+
         // Swallow's lets a snatched Swallow through.
         let snatched = matches!(
             self.call.map(|frame| frame.source),
-            Some(crate::state::CallSource::Move(MoveId::SNATCH))
+            Some(CallSource::Move(MoveId::SNATCH))
         );
         let passes_snatched = snatched
             && self.rules.conditions().snatched_swallow_skips_stockpile
@@ -69,12 +77,12 @@ impl MovePipeline<'_> {
                 // that returned `false` is Gen 4+'s `-fail|user`, nothing in Gen 1-3 (R-M11-294).
                 // (Its `onTry` asks about a sleeping user first: that one's `false`, a bare
                 // `-fail|user`.)
-                let full_hp = move_id == crate::ids::MoveId::REST
-                    && error == crate::engine::ConditionApplyError::AlreadyActive
+                let full_hp = move_id == MoveId::REST
+                    && error == ConditionApplyError::AlreadyActive
                     && self.state.pokemon(actor).is_some_and(|p| p.hp >= p.max_hp);
                 let (reason, shown) = if full_hp {
                     (
-                        if self.rules.generation() >= crate::spec::Generation::Gen3 {
+                        if self.rules.generation() >= Generation::Gen3 {
                             MoveFailReason::FullHp
                         } else {
                             MoveFailReason::Condition(error)
@@ -98,9 +106,9 @@ impl MovePipeline<'_> {
                         MoveFailReason::Condition(error),
                         !guard_idle
                             && (stalling
-                                || self.rules.generation() >= crate::spec::Generation::Gen4
+                                || self.rules.generation() >= Generation::Gen4
                                 || (move_id == MoveId::REST
-                                    && self.rules.generation() == crate::spec::Generation::Gen1)
+                                    && self.rules.generation() == Generation::Gen1)
                                 || move_id == MoveId::SLEEP_TALK),
                     )
                 };
@@ -131,7 +139,7 @@ impl MovePipeline<'_> {
 
         // `onPrepareHit` (Showdown: the move's own, then Parental Bond's): Fling's and Natural
         // Gift's power from the item, then twice, unless the move hits several targets.
-        let mut move_def = crate::engine::prepared_move(
+        let mut move_def = engine::prepared_move(
             self.state,
             self.rules,
             actor,
@@ -172,8 +180,8 @@ impl MovePipeline<'_> {
         // Showdown `toxic` `onPrepareHit` (the gen7 mod: Gen 6-7), once the move has targets and
         // passed `onTry`: a Poison-type user takes the `toxic` volatile that makes its Toxic
         // unmissable. Gen 8+ check it in the hit steps and leave nothing on the user.
-        if self.rules.conditions.typed_sure_hit == Some(crate::rules::TypedSureHit::Volatile)
-            && crate::engine::sure_hit(self.state, self.rules, actor, &move_def)
+        if self.rules.conditions.typed_sure_hit == Some(TypedSureHit::Volatile)
+            && engine::sure_hit(self.state, self.rules, actor, &move_def)
             && self
                 .state
                 .pokemon_mut(actor)
@@ -210,10 +218,10 @@ impl MovePipeline<'_> {
         // The combined move (Showdown's `basePowerCallback` and `onModifyMove` with a
         // `sourceEffect` of another Pledge): 150 power and the pair's side condition — its type
         // and `forceSTAB` were set as the move started.
-        let mut pledge_condition: Option<crate::engine::pledges::PledgeCombo> = None;
+        let mut pledge_condition: Option<PledgeCombo> = None;
         if move_def.behavior.pledge_combo
             && let Some(by) = self.prioritized_by
-            && let Some(combined) = crate::engine::pledges::combo(by, move_id)
+            && let Some(combined) = pledges::combo(by, move_id)
         {
             move_def.base_power = 150;
             pledge_condition = Some(combined);
@@ -279,12 +287,7 @@ impl MovePipeline<'_> {
                         .is_some()
                     && pokemon.volatiles.contains(VolatileConditionKind::Snatch)
             })
-            .map(|pokemon| {
-                (
-                    pokemon.id(),
-                    crate::engine::stats::handler_speed(self.state, pokemon.id()),
-                )
-            })
+            .map(|pokemon| (pokemon.id(), stats::handler_speed(self.state, pokemon.id())))
             .collect();
         if holders.is_empty() {
             return false;
@@ -318,7 +321,7 @@ impl MovePipeline<'_> {
             from: actor,
             move_id: move_def.id,
         });
-        crate::engine::context::takes_over_under_pressure(
+        context::takes_over_under_pressure(
             self.state,
             self.rules,
             self.trace,
@@ -329,8 +332,8 @@ impl MovePipeline<'_> {
         BattleContext::new(self.state, self.rules, self.trace).call_move(
             snatcher,
             move_def.id,
-            crate::state::CallTarget::Random,
-            crate::state::CallSource::Move(crate::ids::MoveId::SNATCH),
+            CallTarget::Random,
+            CallSource::Move(MoveId::SNATCH),
         );
         true
     }
@@ -360,7 +363,7 @@ impl MovePipeline<'_> {
                         .is_some()
             })
             .map(|queued| queued.move_id)
-            .find(|other| crate::engine::pledges::is_pledge(*other) && *other != move_id)
+            .find(|other| pledges::is_pledge(*other) && *other != move_id)
     }
 
     /// Fling's and Natural Gift's `onPrepareHit` as the move goes ahead (`engine::prepared_move`
@@ -372,14 +375,13 @@ impl MovePipeline<'_> {
             return false;
         };
         if move_def.behavior.fling {
-            let Some((item, _, _)) = crate::engine::fling_item(self.state, self.rules, pokemon)
-            else {
+            let Some((item, _, _)) = engine::fling_item(self.state, self.rules, pokemon) else {
                 return false;
             };
             BattleContext::new(self.state, self.rules, self.trace).start_fling(actor, item);
             return true;
         }
-        if crate::engine::natural_gift_berry(self.state, self.rules, pokemon).is_none() {
+        if engine::natural_gift_berry(self.state, self.rules, pokemon).is_none() {
             return false;
         }
         // `pokemon.setItem('')`: no message.

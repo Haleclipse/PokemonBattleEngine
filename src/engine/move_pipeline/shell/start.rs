@@ -1,9 +1,11 @@
 //! `run_move`'s first stage (DESIGN.md §48.3): the move as it starts — Showdown `ModifyType` /
 //! `ModifyMove`, `activeMove`, its targets anew, its drawn power.
 
-use crate::engine::{BattleContext, MovePipeline};
-use crate::rules::ResolvedTarget;
-use crate::state::RandomRequestKind;
+use crate::effects::moves::RandomPower;
+use crate::engine;
+use crate::engine::{BattleContext, MovePipeline, pledges};
+use crate::rules::{ResolvedTarget, ResolvedTargets, TargetPattern};
+use crate::state::{ActiveMove, RandomRequestKind};
 
 use super::run::{MoveRun, MoveRunInput};
 
@@ -45,19 +47,17 @@ impl MovePipeline<'_> {
                 .as_ref()
                 .and_then(|t| t.pokemon_ids().next())
                 .is_some_and(|target| {
-                    crate::engine::physical_by_estimate(
-                        self.state, self.rules, actor, target, &move_def,
-                    )
-                    .unwrap_or_else(|| {
-                        self.state
-                            .rng
-                            .roll_ratio_for(RandomRequestKind::CategoryTie, 1, 2)
-                    })
+                    engine::physical_by_estimate(self.state, self.rules, actor, target, &move_def)
+                        .unwrap_or_else(|| {
+                            self.state
+                                .rng
+                                .roll_ratio_for(RandomRequestKind::CategoryTie, 1, 2)
+                        })
                 });
         // Gen 7+ Stance Change (`onModifyMove`, priority 1): the forme for the move, before the
         // handlers that edit it (DESIGN.md §43.4).
         if let Some(stance) = self.state.pokemon(actor).and_then(|pokemon| {
-            crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.move_stance)
+            engine::ability_handler(self.state, self.rules, pokemon, |b| b.move_stance)
         }) {
             BattleContext::new(self.state, self.rules, self.trace).stance_change(
                 actor,
@@ -73,7 +73,7 @@ impl MovePipeline<'_> {
         let mut move_def = move_def;
         if move_def.behavior.pledge_combo
             && let Some(by) = self.prioritized_by
-            && let Some(combined) = crate::engine::pledges::combo(by, move_id)
+            && let Some(combined) = pledges::combo(by, move_id)
         {
             move_def.move_type = combined.move_type;
             move_def.flags.force_stab = true;
@@ -82,11 +82,11 @@ impl MovePipeline<'_> {
         // then the user's ability retyping and editing it.
         let declared_pattern = move_def.target;
         let (mut move_def, type_changer) =
-            crate::engine::modified_move(self.state, self.rules, actor, &move_def, physical);
+            engine::modified_move(self.state, self.rules, actor, &move_def, physical);
         self.type_changer = type_changer;
         // Gen 9 Curse (`onModifyMove`): a Ghost type's aimed at an ally goes to a random adjacent
         // foe, drawn there (`getRandomTarget` after ModifyMove, §15.16).
-        let resolved = match crate::engine::curse_redirect_candidates(
+        let resolved = match engine::curse_redirect_candidates(
             self.state,
             self.rules,
             actor,
@@ -94,7 +94,7 @@ impl MovePipeline<'_> {
             declared_target,
         ) {
             Some(candidates) if !candidates.is_empty() => {
-                move_def.target = crate::rules::TargetPattern::RandomAdjacentFoe;
+                move_def.target = TargetPattern::RandomAdjacentFoe;
                 let index = if candidates.len() > 1 {
                     usize::from(self.state.rng.range_inclusive_for(
                         RandomRequestKind::RandomTarget,
@@ -104,7 +104,7 @@ impl MovePipeline<'_> {
                 } else {
                     0
                 };
-                Some(crate::rules::ResolvedTargets {
+                Some(ResolvedTargets {
                     targets: [ResolvedTarget::Pokemon(candidates[index])].into(),
                 })
             }
@@ -113,7 +113,7 @@ impl MovePipeline<'_> {
         // Showdown `activeMove` (§41.2): the move being used, whether it ignores abilities as
         // `ModifyMove` left it (Sunsteel Strike's own, Mold Breaker's). A move another one calls
         // takes its place; the action's end clears it.
-        self.state.active_move = Some(crate::state::ActiveMove {
+        self.state.active_move = Some(ActiveMove {
             user: actor,
             move_id: move_def.id,
             category: move_def.category,
@@ -142,7 +142,7 @@ impl MovePipeline<'_> {
         };
         // Beat Up (`onModifyMove`): its members are fixed as the move starts.
         self.beat_up_members = if move_def.behavior.beat_up {
-            crate::engine::beat_up_members(self.state, self.rules, actor)
+            engine::beat_up_members(self.state, self.rules, actor)
         } else {
             Vec::new()
         };
@@ -154,7 +154,7 @@ impl MovePipeline<'_> {
                 self.state
                     .rng
                     .sample_weighted_for(RandomRequestKind::Sample, values, weights);
-            if random == crate::effects::moves::RandomPower::Magnitude {
+            if random == RandomPower::Magnitude {
                 self.magnitude = u8::try_from(drawn).ok();
             }
             random.effect(drawn)

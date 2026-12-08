@@ -10,7 +10,7 @@ use pokemon_battle_engine::engine::{
     ActionChoice, BeforeMoveBlockReason, CanMoveResult, CureReason, EffectSource, EngineStep,
     SideChoice, SlotChoice, TraceEvent,
 };
-use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::ids::{AbilityId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
@@ -407,7 +407,7 @@ fn gen_4_confusion_self_hit_is_halved_by_burn_like_any_physical_hit() {
 fn a_gen_4_magic_guard_holder_draws_no_full_paralysis() {
     let paralysed_guard = |p: &mut PokemonState| {
         p.status = Some(StatusState::new(NonVolatileStatus::Paralysis));
-        p.ability = pokemon_battle_engine::ids::AbilityId::MAGIC_GUARD;
+        p.ability = AbilityId::MAGIC_GUARD;
     };
     // Gen 4 Tackle is 95 % accurate; no FullParalysis entry between the two moves.
     let mut gen4 = arena(Generation::Gen4, "Tackle", paralysed_guard);

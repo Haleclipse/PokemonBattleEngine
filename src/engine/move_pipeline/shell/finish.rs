@@ -4,11 +4,13 @@
 //! Sky Drop's and the crash moves' failure, the in-move Update — and the move's result.
 
 use crate::dex::{PrimaryEffect, ResolvedMove, SecondaryTrigger, StatusMoveEffect};
+use crate::engine::pledges::{PledgeCombo, PledgeSide};
 use crate::engine::{
-    BattleContext, BattleError, HitBlockReason, HitOutcome, MoveExecution, MovePipeline, TraceEvent,
+    BattleContext, BattleError, CureReason, HitBlockReason, HitOutcome, MoveExecution,
+    MovePipeline, PendingFaints, TraceEvent,
 };
 use crate::ids::{MoveId, PokemonId};
-use crate::rules::ResolvedRules;
+use crate::rules::{ResolvedRules, ResolvedTargets, SelfDestructTiming};
 use crate::state::{MoveResult, NonVolatileStatus, VolatileConditionKind};
 
 use super::hit_batch::HitBatch;
@@ -20,11 +22,11 @@ pub(super) struct MoveEnd {
     pub(super) actor: PokemonId,
     pub(super) move_id: MoveId,
     pub(super) move_def: ResolvedMove,
-    pub(super) targets: crate::rules::ResolvedTargets,
+    pub(super) targets: ResolvedTargets,
     pub(super) releasing: bool,
     pub(super) defrost_after: bool,
     pub(super) always: bool,
-    pub(super) pledge_condition: Option<crate::engine::pledges::PledgeCombo>,
+    pub(super) pledge_condition: Option<PledgeCombo>,
     pub(super) batch: HitBatch,
 }
 
@@ -59,9 +61,9 @@ impl MovePipeline<'_> {
         // its body (`runMoveEffects` skips the `null` a Substitute's hit leaves, `if (target)`);
         // the user's own side (the rainbow is the move's `self`) through a Substitute too
         // (R-M8-139).
-        let pledge_lands = |side: crate::engine::pledges::PledgeSide| match side {
-            crate::engine::pledges::PledgeSide::User => any_landed_hit,
-            crate::engine::pledges::PledgeSide::Target => hits
+        let pledge_lands = |side: PledgeSide| match side {
+            PledgeSide::User => any_landed_hit,
+            PledgeSide::Target => hits
                 .iter()
                 .any(|hit| matches!(hit, HitOutcome::Damaged { .. })),
         };
@@ -69,10 +71,8 @@ impl MovePipeline<'_> {
             && pledge_lands(combined.side)
         {
             let side = match combined.side {
-                crate::engine::pledges::PledgeSide::User => {
-                    self.state.pokemon(actor).map(|p| p.side)
-                }
-                crate::engine::pledges::PledgeSide::Target => targets
+                PledgeSide::User => self.state.pokemon(actor).map(|p| p.side),
+                PledgeSide::Target => targets
                     .pokemon_ids()
                     .next()
                     .and_then(|target| self.state.pokemon(target).map(|p| p.side)),
@@ -106,7 +106,7 @@ impl MovePipeline<'_> {
         }
 
         if defrost_after && any_landed_hit {
-            self.thaw(actor, crate::engine::CureReason::Move(move_id));
+            self.thaw(actor, CureReason::Move(move_id));
         }
         // Gen 1 (`moveHit`'s `doSelf`): a hit that breaks a Substitute skips the move's own
         // `self` effects — Hyper Beam then owes no recharge.
@@ -116,10 +116,7 @@ impl MovePipeline<'_> {
                 .any(|hit| matches!(hit, HitOutcome::SubstituteDamaged { broken: true, .. }));
         // Gen 1 Explosion: the user faints once the move is over — hit, missed or not
         // affecting — unless it broke a Substitute.
-        if always
-            && self_faint.timing == crate::rules::SelfDestructTiming::AfterMove
-            && !broke_gen1_substitute
-        {
+        if always && self_faint.timing == SelfDestructTiming::AfterMove && !broke_gen1_substitute {
             BattleContext::new(self.state, self.rules, self.trace)
                 .faint_by_own_move(actor, move_id);
         }
@@ -197,7 +194,7 @@ impl MovePipeline<'_> {
             });
         if self.rules.update.in_move.after_move() && went_through {
             BattleContext::new(self.state, self.rules, self.trace)
-                .run_update(crate::engine::PendingFaints::Announced);
+                .run_update(PendingFaints::Announced);
         }
         self.binding_after_move(actor, &move_def, targets.pokemon_ids().next(), &hits);
         self.after_move(actor, &move_def, &hits, any_landed_hit);
@@ -250,7 +247,7 @@ impl MovePipeline<'_> {
                 .is_some_and(|p| !p.is_fainted() && p.has_status(NonVolatileStatus::Burn));
             if cures && burned && (marked || hit_targets.len() > 1) {
                 let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-                ctx.cure_status(target, crate::engine::CureReason::Move(move_def.id));
+                ctx.cure_status(target, CureReason::Move(move_def.id));
             }
         }
     }

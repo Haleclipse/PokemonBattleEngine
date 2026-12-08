@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
+use pokemon_battle_engine::dex::{
+    DexResolver, PokemonSet, ResolvedDex, ResolvedMove, build_pokemon,
+};
 use pokemon_battle_engine::engine::{
     ActionChoice, CriticalRoll, EngineStep, SideChoice, SlotChoice, TraceEvent, accuracy_roll,
     critical_roll, fixed_damage, ohko_blocked,
@@ -117,7 +119,7 @@ impl Arena {
         self.engine.state().pokemon(id).unwrap()
     }
 
-    fn move_def(&self, id: PokemonId, slot: usize) -> pokemon_battle_engine::dex::ResolvedMove {
+    fn move_def(&self, id: PokemonId, slot: usize) -> ResolvedMove {
         let move_id = self.pokemon(id).moves[slot].move_id;
         self.dex.move_by_id(move_id).unwrap().clone()
     }

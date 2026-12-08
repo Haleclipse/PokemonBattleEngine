@@ -4,7 +4,7 @@
 //! Well-Baked Body, Earth Eater, Sap Sipper — R167, with its `onAllyTryHitSide`). Rattled also
 //! answers Intimidate (`onAfterBoost`, Gen 8+).
 
-use crate::dex::{MoveCategory, PokemonType};
+use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
 use crate::engine::{
     BattleContext, DamagingHit, EffectSource, HitBlockReason, StatChangeCause, StatChangeRequest,
     StatChangeResult, TryHitContext, TryHitResult,
@@ -195,7 +195,7 @@ pub fn sap_sipper_ally(
     ctx: &mut BattleContext<'_>,
     holder: PokemonId,
     user: PokemonId,
-    move_def: &crate::dex::ResolvedMove,
+    move_def: &ResolvedMove,
 ) {
     if user != holder && move_def.move_type == PokemonType::Grass {
         boost(ctx, holder, &[(Stat::Attack, 1)]);

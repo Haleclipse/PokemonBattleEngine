@@ -11,8 +11,8 @@ use pokemon_battle_engine::dex::{
 };
 use pokemon_battle_engine::engine::two_turn::ChargeSkipCause;
 use pokemon_battle_engine::engine::{
-    ActionChoice, BattleError, BeforeMoveBlockReason, ChoiceError, EngineStep, ModifierSource,
-    ModifierStage, MoveFailReason, SideChoice, SlotChoice, TraceEvent,
+    ActionChoice, BattleError, BeforeMoveBlockReason, ChoiceError, EffectSource, EngineStep,
+    ModifierSource, ModifierStage, MoveFailReason, SideChoice, SlotChoice, TraceEvent,
 };
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
@@ -152,7 +152,7 @@ impl Arena {
             .filter_map(|e| match e {
                 TraceEvent::DamageApplied {
                     amount,
-                    source: pokemon_battle_engine::engine::EffectSource::Move { pokemon, .. },
+                    source: EffectSource::Move { pokemon, .. },
                     ..
                 } if *pokemon == actor => Some(*amount),
                 _ => None,

@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
 use pokemon_battle_engine::engine::{
-    ActionChoice, EffectSource, EngineStep, SideChoice, SlotChoice, TraceEvent,
+    ActionChoice, EFFECT_SPORE_SAMPLE, EffectSource, EngineStep, HIT_REACTION_CHANCE, SideChoice,
+    SlotChoice, TraceEvent,
 };
 use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
@@ -21,6 +21,7 @@ use pokemon_battle_engine::state::{
     BattleRng, BattleState, NonVolatileStatus, PokemonState, RandomOverride, RandomRequestKind,
     SideState, VolatileConditionKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const A: PokemonId = PokemonId(1);
 const B: PokemonId = PokemonId(2);
@@ -172,7 +173,7 @@ fn effect_spore_draws_by_generation() {
     }
     // Gen 3-4 `sample(['slp', 'par', 'psn'])`.
     assert_eq!(
-        pokemon_battle_engine::engine::EFFECT_SPORE_SAMPLE,
+        EFFECT_SPORE_SAMPLE,
         [
             NonVolatileStatus::Sleep,
             NonVolatileStatus::Paralysis,
@@ -241,10 +242,7 @@ fn gen4_effect_spore_draws_a_chance_then_a_sample() {
 
 #[test]
 fn cursed_body_rolls_until_the_move_is_disabled_and_never_for_struggle() {
-    assert_eq!(
-        pokemon_battle_engine::engine::HIT_REACTION_CHANCE,
-        Fraction::new(3, 10)
-    );
+    assert_eq!(HIT_REACTION_CHANCE, Fraction::new(3, 10));
     let mut arena = setup(
         Generation::Gen9,
         set("Mew", &["Tackle", "Swift"], Some("Run Away"), None),
@@ -286,10 +284,10 @@ fn cursed_body_draws_nothing_for_a_max_move_or_a_foreseen_strike() {
         |_| {},
     );
     let state = arena.engine.state();
-    let reactors = pokemon_battle_engine::engine::chance_reactors(state, &arena.rules, A, B);
+    let reactors = engine::chance_reactors(state, &arena.rules, A, B);
     let rolls = |name: &str| {
         let def = arena.dex.move_by_name(name).expect(name);
-        pokemon_battle_engine::engine::cursed_body_rolls(state, reactors, A, def)
+        engine::cursed_body_rolls(state, reactors, A, def)
     };
     assert!(rolls("Tackle"));
     assert!(!rolls("Max Strike"));

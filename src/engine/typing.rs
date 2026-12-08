@@ -5,16 +5,17 @@
 //! `PokemonState::change_types`.
 
 use crate::dex::{PokemonType, ResolvedDex};
-use crate::ids::{MoveId, PokemonId};
-use crate::rules::{Conversion, ResolvedRules};
-use crate::state::{BattleState, PokemonState, VolatileConditionKind};
+use crate::engine;
+use crate::ids::{AbilityId, MoveId, PokemonId, SpeciesId};
+use crate::rules::{Conversion, Fraction, ResolvedRules, TypeLock};
+use crate::state::{BattleState, PokemonState, Sighting, VolatileConditionKind};
 
 /// The species `pokemon` battles as (Showdown `pokemon.species`, DESIGN.md §41.7): Dark Void's
 /// and Hyperspace Fury's user, Aura Wheel's, Ivy Cudgel's and Raging Bull's type, Gen 4-5
 /// Chatter's confusion, Water Shuriken's Ash-Greninja, Arceus and Silvally's type lock, the
 /// weight. Its own species (`baseSpecies`) is `PokemonState::species`; a forme it changed into
 /// for the time it stays on the field is `PokemonState::forme` (DESIGN.md §43.1).
-pub fn species_of(pokemon: &PokemonState) -> Option<crate::ids::SpeciesId> {
+pub fn species_of(pokemon: &PokemonState) -> Option<SpeciesId> {
     match &pokemon.transform {
         Some(transform) => transform.species,
         None => pokemon.forme.or(pokemon.species),
@@ -23,8 +24,8 @@ pub fn species_of(pokemon: &PokemonState) -> Option<crate::ids::SpeciesId> {
 
 /// What observers see of `pokemon` where it stands (DESIGN.md §48.4.5): its HP, its status,
 /// the species its details show.
-pub(crate) fn sighting_of(pokemon: &PokemonState) -> crate::state::Sighting {
-    crate::state::Sighting {
+pub(crate) fn sighting_of(pokemon: &PokemonState) -> Sighting {
+    Sighting {
         hp: pokemon.hp,
         max_hp: pokemon.max_hp,
         status: pokemon.status.as_ref().map(|status| status.kind),
@@ -36,10 +37,7 @@ pub(crate) fn sighting_of(pokemon: &PokemonState) -> crate::state::Sighting {
 
 /// The species a species' own item asks of its holder (Light Ball, Stick …): the one it battles
 /// as in Gen 2-4, its own from Gen 5 (`StatRules::species_items_read_battling`).
-pub fn item_species(
-    rules: &ResolvedRules,
-    pokemon: &PokemonState,
-) -> Option<crate::ids::SpeciesId> {
+pub fn item_species(rules: &ResolvedRules, pokemon: &PokemonState) -> Option<SpeciesId> {
     if rules.stats.species_items_read_battling {
         species_of(pokemon)
     } else {
@@ -86,11 +84,7 @@ impl TypeSet {
 /// (except a Stellar one) has its Tera type alone; otherwise its own, without Flying while it
 /// roosts (`onType`), the generation's filler when nothing is left
 /// (`TypeRules::empty_becomes`), then the added type.
-pub fn types_of(
-    state: &crate::state::BattleState,
-    rules: &ResolvedRules,
-    pokemon: &PokemonState,
-) -> TypeSet {
+pub fn types_of(state: &BattleState, rules: &ResolvedRules, pokemon: &PokemonState) -> TypeSet {
     match pokemon.terastallized {
         Some(tera) if tera != PokemonType::Stellar => TypeSet::mono(tera),
         _ => pre_tera_types_of(state, rules, pokemon),
@@ -100,7 +94,7 @@ pub fn types_of(
 /// Showdown `getTypes(false, true)`: the types before Terastallization. STAB and the 60-power
 /// floor read them (`getDamage`).
 pub fn pre_tera_types_of(
-    state: &crate::state::BattleState,
+    state: &BattleState,
     rules: &ResolvedRules,
     pokemon: &PokemonState,
 ) -> TypeSet {
@@ -124,16 +118,10 @@ pub fn pre_tera_types_of(
             .species
             .filter(|_| pokemon.transform.is_none())
             .and_then(|own| {
-                if own.same_species(crate::ids::SpeciesId::ARCEUS) {
-                    Some((
-                        crate::ids::AbilityId::MULTITYPE,
-                        raw_plate_type(rules, pokemon),
-                    ))
-                } else if own.same_species(crate::ids::SpeciesId::SILVALLY) {
-                    Some((
-                        crate::ids::AbilityId::RKS_SYSTEM,
-                        raw_memory_type(rules, pokemon),
-                    ))
+                if own.same_species(SpeciesId::ARCEUS) {
+                    Some((AbilityId::MULTITYPE, raw_plate_type(rules, pokemon)))
+                } else if own.same_species(SpeciesId::SILVALLY) {
+                    Some((AbilityId::RKS_SYSTEM, raw_memory_type(rules, pokemon)))
                 } else {
                     None
                 }
@@ -146,7 +134,7 @@ pub fn pre_tera_types_of(
             added: pokemon.added_type,
         };
         if let Some((ability, gift)) = own_gift {
-            if crate::engine::raw_ability(pokemon) == ability {
+            if engine::raw_ability(pokemon) == ability {
                 return replace(gift.unwrap_or(PokemonType::Normal));
             }
             if rules.conditions.type_change.without_ability_becomes_normal {
@@ -174,44 +162,44 @@ pub fn pre_tera_types_of(
 /// the bench do not take it away (DESIGN.md §43.4). The move callbacks use `plate_type`.
 pub fn raw_plate_type(rules: &ResolvedRules, pokemon: &PokemonState) -> Option<PokemonType> {
     let item = pokemon.held_item?;
-    crate::engine::item_behavior(rules, item).plate
+    engine::item_behavior(rules, item).plate
 }
 
 /// `raw_plate_type` for a Memory (`pokemon.getItem().onMemory`): Silvally's RKS System type.
 pub fn raw_memory_type(rules: &ResolvedRules, pokemon: &PokemonState) -> Option<PokemonType> {
     let item = pokemon.held_item?;
-    crate::engine::item_behavior(rules, item).memory
+    engine::item_behavior(rules, item).memory
 }
 
 /// The type the Plate `pokemon` holds gives it (Showdown `pokemon.getItem().onPlate`: an item
 /// set aside gives nothing, `engine::held_item`). DESIGN.md §43.4.
 pub fn plate_type(
-    state: &crate::state::BattleState,
+    state: &BattleState,
     rules: &ResolvedRules,
     pokemon: &PokemonState,
 ) -> Option<PokemonType> {
-    crate::engine::item_handler(state, rules, pokemon.id(), |b| b.plate)
+    engine::item_handler(state, rules, pokemon.id(), |b| b.plate)
 }
 
 /// The type the Memory `pokemon` holds gives its RKS System (Silvally) and its Multi-Attack
 /// (Showdown `pokemon.getItem().onMemory` / the Memory event; an item set aside gives nothing).
 /// DESIGN.md §43.4.
 pub fn memory_type(
-    state: &crate::state::BattleState,
+    state: &BattleState,
     rules: &ResolvedRules,
     pokemon: &PokemonState,
 ) -> Option<PokemonType> {
-    crate::engine::item_handler(state, rules, pokemon.id(), |b| b.memory)
+    engine::item_handler(state, rules, pokemon.id(), |b| b.memory)
 }
 
 /// The type the Drive `pokemon` holds gives its Techno Blast (Showdown `pokemon.getItem()
 /// .onDrive` / the Drive event; an item set aside gives nothing). DESIGN.md §43.4.
 pub fn drive_type(
-    state: &crate::state::BattleState,
+    state: &BattleState,
     rules: &ResolvedRules,
     pokemon: &PokemonState,
 ) -> Option<PokemonType> {
-    crate::engine::item_handler(state, rules, pokemon.id(), |b| b.drive)
+    engine::item_handler(state, rules, pokemon.id(), |b| b.drive)
 }
 
 /// Showdown `getDamage`'s STAB step (DESIGN.md §44.1): the modifier the move's type gets, and
@@ -240,7 +228,7 @@ pub fn stab_modifier(
     // (R-M8-107).
     if move_type == PokemonType::Typeless {
         return StabModifier {
-            modifier: crate::rules::Fraction::ONE,
+            modifier: Fraction::ONE,
             stellar_boosted: false,
         };
     }
@@ -250,7 +238,7 @@ pub fn stab_modifier(
     let mut modifier = if is_stab {
         rules.damage.stab_modifier
     } else {
-        crate::rules::Fraction::ONE
+        Fraction::ONE
     };
     let mut stellar_boosted = false;
     // `move.stellarBoosted`: the move under way already applied the boost, so every other target
@@ -263,14 +251,14 @@ pub fn stab_modifier(
             if move_used_it || !pokemon.stellar_boosted_types.contains(&move_type) =>
         {
             modifier = if is_stab {
-                crate::rules::Fraction::new(2, 1)
+                Fraction::new(2, 1)
             } else {
-                crate::rules::Fraction::new(4915, 4096)
+                Fraction::new(4915, 4096)
             };
             stellar_boosted = true;
         }
         Some(tera) if tera == move_type && base_types => {
-            modifier = crate::rules::Fraction::new(2, 1);
+            modifier = Fraction::new(2, 1);
         }
         _ => {}
     }
@@ -279,11 +267,11 @@ pub fn stab_modifier(
     if pokemon.terastallized != Some(PokemonType::Stellar)
         && (force_stab || current.contains(move_type))
         && let Some(boost) =
-            crate::engine::active_ability_handler(state, rules, pokemon, |b| b.stab_modifier)
+            engine::active_ability_handler(state, rules, pokemon, |b| b.stab_modifier)
     {
         // `if (stab === 2) return 2.25;` — the doubled STAB becomes 2.25, not 3.
-        modifier = if modifier == crate::rules::Fraction::new(2, 1) {
-            crate::rules::Fraction::new(9, 4)
+        modifier = if modifier == Fraction::new(2, 1) {
+            Fraction::new(9, 4)
         } else {
             boost
         };
@@ -297,7 +285,7 @@ pub fn stab_modifier(
 /// What `stab_modifier` resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StabModifier {
-    pub modifier: crate::rules::Fraction,
+    pub modifier: Fraction,
     /// Stellar's boost was applied: the move records the type (`getDamage`'s
     /// `stellarBoostedTypes`), which the caller does.
     pub stellar_boosted: bool,
@@ -305,7 +293,7 @@ pub struct StabModifier {
 
 /// Showdown `hasType`.
 pub fn has_type(
-    state: &crate::state::BattleState,
+    state: &BattleState,
     rules: &ResolvedRules,
     pokemon: &PokemonState,
     pokemon_type: PokemonType,
@@ -399,13 +387,11 @@ pub fn conversion2_candidates(
 /// Multitype holder, Gen 5+ Arceus and Silvally.
 pub fn types_locked(state: &BattleState, rules: &ResolvedRules, pokemon: &PokemonState) -> bool {
     match rules.conditions.type_change.lock {
-        crate::rules::TypeLock::None => false,
-        crate::rules::TypeLock::MultitypeHolder => {
-            super::has_ability(state, rules, pokemon, crate::ids::AbilityId::MULTITYPE)
+        TypeLock::None => false,
+        TypeLock::MultitypeHolder => {
+            super::has_ability(state, rules, pokemon, AbilityId::MULTITYPE)
         }
-        crate::rules::TypeLock::Species(dex) => {
-            species_of(pokemon).is_some_and(|s| dex.contains(&s.dex))
-        }
+        TypeLock::Species(dex) => species_of(pokemon).is_some_and(|s| dex.contains(&s.dex)),
     }
 }
 

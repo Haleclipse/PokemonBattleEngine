@@ -490,6 +490,7 @@ fn snorlax() -> PokemonSet {
 }
 
 use Staleness::{External, Internal};
+use pokemon_battle_engine::state::VolatileConditionKind;
 
 #[test]
 fn endless_battle_clause_ends_a_stale_battle_once_turn_100_is_over() {
@@ -574,7 +575,7 @@ fn endless_battle_clause_waits_while_every_side_can_switch_to_a_pokemon_not_stal
             .pokemon(P1)
             .unwrap()
             .volatiles
-            .contains(pokemon_battle_engine::state::VolatileConditionKind::MustRecharge)
+            .contains(VolatileConditionKind::MustRecharge)
     );
     assert_eq!(engine.state().outcome, None);
     // One side's bench Pokémon has fainted: that side cannot switch.

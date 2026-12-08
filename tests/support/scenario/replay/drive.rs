@@ -5,13 +5,15 @@
 use std::collections::BTreeMap;
 
 use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::engine::{BattleSnapshot, EngineStep, MechanicChoice, TraceEvent};
+use pokemon_battle_engine::engine::{
+    BattleSnapshot, EffectSource, EngineStep, MechanicChoice, TraceEvent,
+};
+use pokemon_battle_engine::events::EventMode;
 use pokemon_battle_engine::ids::{MoveId, PokemonId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResidualKind};
-use pokemon_battle_engine::state::{RandomOverride, RandomRequestKind};
+use pokemon_battle_engine::state::{BattlePhase, RandomOverride, RandomRequestKind};
 use serde_json::Value;
 
-use crate::support::capture;
 use crate::support::scenario::log::{
     extract_future_strikes, extract_residual_cures, extract_residual_faints, neutralizing_gas_tape,
 };
@@ -34,6 +36,7 @@ use crate::support::scenario::tapes::{
     entrant_ability_tape, entrants, entry_berry_durations, moody_tape,
     outside_berry_confusion_hints, residual_end_berry_tape, residual_tape, residual_tie_tapes,
 };
+use crate::support::{capture, fold, views};
 
 /// Drives a boundary from the answered request and compares its frame (DESIGN.md §31.5): a
 /// Taunt / Encore / Disable duration is read off the frame as if the end of the turn ticked it;
@@ -99,9 +102,7 @@ pub(in crate::support::scenario) fn drive_and_compare(
         compiled.engine =
             BattleEngine::restore(compiled.rules.clone(), compiled.dex.clone(), snapshot)
                 .expect("restore");
-        compiled
-            .engine
-            .set_event_mode(pokemon_battle_engine::events::EventMode::On);
+        compiled.engine.set_event_mode(EventMode::On);
         compiled.party = party;
         compiled.pending_swaps = pending_swaps;
         report.divergences.truncate(divergences);
@@ -126,8 +127,8 @@ pub(in crate::support::scenario) fn drive_and_compare(
     let rust = capture(&compiled.engine, checkpoint, Some(&step));
     compare_frame(report, checkpoint, &rust, oracle_frame);
     let frame = report.rust_frames.last().cloned().unwrap_or_default();
-    crate::support::views::compare_views(report, checkpoint, compiled, &frame, oracle_frame);
-    crate::support::fold::compare_folds(report, checkpoint, compiled);
+    views::compare_views(report, checkpoint, compiled, &frame, oracle_frame);
+    fold::compare_folds(report, checkpoint, compiled);
     messages::compare_messages(report, checkpoint, compiled, oracle_frame);
     step
 }
@@ -517,7 +518,7 @@ fn idle_step(
         matches!(
             event,
             TraceEvent::PhaseChanged {
-                to: pokemon_battle_engine::state::BattlePhase::EndTurn,
+                to: BattlePhase::EndTurn,
                 ..
             }
         )
@@ -636,8 +637,7 @@ fn idle_step(
                         TraceEvent::DamageApplied {
                             target: struck,
                             hp_after,
-                            source:
-                                pokemon_battle_engine::engine::EffectSource::Move { move_id, .. },
+                            source: EffectSource::Move { move_id, .. },
                             ..
                         } if *struck == target
                             && matches!(*move_id, MoveId::FUTURE_SIGHT | MoveId::DOOM_DESIRE) =>

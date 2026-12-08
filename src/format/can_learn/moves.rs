@@ -4,7 +4,7 @@ use crate::data;
 use crate::format::legality::{Named, SpeciesFacts};
 use crate::format::set::TeamSet;
 use crate::format::sources::Sources;
-use crate::format::validate::{Problem, ProblemKind, TeamValidator};
+use crate::format::validate::{Problem, ProblemKind, SetField, TeamValidator};
 
 use super::js;
 
@@ -27,10 +27,7 @@ impl<'d> TeamValidator<'d> {
                 _ => continue,
             };
             if let Some(found) = self.check_can_learn(the_move, species, set_sources, set) {
-                problems.push(
-                    problem(format!("{name}{found}"))
-                        .at(crate::format::validate::SetField::Move(index)),
-                );
+                problems.push(problem(format!("{name}{found}")).at(SetField::Move(index)));
                 break;
             }
         }

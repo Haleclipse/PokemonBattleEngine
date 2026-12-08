@@ -1,10 +1,12 @@
 //! Every residual instance on the field collected, and whether its condition still holds or its
 //! count runs out.
 
+use crate::effects::items::ItemUpdate;
+use crate::engine;
 use crate::engine::battle::engine::BattleEngine;
 use crate::ids::PokemonId;
-use crate::rules::ResidualKind;
-use crate::state::{NonVolatileStatus, VolatileConditionKind};
+use crate::rules::{ResidualKind, UproarWake};
+use crate::state::{NonVolatileStatus, SideConditionKind, TerrainKind, VolatileConditionKind};
 
 use super::order::ResidualInstance;
 
@@ -65,11 +67,11 @@ impl BattleEngine {
             // Room stops acts once the room ends earlier in the same residual.
             if let Some(behavior) = pokemon
                 .held_item
-                .map(|item| crate::engine::item_behavior(&self.rules, item))
+                .map(|item| engine::item_behavior(&self.rules, item))
             {
                 if let Some(participant) = behavior.residual {
                     push(participant.kind);
-                } else if matches!(behavior.update, Some(crate::effects::items::ItemUpdate::Eat(trigger)) if trigger.at_turn_end(&self.rules.conditions.berries))
+                } else if matches!(behavior.update, Some(ItemUpdate::Eat(trigger)) if trigger.at_turn_end(&self.rules.conditions.berries))
                 {
                     // Gen 2's status berries (pokecrystal `HandleHealingItems`, issues.md I33)
                     // and Gen 2-3's PP berries (`HandleMysteryberry`, `ENDTURN_ITEMS1`, I49) at
@@ -81,8 +83,7 @@ impl BattleEngine {
             // it as it runs (`fieldEvent` asks `suppressingAbility` then), so an ability a
             // Neutralizing Gas stops acts once its holder faints earlier in the same residual.
             if let Some(participant) =
-                crate::engine::ability_behavior(&self.rules, crate::engine::raw_ability(pokemon))
-                    .residual
+                engine::ability_behavior(&self.rules, engine::raw_ability(pokemon)).residual
             {
                 push(participant.kind);
             }
@@ -108,7 +109,7 @@ impl BattleEngine {
             if pokemon.volatiles.contains(VolatileConditionKind::AquaRing) {
                 push(ResidualKind::AquaRing);
             }
-            if self.state.field.terrain.map(|t| t.kind) == Some(crate::state::TerrainKind::Grassy) {
+            if self.state.field.terrain.map(|t| t.kind) == Some(TerrainKind::Grassy) {
                 push(ResidualKind::GrassyTerrain);
             }
             // A combined Fire Pledge on this Pokémon's side chips it (a Fire type is spared,
@@ -118,7 +119,7 @@ impl BattleEngine {
                 .state
                 .side(pokemon.side)
                 .conditions
-                .contains(crate::state::SideConditionKind::FirePledge)
+                .contains(SideConditionKind::FirePledge)
             {
                 push(ResidualKind::FirePledge);
             }
@@ -187,7 +188,7 @@ impl BattleEngine {
         let volatile = match kind {
             ResidualKind::Roost | ResidualKind::Electrify | ResidualKind::Powder => return true,
             ResidualKind::Uproar => {
-                return self.rules.conditions.uproar.wake != crate::rules::UproarWake::Cartridge
+                return self.rules.conditions.uproar.wake != UproarWake::Cartridge
                     && self
                         .state
                         .pokemon(holder)

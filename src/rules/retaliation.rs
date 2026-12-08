@@ -69,13 +69,13 @@ pub struct BideRules {
 
 /// The moves Gen 2 leaves out of its last move (Showdown `moveUsed`: Metronome, Mimic, Mirror
 /// Move, Sketch, Sleep Talk, Transform; issues.md I115).
-pub const GEN2_NO_LAST_MOVE: &[crate::ids::MoveId] = &[
-    crate::ids::MoveId::METRONOME,
-    crate::ids::MoveId::MIMIC,
-    crate::ids::MoveId::MIRROR_MOVE,
-    crate::ids::MoveId::SKETCH,
-    crate::ids::MoveId::SLEEP_TALK,
-    crate::ids::MoveId::TRANSFORM,
+pub const GEN2_NO_LAST_MOVE: &[MoveId] = &[
+    MoveId::METRONOME,
+    MoveId::MIMIC,
+    MoveId::MIRROR_MOVE,
+    MoveId::SKETCH,
+    MoveId::SLEEP_TALK,
+    MoveId::TRANSFORM,
 ];
 
 /// The gen1 scripts' `SKIP_LASTDAMAGE`.

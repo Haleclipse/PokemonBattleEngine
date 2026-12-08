@@ -2,13 +2,15 @@
 //! handler types that take them, and the narrow read-only contexts of the modifier phases
 //! (stat changes, TryHit, the offensive stat, the base power).
 
-use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
+use crate::dex::{MoveCategory, MoveFlags, PokemonType, ResolvedMove};
+use crate::engine;
 use crate::engine::mutation::{
     DamageDecision, DamageRequest, StatChangeCause, StatChangeRequest, TryStatChangeResult,
 };
+use crate::engine::{environment, move_pipeline};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::{EffectRules, ResolvedRules};
-use crate::state::{BattleState, NonVolatileStatus, Stat, TerrainKind};
+use crate::state::{BattleState, NonVolatileStatus, Stat, TerrainKind, VolatileConditionKind};
 
 use super::battle_context::BattleContext;
 use super::effect_source::EffectSource;
@@ -131,7 +133,7 @@ impl<'a> StatChangeContext<'a> {
     /// `ItemBehavior::eat_effect`).
     pub fn source_is_berry(&self) -> bool {
         matches!(self.request.source, EffectSource::Item { item, .. }
-            if crate::engine::item_behavior(self.rules, item).eat_effect.is_some())
+            if engine::item_behavior(self.rules, item).eat_effect.is_some())
     }
 
     /// Showdown `!effect.secondaries`: the change is no damaging move's secondary effect, which
@@ -168,7 +170,7 @@ impl<'a> StatChangeContext<'a> {
         self.state
             .pokemon(self.request.target)
             .is_some_and(|pokemon| {
-                crate::engine::types_of(self.state, self.rules, pokemon).contains(type_)
+                engine::types_of(self.state, self.rules, pokemon).contains(type_)
             })
     }
 }
@@ -218,26 +220,22 @@ impl<'a> TryHitContext<'a> {
         self.move_def.flags.wind
     }
     /// Whether the move's user carries `kind` (Sky Drop's `skydrop`).
-    pub fn user_has_volatile(&self, kind: crate::state::VolatileConditionKind) -> bool {
+    pub fn user_has_volatile(&self, kind: VolatileConditionKind) -> bool {
         self.state
             .pokemon(self.user)
             .is_some_and(|pokemon| pokemon.volatiles.contains(kind))
     }
     /// The move's flags (`bullet`, `sound` …).
-    pub fn move_flags(&self) -> &crate::dex::MoveFlags {
+    pub fn move_flags(&self) -> &MoveFlags {
         &self.move_def.flags
     }
     /// Showdown `runEffectiveness(move) > 0 && runImmunity(move)` on the target: the move is
     /// super effective on the chart and nothing makes the target immune (Wonder Guard).
     pub fn super_effective_on_target(&self) -> bool {
-        let effectiveness = crate::engine::move_pipeline::chart_effectiveness(
-            self.state,
-            self.rules,
-            self.target,
-            self.move_def,
-        );
+        let effectiveness =
+            move_pipeline::chart_effectiveness(self.state, self.rules, self.target, self.move_def);
         effectiveness.numerator > effectiveness.denominator
-            && crate::engine::type_immunity(self.state, self.rules, self.target, self.move_def)
+            && engine::type_immunity(self.state, self.rules, self.target, self.move_def)
                 .1
                 .is_none()
     }
@@ -246,10 +244,10 @@ impl<'a> TryHitContext<'a> {
     }
     pub fn target_has_type(&self, type_: PokemonType) -> bool {
         self.state.pokemon(self.target).is_some_and(|pokemon| {
-            crate::engine::types_of(self.state, self.rules, pokemon).contains(type_)
+            engine::types_of(self.state, self.rules, pokemon).contains(type_)
         })
     }
-    pub fn target_status(&self) -> Option<crate::state::NonVolatileStatus> {
+    pub fn target_status(&self) -> Option<NonVolatileStatus> {
         self.state
             .pokemon(self.target)
             .and_then(|pokemon| pokemon.status.map(|status| status.kind))
@@ -258,7 +256,7 @@ impl<'a> TryHitContext<'a> {
         self.state.pokemon(self.target).is_some_and(|pokemon| {
             pokemon
                 .volatiles
-                .contains(crate::state::VolatileConditionKind::Substitute)
+                .contains(VolatileConditionKind::Substitute)
         })
     }
     /// The user is on the target's side (an ally's spread move, a move aimed at a partner).
@@ -361,9 +359,9 @@ impl<'a> BasePowerContext<'a> {
     }
 
     pub fn user_is_grounded(&self) -> bool {
-        self.state.pokemon(self.user).is_some_and(|pokemon| {
-            crate::engine::environment::grounded(self.state, self.rules, pokemon)
-        })
+        self.state
+            .pokemon(self.user)
+            .is_some_and(|pokemon| environment::grounded(self.state, self.rules, pokemon))
     }
 
     pub fn active_terrain(&self) -> Option<TerrainKind> {

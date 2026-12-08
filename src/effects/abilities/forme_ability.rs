@@ -2,8 +2,17 @@
 //! forme that takes a hit whole), Gulp Missile (the forme it dives into and spits out), Battle
 //! Bond and Zero to Hero (the forme it earns).
 
-use crate::engine::{BattleContext, DamageDecision, DamageRequest, EffectSource};
-use crate::ids::{AbilityId, PokemonId, SpeciesId};
+use crate::dex::{MoveCategory, ResolvedMove};
+use crate::engine;
+use crate::engine::{
+    BattleContext, DamageAmount, DamageDecision, DamageFlags, DamageKind, DamageRequest,
+    DamagingHit, EffectSource, FormeChangeKind, StatChangeCause, StatChangeRequest,
+};
+use crate::ids::{AbilityId, MoveId, PokemonId, SpeciesId};
+use crate::rules::{Fraction, ResolvedRules};
+use crate::state::{
+    BattleState, FaintCause, NonVolatileStatus, Stat, VolatileConditionKind, WeatherKind,
+};
 
 /// Which forme of its own a hit-absorbing ability answers, and what it breaks into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +30,7 @@ pub struct AbsorbingForme {
     /// What breaking costs, where the generation charges one (Disguise from Gen 8: an eighth of
     /// the max HP, `FormeRules::disguise_costs_hp`); `None` for the abilities that cost
     /// nothing.
-    pub break_cost: Option<crate::rules::Fraction>,
+    pub break_cost: Option<Fraction>,
 }
 
 impl AbsorbingForme {
@@ -46,8 +55,8 @@ impl AbsorbingForme {
         self.whole_now(ctx.state(), ctx.resolved_rules(), request.target)
             && request.from_a_move(&ctx.rules())
             && (!self.physical_only
-                || (matches!(request.kind, crate::engine::DamageKind::Move)
-                    && ctx.active_move_category() == Some(crate::dex::MoveCategory::Physical)))
+                || (matches!(request.kind, DamageKind::Move)
+                    && ctx.active_move_category() == Some(MoveCategory::Physical)))
     }
 
     /// Whether the whole forme answers `move_def` aimed at `holder` before the hit — its
@@ -57,35 +66,29 @@ impl AbsorbingForme {
     /// Gen 6, `modified_move`), which the forme never meets (R-M10-78).
     pub fn answers_before_the_hit(
         self,
-        state: &crate::state::BattleState,
-        rules: &crate::rules::ResolvedRules,
+        state: &BattleState,
+        rules: &ResolvedRules,
         holder: PokemonId,
-        move_def: &crate::dex::ResolvedMove,
+        move_def: &ResolvedMove,
     ) -> bool {
-        move_def.category != crate::dex::MoveCategory::Status
-            && (!self.physical_only || move_def.category == crate::dex::MoveCategory::Physical)
+        move_def.category != MoveCategory::Status
+            && (!self.physical_only || move_def.category == MoveCategory::Physical)
             && self.whole_now(state, rules, holder)
             && !state.pokemon(holder).is_some_and(|pokemon| {
                 pokemon
                     .volatiles
-                    .contains(crate::state::VolatileConditionKind::Substitute)
+                    .contains(VolatileConditionKind::Substitute)
                     && !move_def.flags.bypass_substitute
             })
     }
 
     /// Whether `holder` is wearing the whole forme now: every callback of these abilities asks
     /// that first.
-    pub fn whole_now(
-        self,
-        state: &crate::state::BattleState,
-        rules: &crate::rules::ResolvedRules,
-        holder: PokemonId,
-    ) -> bool {
+    pub fn whole_now(self, state: &BattleState, rules: &ResolvedRules, holder: PokemonId) -> bool {
         state.pokemon(holder).is_some_and(|holder| {
-            self.broken_for(crate::engine::species_of(holder)).is_some()
+            self.broken_for(engine::species_of(holder)).is_some()
                 && holder.transform.is_none()
-                && crate::engine::ability_handler(state, rules, holder, |b| b.absorbing)
-                    == Some(self)
+                && engine::ability_handler(state, rules, holder, |b| b.absorbing) == Some(self)
         })
     }
 
@@ -96,14 +99,14 @@ impl AbsorbingForme {
     /// (`source.volatiles[effect.id].contactHitCount--`, issues.md I212).
     pub fn absorb(&self, ctx: &mut BattleContext<'_>, request: &DamageRequest) -> DamageDecision {
         if let EffectSource::Move { pokemon, move_id } = request.source
-            && (move_id == crate::ids::MoveId::ROLLOUT || move_id == crate::ids::MoveId::ICE_BALL)
+            && (move_id == MoveId::ROLLOUT || move_id == MoveId::ICE_BALL)
             && ctx.rules().conditions().forme.disguise_delays_rolling
         {
             ctx.delay_rolling(pokemon, move_id);
         }
         ctx.ability_activated(request.target, ctx.raw_ability(request.target));
         ctx.set_busted(request.target, true);
-        DamageDecision::Reduce(crate::engine::DamageAmount(0))
+        DamageDecision::Reduce(DamageAmount(0))
     }
 
     /// `onUpdate`: the holder of the whole forme whose disguise is broken takes its broken
@@ -123,7 +126,7 @@ impl AbsorbingForme {
         if !ctx.forme_change(
             holder,
             broken,
-            crate::engine::FormeChangeKind::PermanentKeepingAbility,
+            FormeChangeKind::PermanentKeepingAbility,
             source,
         ) {
             return;
@@ -142,12 +145,12 @@ impl AbsorbingForme {
         };
         ctx.apply_damage(DamageRequest {
             target: holder,
-            amount: crate::engine::DamageAmount(cost.apply_u16(max_hp).max(1)),
-            kind: crate::engine::DamageKind::Other,
+            amount: DamageAmount(cost.apply_u16(max_hp).max(1)),
+            kind: DamageKind::Other,
             source,
-            flags: crate::engine::DamageFlags {
+            flags: DamageFlags {
                 bypass_substitute: true,
-                ..crate::engine::DamageFlags::default()
+                ..DamageFlags::default()
             },
         });
     }
@@ -174,7 +177,7 @@ pub fn ice_face_weather(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     if ctx.species_of(holder) != Some(SpeciesId::EISCUE_NOICE)
         || ctx.has_transformed(holder)
         || ctx.hp(holder).is_none_or(|hp| hp == 0)
-        || !matches!(ctx.field_weather(), Some(crate::state::WeatherKind::Snow))
+        || !matches!(ctx.field_weather(), Some(WeatherKind::Snow))
     {
         return;
     }
@@ -183,7 +186,7 @@ pub fn ice_face_weather(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     ctx.forme_change(
         holder,
         SpeciesId::EISCUE,
-        crate::engine::FormeChangeKind::PermanentKeepingAbility,
+        FormeChangeKind::PermanentKeepingAbility,
         EffectSource::Ability {
             pokemon: holder,
             ability: AbilityId::ICE_FACE,
@@ -197,9 +200,9 @@ pub fn gulp_missile_surf(
     ctx: &mut BattleContext<'_>,
     holder: PokemonId,
     _target: PokemonId,
-    move_def: &crate::dex::ResolvedMove,
+    move_def: &ResolvedMove,
 ) {
-    if move_def.id == crate::ids::MoveId::SURF {
+    if move_def.id == MoveId::SURF {
         gulp_missile_dive(ctx, holder);
     }
 }
@@ -221,7 +224,7 @@ pub fn gulp_missile_dive(ctx: &mut BattleContext<'_>, holder: PokemonId) {
     ctx.forme_change(
         holder,
         forme,
-        crate::engine::FormeChangeKind::InBattle,
+        FormeChangeKind::InBattle,
         EffectSource::Ability {
             pokemon: holder,
             ability: AbilityId::GULP_MISSILE,
@@ -232,7 +235,7 @@ pub fn gulp_missile_dive(ctx: &mut BattleContext<'_>, holder: PokemonId) {
 /// Gulp Missile's `onDamagingHit`: the catch is spat at whoever hurt it — a quarter of the
 /// attacker's max HP, and a Defense drop when the catch was Gulping, paralysis when it was
 /// Gorging — and the Cramorant is plain again.
-pub fn gulp_missile_spit(ctx: &mut BattleContext<'_>, hit: crate::engine::DamagingHit) {
+pub fn gulp_missile_spit(ctx: &mut BattleContext<'_>, hit: DamagingHit) {
     let Some(forme) = ctx.species_of(hit.holder) else {
         return;
     };
@@ -254,31 +257,31 @@ pub fn gulp_missile_spit(ctx: &mut BattleContext<'_>, hit: crate::engine::Damagi
         ability: AbilityId::GULP_MISSILE,
     };
     if let Some(max_hp) = ctx.base_max_hp(hit.attacker) {
-        ctx.apply_damage(crate::engine::DamageRequest {
+        ctx.apply_damage(DamageRequest {
             target: hit.attacker,
-            amount: crate::engine::DamageAmount((max_hp / 4).max(1)),
-            kind: crate::engine::DamageKind::Reaction,
+            amount: DamageAmount((max_hp / 4).max(1)),
+            kind: DamageKind::Reaction,
             source,
-            flags: crate::engine::DamageFlags {
+            flags: DamageFlags {
                 bypass_substitute: true,
-                ..crate::engine::DamageFlags::default()
+                ..DamageFlags::default()
             },
         });
     }
     if gulping {
-        ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
+        ctx.try_change_stat_stage(StatChangeRequest {
             target: hit.attacker,
-            stat: crate::state::Stat::Defense,
+            stat: Stat::Defense,
             stages: -1,
             source,
-            cause: crate::engine::StatChangeCause::Ability,
+            cause: StatChangeCause::Ability,
         });
     } else {
         // Its effect is the move that hit (`trySetStatus('par', target, move)`): Safeguard says
         // so for a move with no secondary effect.
         ctx.try_set_status_with_move(
             hit.attacker,
-            crate::state::NonVolatileStatus::Paralysis,
+            NonVolatileStatus::Paralysis,
             source,
             !hit.has_secondaries,
         );
@@ -286,7 +289,7 @@ pub fn gulp_missile_spit(ctx: &mut BattleContext<'_>, hit: crate::engine::Damagi
     ctx.forme_change(
         hit.holder,
         SpeciesId::CRAMORANT,
-        crate::engine::FormeChangeKind::InBattle,
+        FormeChangeKind::InBattle,
         source,
     );
 }
@@ -294,12 +297,7 @@ pub fn gulp_missile_spit(ctx: &mut BattleContext<'_>, hit: crate::engine::Damagi
 /// Battle Bond: the holder knocked a Pokémon out with a move and still stands — once a battle.
 /// Gen 7-8 it becomes Ash-Greninja for good; Gen 9 raises its Attack, Special Attack and Speed
 /// one stage each.
-pub fn battle_bond(
-    ctx: &mut BattleContext<'_>,
-    holder: PokemonId,
-    cause: crate::state::FaintCause,
-    _length: i8,
-) {
+pub fn battle_bond(ctx: &mut BattleContext<'_>, holder: PokemonId, cause: FaintCause, _length: i8) {
     if !cause.by_move
         || ctx.bond_triggered(holder)
         || ctx.species_of(holder) != Some(SpeciesId::GRENINJA_BOND)
@@ -323,23 +321,19 @@ pub fn battle_bond(
         ctx.forme_change(
             holder,
             SpeciesId::GRENINJA_ASH,
-            crate::engine::FormeChangeKind::Permanent,
+            FormeChangeKind::Permanent,
             source,
         );
         return;
     }
     ctx.ability_activated(holder, AbilityId::BATTLE_BOND);
-    for stat in [
-        crate::state::Stat::Attack,
-        crate::state::Stat::SpecialAttack,
-        crate::state::Stat::Speed,
-    ] {
-        ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
+    for stat in [Stat::Attack, Stat::SpecialAttack, Stat::Speed] {
+        ctx.try_change_stat_stage(StatChangeRequest {
             target: holder,
             stat,
             stages: 1,
             source,
-            cause: crate::engine::StatChangeCause::Ability,
+            cause: StatChangeCause::Ability,
         });
     }
 }
@@ -350,7 +344,7 @@ pub fn zero_to_hero_out(ctx: &mut BattleContext<'_>, holder: PokemonId) {
         ctx.forme_change(
             holder,
             SpeciesId::PALAFIN_HERO,
-            crate::engine::FormeChangeKind::Permanent,
+            FormeChangeKind::Permanent,
             EffectSource::Ability {
                 pokemon: holder,
                 ability: AbilityId::ZERO_TO_HERO,
@@ -386,22 +380,22 @@ pub fn commander(ctx: &mut BattleContext<'_>, holder: PokemonId) {
         && ally.is_some_and(|(_, species)| species.same_species(SpeciesId::DONDOZO));
     if !paired {
         // A Tatsugiri that lost its Dondozo (or the wrong species) is let go.
-        if ctx.has_volatile(holder, crate::state::VolatileConditionKind::Commanding) {
-            ctx.end_volatile(holder, crate::state::VolatileConditionKind::Commanding);
+        if ctx.has_volatile(holder, VolatileConditionKind::Commanding) {
+            ctx.end_volatile(holder, VolatileConditionKind::Commanding);
         }
         return;
     }
     let (ally, _) = ally.expect("paired");
-    if ctx.has_volatile(holder, crate::state::VolatileConditionKind::Commanding) {
+    if ctx.has_volatile(holder, VolatileConditionKind::Commanding) {
         // Already in its mouth: only a fainted Dondozo releases it.
         if ctx.hp(ally).is_none_or(|hp| hp > 0) {
             return;
         }
-        ctx.end_volatile(holder, crate::state::VolatileConditionKind::Commanding);
+        ctx.end_volatile(holder, VolatileConditionKind::Commanding);
         return;
     }
     // The Dondozo can hold one commander only.
-    if ctx.has_volatile(ally, crate::state::VolatileConditionKind::Commanded) {
+    if ctx.has_volatile(ally, VolatileConditionKind::Commanded) {
         return;
     }
     ctx.ability_activated(holder, AbilityId::COMMANDER);

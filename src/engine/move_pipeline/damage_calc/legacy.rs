@@ -1,14 +1,15 @@
 //! Gen 1-2's damage (DESIGN.md §31.2, §31.3).
 
 use crate::dex::{MoveCategory, ResolvedMove};
-use crate::effects;
 use crate::engine::damage::{DamageAmount, DamageBreakdown};
-use crate::engine::environment;
+use crate::engine::legacy_damage::{LegacyHit, StatPair};
 use crate::engine::move_pipeline::pipeline::MovePipeline;
 use crate::engine::trace::TraceEvent;
+use crate::engine::{DefensiveStat, OffensiveStat, environment, legacy_damage};
 use crate::ids::PokemonId;
 use crate::rules::{DamageAlgorithm, DamageBonusStage, Fraction, TypeItemStage};
 use crate::state::NonVolatileStatus;
+use crate::{effects, engine};
 
 impl<'a> MovePipeline<'a> {
     /// Gen 1-2's damage (DESIGN.md §31.2, §31.3): the critical hit is decided first, the base
@@ -21,7 +22,7 @@ impl<'a> MovePipeline<'a> {
         move_def: &ResolvedMove,
         type_effectiveness: Fraction,
     ) -> DamageBreakdown {
-        let actor_item = crate::engine::held_item_id(self.state, self.rules, actor);
+        let actor_item = engine::held_item_id(self.state, self.rules, actor);
         let critical = self.roll_critical(actor, target, move_def);
         let power = self.resolve_base_power(actor, target, move_def, actor_item);
         // Showdown `getDamage`: a BasePower event that leaves 0 deals 0 (still a hit).
@@ -33,7 +34,7 @@ impl<'a> MovePipeline<'a> {
         let item_boost = actor_item.filter(|item| {
             self.rules.damage.type_item_stage == TypeItemStage::ModifyDamage
                 && matches!(
-                    crate::engine::item_behavior(self.rules, *item).base_power_boost,
+                    engine::item_behavior(self.rules, *item).base_power_boost,
                     Some(effects::items::BasePowerBoost {
                         filter: effects::items::BoostFilter::MoveType(t),
                         ..
@@ -41,24 +42,24 @@ impl<'a> MovePipeline<'a> {
                 )
         });
         let stab = self.state.pokemon(actor).is_some_and(|pokemon| {
-            crate::engine::types_of(self.state, self.rules, pokemon).contains(move_def.move_type)
+            engine::types_of(self.state, self.rules, pokemon).contains(move_def.move_type)
         });
-        let hit = crate::engine::legacy_damage::LegacyHit {
+        let hit = LegacyHit {
             attacker: actor,
             defender: target,
             base_power: power.0,
             move_type: Some(move_def.move_type),
             pair: if move_def.category == MoveCategory::Special {
-                crate::engine::legacy_damage::StatPair::Special
+                StatPair::Special
             } else {
-                crate::engine::legacy_damage::StatPair::Physical
+                StatPair::Physical
             },
             critical: critical.0,
             variance: !move_def.no_damage_variance,
             type_effectiveness,
             weather: weather_modifier,
             item_boost,
-            minimized: crate::engine::minimize_bonus(self.state, self.rules, target, move_def)
+            minimized: engine::minimize_bonus(self.state, self.rules, target, move_def)
                 == Some(DamageBonusStage::AfterRandom),
             type_index_damage: move_def.behavior.type_index_damage,
             beat_up: self.beat_up_stats(target, move_def),
@@ -67,9 +68,9 @@ impl<'a> MovePipeline<'a> {
             multiplier: self.gen2_damage_multiplier(actor, move_def),
         };
         let result = if self.rules.damage.algorithm == DamageAlgorithm::Gen1Legacy {
-            crate::engine::legacy_damage::gen1_damage(self.state, self.rules, self.trace, &hit)
+            legacy_damage::gen1_damage(self.state, self.rules, self.trace, &hit)
         } else {
-            crate::engine::legacy_damage::gen2_damage(self.state, self.rules, self.trace, &hit)
+            legacy_damage::gen2_damage(self.state, self.rules, self.trace, &hit)
         };
         self.trace.push(TraceEvent::OffensiveStatResolved {
             actor,
@@ -115,8 +116,8 @@ impl<'a> MovePipeline<'a> {
         });
         DamageBreakdown {
             base_power: power,
-            offense: crate::engine::OffensiveStat(result.offense),
-            defense: crate::engine::DefensiveStat(result.defense),
+            offense: OffensiveStat(result.offense),
+            defense: DefensiveStat(result.defense),
             base_damage: result.base,
             spread_applied: false,
             critical,

@@ -1,12 +1,15 @@
 //! Execution-time targeting (DESIGN.md §15.4): retargeting when the chosen target is gone,
 //! redirection (Follow Me, Lightning Rod), and the partners on the field.
 
-use crate::dex::ResolvedMove;
+use crate::dex::{PokemonType, ResolvedDex, ResolvedMove};
+use crate::engine;
+use crate::engine::{EffectSource, MoveFailReason, TraceEvent, context, stats};
 use crate::ids::{MoveId, PokemonId};
-use crate::rules::{DeclaredTarget, ResolvedRules, ResolvedTarget};
+use crate::rules::{
+    DeclaredTarget, OnField, ResolvedRules, ResolvedTarget, ResolvedTargets, TargetError,
+    TargetPattern,
+};
 use crate::state::{BattleState, MoveResult, RandomRequestKind, VolatileConditionKind};
-
-use crate::engine::{EffectSource, MoveFailReason, TraceEvent};
 
 use super::{MoveExecution, MovePipeline};
 
@@ -20,8 +23,8 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         move_def: &ResolvedMove,
         declared: Option<DeclaredTarget>,
-        error: crate::rules::TargetError,
-    ) -> Option<crate::rules::ResolvedTargets> {
+        error: TargetError,
+    ) -> Option<ResolvedTargets> {
         let candidates =
             retarget_candidates(self.state, self.rules, actor, move_def, declared, &error)?;
         let index = if candidates.len() > 1 {
@@ -41,7 +44,7 @@ impl<'a> MovePipeline<'a> {
             to,
             by: EffectSource::Rule,
         });
-        Some(crate::rules::ResolvedTargets {
+        Some(ResolvedTargets {
             targets: [ResolvedTarget::Pokemon(to)].into(),
         })
     }
@@ -54,7 +57,7 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         move_def: &ResolvedMove,
         declared: Option<DeclaredTarget>,
-        targets: &mut crate::rules::ResolvedTargets,
+        targets: &mut ResolvedTargets,
     ) -> bool {
         let current = match targets.targets.as_slice() {
             [ResolvedTarget::Pokemon(current)] => Some(*current),
@@ -98,9 +101,9 @@ impl<'a> MovePipeline<'a> {
         actor: PokemonId,
         move_def: &ResolvedMove,
         declared: Option<DeclaredTarget>,
-        resolved: Option<&crate::rules::ResolvedTargets>,
+        resolved: Option<&ResolvedTargets>,
     ) -> bool {
-        if move_def.target != crate::rules::TargetPattern::Ally {
+        if move_def.target != TargetPattern::Ally {
             return false;
         }
         let topology = &self.rules.topology;
@@ -137,7 +140,7 @@ impl<'a> MovePipeline<'a> {
     }
 
     /// The Pokémon's partners on the field (doubles and up), standing.
-    pub(super) fn active_allies(&self, pokemon: PokemonId) -> crate::rules::OnField {
+    pub(super) fn active_allies(&self, pokemon: PokemonId) -> OnField {
         let Some(side) = self.state.pokemon(pokemon).map(|p| p.side) else {
             return Default::default();
         };
@@ -162,7 +165,7 @@ impl<'a> MovePipeline<'a> {
 pub fn deciding_redirector(
     state: &BattleState,
     rules: &ResolvedRules,
-    dex: &crate::dex::ResolvedDex,
+    dex: &ResolvedDex,
     actor: PokemonId,
     move_def: &ResolvedMove,
     current: Option<PokemonId>,
@@ -182,46 +185,42 @@ pub fn deciding_redirector(
     // Comeuppance) may be drawn to any adjacent Pokémon — its target is drawn, not declared
     // (R-M8-135).
     let pattern = match move_def.target {
-        crate::rules::TargetPattern::RandomAdjacentFoe => {
-            crate::rules::TargetPattern::SelectedAdjacent
-        }
+        TargetPattern::RandomAdjacentFoe => TargetPattern::SelectedAdjacent,
         pattern => pattern,
     };
     // Lightning Rod / Storm Drain read an `adjacentFoe` move as `normal` as well (their
     // `redirectTarget`): an ally of the user may draw a Max Move (DESIGN.md R-M9-24). The centers
     // of attention keep the move's own target.
     let pattern_for = |by: &EffectSource| match (by, pattern) {
-        (EffectSource::Ability { .. }, crate::rules::TargetPattern::SelectedAdjacentFoe) => {
-            crate::rules::TargetPattern::SelectedAdjacent
+        (EffectSource::Ability { .. }, TargetPattern::SelectedAdjacentFoe) => {
+            TargetPattern::SelectedAdjacent
         }
         _ => pattern,
     };
-    let eligible = |state: &BattleState,
-                    rules: &ResolvedRules,
-                    holder: PokemonId,
-                    pattern: crate::rules::TargetPattern| {
-        state
-            .active_position(holder, &rules.topology)
-            .is_some_and(|position| {
-                rules
-                    .targeting
-                    .resolve(
-                        &rules.topology,
-                        state,
-                        actor,
-                        pattern,
-                        Some(DeclaredTarget(position)),
-                    )
-                    .is_ok()
-            })
-    };
+    let eligible =
+        |state: &BattleState, rules: &ResolvedRules, holder: PokemonId, pattern: TargetPattern| {
+            state
+                .active_position(holder, &rules.topology)
+                .is_some_and(|position| {
+                    rules
+                        .targeting
+                        .resolve(
+                            &rules.topology,
+                            state,
+                            actor,
+                            pattern,
+                            Some(DeclaredTarget(position)),
+                        )
+                        .is_ok()
+                })
+        };
 
     // Showdown `priorityEvent('RedirectTarget')`: every redirector in handler order —
     // priority first (Spotlight 2, Follow Me / Rage Powder 1, Lightning Rod / Storm Drain 0),
     // then speed —
     // and the first that names a target decides (fast exit), even when it names the target
     // already chosen: a second, slower Follow Me never takes a move aimed at the first.
-    let powder_immune = crate::engine::powder_immunity(state, rules, actor).is_some();
+    let powder_immune = engine::powder_immunity(state, rules, actor).is_some();
     let foes_only = rules.conditions.redirect_ability_foes_only;
     let redirected_type = if rules.conditions.redirect_reads_dex_type {
         dex.move_by_id(move_def.id)
@@ -239,7 +238,7 @@ pub fn deciding_redirector(
     {
         redirectors.push((
             99,
-            crate::engine::stats::handler_speed(state, actor),
+            stats::handler_speed(state, actor),
             carried,
             EffectSource::Volatile(VolatileConditionKind::SkyDrop),
         ));
@@ -248,7 +247,7 @@ pub fn deciding_redirector(
         let foe = Some(pokemon.side) != actor_side;
         // Handlers are ordered by `pokemon.speed` (Trick Room turns it around), refreshed as
         // the turn started — until Gen 8, a Speed drop this turn does not move them.
-        let speed = crate::engine::stats::handler_speed(state, pokemon.id());
+        let speed = stats::handler_speed(state, pokemon.id());
         // Follow Me / Rage Powder on the user's foes (a powder-immune user ignores Rage
         // Powder).
         let follow = if pokemon.volatiles.contains(VolatileConditionKind::FollowMe) {
@@ -271,7 +270,7 @@ pub fn deciding_redirector(
         let follow = follow.or(on_follow_me_slot.then_some(VolatileConditionKind::FollowMe));
         // Follow Me / Rage Powder draw nothing to a Pokémon Sky Drop holds in the air
         // (`isSkyDropped`).
-        let follow = follow.filter(|_| !crate::engine::context::sky_dropped(state, pokemon.id()));
+        let follow = follow.filter(|_| !context::sky_dropped(state, pokemon.id()));
         if foe && let Some(kind) = follow {
             redirectors.push((1, speed, pokemon.id(), EffectSource::Volatile(kind)));
         }
@@ -289,7 +288,7 @@ pub fn deciding_redirector(
         if pokemon.id() != actor
             && (foe || !foes_only)
             && !move_def.behavior.pledge_combo
-            && crate::engine::ability_handler(state, rules, pokemon, |b| b.redirect_type)
+            && engine::ability_handler(state, rules, pokemon, |b| b.redirect_type)
                 == Some(redirected_type)
         {
             redirectors.push((
@@ -298,7 +297,7 @@ pub fn deciding_redirector(
                 pokemon.id(),
                 EffectSource::Ability {
                     pokemon: pokemon.id(),
-                    ability: crate::engine::raw_ability(pokemon),
+                    ability: engine::raw_ability(pokemon),
                 },
             ));
         }
@@ -345,8 +344,8 @@ pub fn redirector_cancels_smart_target(by: EffectSource) -> bool {
 /// (singles has none). The target is standing: execution-time targeting has already moved a
 /// move off a fainted one (Showdown `getTarget`). Shared with the replay.
 pub fn smart_targets(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     user: PokemonId,
     target: PokemonId,
 ) -> Vec<PokemonId> {
@@ -368,8 +367,8 @@ pub fn smart_targets(
 /// when the move is not retargeted (aimed at a fainted ally, it just fails). Shared with the
 /// replay driver.
 pub fn random_retarget_candidates(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     actor: PokemonId,
     move_def: &ResolvedMove,
     declared: Option<DeclaredTarget>,
@@ -385,8 +384,8 @@ pub fn random_retarget_candidates(
 /// adjacent foe, drawn as the move starts (`getRandomTarget` after ModifyMove) — the foes it may
 /// go to, when that happens. Shared with the replay.
 pub fn curse_redirect_candidates(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     actor: PokemonId,
     move_def: &ResolvedMove,
     declared: Option<DeclaredTarget>,
@@ -397,7 +396,7 @@ pub fn curse_redirect_candidates(
         return None;
     }
     let user = state.pokemon(actor)?;
-    if !crate::engine::has_type(state, rules, user, crate::dex::PokemonType::Ghost) {
+    if !engine::has_type(state, rules, user, PokemonType::Ghost) {
         return None;
     }
     let target = state.pokemon_at_position(declared?.0, &rules.topology)?;
@@ -405,28 +404,28 @@ pub fn curse_redirect_candidates(
         return None;
     }
     let mut foe_bound = move_def.clone();
-    foe_bound.target = crate::rules::TargetPattern::RandomAdjacentFoe;
+    foe_bound.target = TargetPattern::RandomAdjacentFoe;
     retarget_candidates(
         state,
         rules,
         actor,
         &foe_bound,
         None,
-        &crate::rules::TargetError::TargetRequired,
+        &TargetError::TargetRequired,
     )
 }
 
 fn retarget_candidates(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     actor: PokemonId,
     move_def: &ResolvedMove,
     declared: Option<DeclaredTarget>,
-    error: &crate::rules::TargetError,
+    error: &TargetError,
 ) -> Option<Vec<PokemonId>> {
     if !matches!(
         error,
-        crate::rules::TargetError::TargetUnavailable(_) | crate::rules::TargetError::TargetRequired
+        TargetError::TargetUnavailable(_) | TargetError::TargetRequired
     ) {
         return None;
     }
@@ -437,7 +436,7 @@ fn retarget_candidates(
     if let Some(DeclaredTarget(position)) = declared
         && rules.topology.spec(position)?.side == actor_side
     {
-        return (move_def.target == crate::rules::TargetPattern::AllyOrSelf
+        return (move_def.target == TargetPattern::AllyOrSelf
             && rules.conditions.fainted_ally_retargets_self)
             .then(|| vec![actor]);
     }
@@ -446,10 +445,10 @@ fn retarget_candidates(
     // a double battle, R-M8-73); one that needs an ally samples the adjacent allies standing
     // (Helping Hand).
     match move_def.target {
-        crate::rules::TargetPattern::AllyOrSelf if declared.is_none() => {
+        TargetPattern::AllyOrSelf if declared.is_none() => {
             return Some(vec![actor]);
         }
-        crate::rules::TargetPattern::Ally if declared.is_none() => {
+        TargetPattern::Ally if declared.is_none() => {
             let allies: Vec<PokemonId> = rules
                 .topology
                 .adjacent_allies(actor_position)
@@ -472,7 +471,7 @@ fn retarget_candidates(
     (!candidates.is_empty()).then_some(candidates)
 }
 
-pub(super) fn is_single_target(pattern: crate::rules::TargetPattern) -> bool {
+pub(super) fn is_single_target(pattern: TargetPattern) -> bool {
     use crate::rules::TargetPattern;
     matches!(
         pattern,

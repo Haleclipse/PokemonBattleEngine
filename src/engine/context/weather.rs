@@ -3,22 +3,23 @@
 //! (Air Lock, Cloud Nine) — Protosynthesis; and the strong weathers of Desolate Land,
 //! Primordial Sea and Delta Stream (§23.5).
 
-use crate::ids::{AbilityId, PokemonId, SideId};
-use crate::state::{VolatileConditionKind, WeatherKind};
+use crate::engine;
+use crate::engine::{EffectSource, FormeChangeKind, TraceEvent, stats, weather};
+use crate::ids::{AbilityId, PokemonId, SideId, SpeciesId};
+use crate::state::{TerrainKind, VolatileConditionKind, WeatherKind};
 
 use super::BattleContext;
-use crate::engine::TraceEvent;
 
 impl<'a> BattleContext<'a> {
     /// The weather as `pokemon` sees it (`engine::weather_for`: suppression, Utility Umbrella).
     pub fn weather_for(&self, pokemon: PokemonId) -> Option<WeatherKind> {
-        crate::engine::weather_for(self.state, self.rules, pokemon)
+        engine::weather_for(self.state, self.rules, pokemon)
     }
 
     /// The field's weather (Showdown `field.isWeather`: `engine::field_weather`, unless
     /// suppressed; no Utility Umbrella).
     pub fn field_weather(&self) -> Option<WeatherKind> {
-        crate::engine::field_weather(self.state, self.rules)
+        engine::field_weather(self.state, self.rules)
     }
 
     /// Showdown `field.clearWeather()` (Defog, Teraform Zero): the weather ends at once, and
@@ -48,8 +49,7 @@ impl<'a> BattleContext<'a> {
             .into_iter()
             .flat_map(|side| self.state.side(side).active.iter().flatten().copied())
             .map(|pokemon| {
-                let speed =
-                    crate::engine::stats::action_speed(self.state, self.rules, pokemon, None);
+                let speed = stats::action_speed(self.state, self.rules, pokemon, None);
                 (pokemon, speed)
             })
             .collect();
@@ -63,7 +63,7 @@ impl<'a> BattleContext<'a> {
                 // Lock / Cloud Nine ended is not one (`sourceEffect.suppressWeather`).
                 if leaving.is_none()
                     && let Some(handler) = self.state.pokemon(pokemon).and_then(|holder| {
-                        crate::engine::ability_handler(self.state, self.rules, holder, |b| {
+                        engine::ability_handler(self.state, self.rules, holder, |b| {
                             b.weather_change
                         })
                     })
@@ -87,7 +87,7 @@ impl<'a> BattleContext<'a> {
             return;
         };
         let Some(forecast) =
-            crate::engine::ability_handler(self.state, self.rules, holder, |b| b.forecast)
+            engine::ability_handler(self.state, self.rules, holder, |b| b.forecast)
         else {
             return;
         };
@@ -105,12 +105,12 @@ impl<'a> BattleContext<'a> {
             Some(WeatherKind::Snow) => forecast.snow,
             _ => forecast.holder,
         };
-        let ability = crate::engine::raw_ability(holder);
+        let ability = engine::raw_ability(holder);
         self.forme_change(
             pokemon,
             forme,
-            crate::engine::FormeChangeKind::InBattle,
-            crate::engine::EffectSource::Ability { pokemon, ability },
+            FormeChangeKind::InBattle,
+            EffectSource::Ability { pokemon, ability },
         );
     }
 
@@ -121,12 +121,12 @@ impl<'a> BattleContext<'a> {
         pokemon: PokemonId,
         leaving: Option<PokemonId>,
     ) -> Option<WeatherKind> {
-        let umbrella = crate::engine::item_handler(self.state, self.rules, pokemon, |b| b.umbrella);
+        let umbrella = engine::item_handler(self.state, self.rules, pokemon, |b| b.umbrella);
         self.state
             .field
             .weather
             .map(|weather| weather.kind)
-            .filter(|_| !crate::engine::weather::suppressed_except(self.state, self.rules, leaving))
+            .filter(|_| !weather::suppressed_except(self.state, self.rules, leaving))
             .filter(|kind| !(umbrella && matches!(kind, WeatherKind::Sun | WeatherKind::Rain)))
     }
 
@@ -141,12 +141,12 @@ impl<'a> BattleContext<'a> {
         let Some(holder) = self.state.pokemon(pokemon) else {
             return;
         };
-        if !crate::engine::ability_handler(self.state, self.rules, holder, |b| b.flower_gift)
+        if !engine::ability_handler(self.state, self.rules, holder, |b| b.flower_gift)
             || holder.is_fainted()
             || holder.transform.is_some()
             || !holder
                 .species
-                .is_some_and(|own| own.same_species(crate::ids::SpeciesId::CHERRIM))
+                .is_some_and(|own| own.same_species(SpeciesId::CHERRIM))
             || self
                 .state
                 .active_position(pokemon, &self.rules.topology)
@@ -155,16 +155,16 @@ impl<'a> BattleContext<'a> {
             return;
         }
         let forme = if self.effective_weather(pokemon, leaving) == Some(WeatherKind::Sun) {
-            crate::ids::SpeciesId::CHERRIM_SUNSHINE
+            SpeciesId::CHERRIM_SUNSHINE
         } else {
-            crate::ids::SpeciesId::CHERRIM
+            SpeciesId::CHERRIM
         };
-        let ability = crate::engine::raw_ability(holder);
+        let ability = engine::raw_ability(holder);
         self.forme_change(
             pokemon,
             forme,
-            crate::engine::FormeChangeKind::InBattle,
-            crate::engine::EffectSource::Ability { pokemon, ability },
+            FormeChangeKind::InBattle,
+            EffectSource::Ability { pokemon, ability },
         );
     }
 
@@ -211,7 +211,7 @@ impl<'a> BattleContext<'a> {
         self.active_pokemon().into_iter().any(|id| {
             self.state.pokemon(id).is_some_and(|pokemon| {
                 !pokemon.is_fainted()
-                    && crate::engine::ability_handler(self.state, self.rules, pokemon, |b| {
+                    && engine::ability_handler(self.state, self.rules, pokemon, |b| {
                         b.strong_weather
                     }) == Some(weather.kind)
             })
@@ -227,10 +227,10 @@ impl<'a> BattleContext<'a> {
     pub fn strong_weather_holder_left(&mut self, leaving: PokemonId) {
         // The ability that ends (its own id, `hasAbility('deltastream')`): the holder's, even
         // when Gastro Acid is what ends it.
-        let Some(ability) = self.state.pokemon(leaving).map(crate::engine::raw_ability) else {
+        let Some(ability) = self.state.pokemon(leaving).map(engine::raw_ability) else {
             return;
         };
-        let strong = crate::engine::ability_behavior(self.rules, ability).strong_weather;
+        let strong = engine::ability_behavior(self.rules, ability).strong_weather;
         let Some(weather) = self.state.field.weather.filter(|weather| {
             weather.source == leaving && weather.strong && Some(weather.kind) == strong
         }) else {
@@ -239,8 +239,7 @@ impl<'a> BattleContext<'a> {
         let heir = self.active_pokemon().into_iter().find(|other| {
             *other != leaving
                 && self.state.pokemon(*other).is_some_and(|pokemon| {
-                    crate::engine::has_ability(self.state, self.rules, pokemon, ability)
-                        && pokemon.hp > 0
+                    engine::has_ability(self.state, self.rules, pokemon, ability) && pokemon.hp > 0
                 })
         });
         match heir {
@@ -274,7 +273,7 @@ impl<'a> BattleContext<'a> {
             .field
             .weather
             .is_some_and(|w| w.kind == WeatherKind::Sun && !w.strong)
-            && !crate::engine::weather::suppressed_except(self.state, self.rules, leaving)
+            && !weather::suppressed_except(self.state, self.rules, leaving)
     }
 
     /// Booster Energy (`onUpdate`, once its `onStart` ran since the holder came in): a
@@ -289,14 +288,14 @@ impl<'a> BattleContext<'a> {
         if pokemon.is_fainted() || !pokemon.item_state.started {
             return;
         }
-        let handlers = crate::engine::ability_handlers(self.state, self.rules, pokemon);
+        let handlers = engine::ability_handlers(self.state, self.rules, pokemon);
         let (kind, ability) = if handlers.protosynthesis && !self.protosynthesis_sun(None) {
             (
                 VolatileConditionKind::Protosynthesis,
                 AbilityId::PROTOSYNTHESIS,
             )
         } else if handlers.quark_drive
-            && self.state.field.terrain.map(|t| t.kind) != Some(crate::state::TerrainKind::Electric)
+            && self.state.field.terrain.map(|t| t.kind) != Some(TerrainKind::Electric)
         {
             (VolatileConditionKind::QuarkDrive, AbilityId::QUARK_DRIVE)
         } else {
@@ -305,7 +304,7 @@ impl<'a> BattleContext<'a> {
         if self.consume_item(holder).is_none() {
             return;
         }
-        let best = crate::engine::stats::best_stat(self.state, self.rules, holder);
+        let best = stats::best_stat(self.state, self.rules, holder);
         if self
             .state
             .pokemon_mut(holder)
@@ -324,7 +323,7 @@ impl<'a> BattleContext<'a> {
             return;
         };
         if holder.is_fainted()
-            || !crate::engine::ability_handler(self.state, self.rules, holder, |b| b.protosynthesis)
+            || !engine::ability_handler(self.state, self.rules, holder, |b| b.protosynthesis)
         {
             return;
         }
@@ -335,7 +334,7 @@ impl<'a> BattleContext<'a> {
             }
             return;
         }
-        let best = crate::engine::stats::best_stat(self.state, self.rules, pokemon);
+        let best = stats::best_stat(self.state, self.rules, pokemon);
         if self.state.pokemon_mut(pokemon).is_some_and(|p| {
             p.volatiles
                 .set_paradox_boost(VolatileConditionKind::Protosynthesis, best, false)

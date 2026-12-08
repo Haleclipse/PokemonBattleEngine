@@ -1,12 +1,14 @@
 //! The ability behavior components (`effects::BehaviorComponent`, DESIGN.md §25.1): which
 //! Showdown callbacks each field of `AbilityBehavior` stands for. A table.
 
+use crate::effects::BehaviorComponent;
+use crate::state::Stat;
+
 use super::behavior::{AbilityBehavior, VolatileGuard};
 use super::boosts::{
     AbilityBoost, BoostModifier, OffenseBoost, OffenseStats, SpeedBoost, SpeedWhen,
 };
 use super::forme::{SelfForme, SelfFormeRule};
-use crate::effects::BehaviorComponent;
 
 /// The ability behavior components (`effects::BehaviorComponent`, DESIGN.md §25.1).
 pub(super) const COMPONENTS: &[BehaviorComponent<AbilityBehavior>] = &[
@@ -345,10 +347,10 @@ pub(super) const COMPONENTS: &[BehaviorComponent<AbilityBehavior>] = &[
     },
     BehaviorComponent {
         source_callbacks: |h| match h.ruin {
-            Some(crate::state::Stat::Attack) => &["onAnyModifyAtk", "onStart"],
-            Some(crate::state::Stat::Defense) => &["onAnyModifyDef", "onStart"],
-            Some(crate::state::Stat::SpecialAttack) => &["onAnyModifySpA", "onStart"],
-            Some(crate::state::Stat::SpecialDefense) => &["onAnyModifySpD", "onStart"],
+            Some(Stat::Attack) => &["onAnyModifyAtk", "onStart"],
+            Some(Stat::Defense) => &["onAnyModifyDef", "onStart"],
+            Some(Stat::SpecialAttack) => &["onAnyModifySpA", "onStart"],
+            Some(Stat::SpecialDefense) => &["onAnyModifySpD", "onStart"],
             _ => &[],
         },
         disable: |h| h.ruin = None,

@@ -2,7 +2,20 @@
 //! (`modified_move_cow`), PrepareHit's power (`prepared_move`: Fling, Natural Gift, Parental
 //! Bond), Shell Side Arm's category by estimate, Beat Up's members, Terrain Pulse's type.
 
+use crate::dex::{
+    EffectChance, MoveCategory, MultiHit, PokemonType, ResolvedMove, SecondaryEffect,
+    SecondaryEffectSpec, SecondaryTarget, SecondaryTrigger,
+};
+use crate::effects::abilities::AbilityBehavior;
+use crate::effects::items::TakeRefusal;
+use crate::effects::moves::PowerFormula;
 use crate::engine;
+use crate::ids::{AbilityId, MoveId, PokemonId, SideId, SpeciesId};
+use crate::rules::{BeatUpStyle, DamageAlgorithm, ResolvedRules, TargetPattern};
+use crate::state::{
+    BattleState, FieldConditionKind, NonVolatileStatus, SideConditionKind, Stat, TerrainKind,
+    VolatileConditionKind, WeatherKind,
+};
 
 use super::{environment, stats};
 
@@ -16,13 +29,13 @@ use super::{environment, stats};
 /// (`MoveFlags::parental_bond_exempt`). `target`: the move's (first) target. Shared by the
 /// Shell and the replay driver.
 pub fn prepared_move(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    user: crate::ids::PokemonId,
-    mut move_def: crate::dex::ResolvedMove,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    user: PokemonId,
+    mut move_def: ResolvedMove,
     targets: usize,
-    target: Option<crate::ids::PokemonId>,
-) -> crate::dex::ResolvedMove {
+    target: Option<PokemonId>,
+) -> ResolvedMove {
     if let Some(pokemon) = state.pokemon(user) {
         if move_def.behavior.fling
             && let Some((_, item, power)) = engine::fling_item(state, rules, pokemon)
@@ -32,9 +45,7 @@ pub fn prepared_move(
                 && target
                     .and_then(|target| state.pokemon(target))
                     .is_some_and(|target| {
-                        target
-                            .volatiles
-                            .contains(crate::state::VolatileConditionKind::Embargo)
+                        target.volatiles.contains(VolatileConditionKind::Embargo)
                     });
             if let Some(effect) = item.fling_effect
                 && !embargoed
@@ -43,9 +54,9 @@ pub fn prepared_move(
                 use crate::effects::items::FlingEffect;
                 let secondary = match effect {
                     FlingEffect::Status(status) => Some(SecondaryEffect::Status(status)),
-                    FlingEffect::Flinch => Some(SecondaryEffect::Volatile(
-                        crate::state::VolatileConditionKind::Flinch,
-                    )),
+                    FlingEffect::Flinch => {
+                        Some(SecondaryEffect::Volatile(VolatileConditionKind::Flinch))
+                    }
                     // `fling.effect` is the move's `onHit`, not a secondary.
                     FlingEffect::ClearLoweredStages | FlingEffect::CureMentalHerbVolatiles => {
                         move_def.behavior.flung_on_hit = Some(effect);
@@ -54,9 +65,9 @@ pub fn prepared_move(
                 };
                 if let Some(effect) = secondary {
                     move_def.secondaries.push(SecondaryEffectSpec {
-                        chance: crate::dex::EffectChance::CERTAIN,
+                        chance: EffectChance::CERTAIN,
                         target: SecondaryTarget::Target,
-                        trigger: crate::dex::SecondaryTrigger::PerTargetHit,
+                        trigger: SecondaryTrigger::PerTargetHit,
                         effect,
                         requires: None,
                         shares_roll: false,
@@ -80,13 +91,13 @@ pub fn prepared_move(
         && !state.active_move.is_some_and(|active| active.z_powered)
         && move_def.z_crystal.is_none()
         && !move_def.is_max
-        && move_def.category != crate::dex::MoveCategory::Status
-        && move_def.multi_hit == crate::dex::MultiHit::Single
+        && move_def.category != MoveCategory::Status
+        && move_def.multi_hit == MultiHit::Single
         && !move_def.behavior.beat_up
         && !move_def.flags.parental_bond_exempt
         && targets <= 1;
     if bond {
-        move_def.multi_hit = crate::dex::MultiHit::Fixed(2);
+        move_def.multi_hit = MultiHit::Fixed(2);
         move_def.flags.parental_bond = true;
     }
     move_def
@@ -96,17 +107,17 @@ pub fn prepared_move(
 /// sun, rain, sand and hail / snow — Delta Stream's winds change nothing (Weather Ball's lists
 /// do not name them).
 pub(crate) fn weather_ball_type(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    user: crate::ids::PokemonId,
-) -> Option<crate::dex::PokemonType> {
+    state: &BattleState,
+    rules: &ResolvedRules,
+    user: PokemonId,
+) -> Option<PokemonType> {
     use crate::dex::PokemonType;
     Some(match engine::weather_for(state, rules, user)? {
-        crate::state::WeatherKind::Sun => PokemonType::Fire,
-        crate::state::WeatherKind::Rain => PokemonType::Water,
-        crate::state::WeatherKind::Sandstorm => PokemonType::Rock,
-        crate::state::WeatherKind::Snow => PokemonType::Ice,
-        crate::state::WeatherKind::StrongWinds => return None,
+        WeatherKind::Sun => PokemonType::Fire,
+        WeatherKind::Rain => PokemonType::Water,
+        WeatherKind::Sandstorm => PokemonType::Rock,
+        WeatherKind::Snow => PokemonType::Ice,
+        WeatherKind::StrongWinds => return None,
     })
 }
 
@@ -120,15 +131,12 @@ pub(crate) fn weather_ball_type(
 /// Returns the ability that changed the type when it also boosts the move
 /// (`typeChangerBoosted`). Shared by the Shell and the replay driver.
 pub(crate) fn modified_move_cow<'a>(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    user: crate::ids::PokemonId,
-    move_def: &'a crate::dex::ResolvedMove,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    user: PokemonId,
+    move_def: &'a ResolvedMove,
     physical: bool,
-) -> (
-    std::borrow::Cow<'a, crate::dex::ResolvedMove>,
-    Option<crate::ids::AbilityId>,
-) {
+) -> (std::borrow::Cow<'a, ResolvedMove>, Option<AbilityId>) {
     use crate::dex::PokemonType;
     use crate::effects::abilities::TypeChangeScope;
     use crate::effects::moves::OwnType;
@@ -145,7 +153,7 @@ pub(crate) fn modified_move_cow<'a>(
             }
         }
         Some(OwnType::UserFirstType) => {
-            modified.to_mut().move_type = crate::engine::types_of(state, rules, pokemon).primary
+            modified.to_mut().move_type = engine::types_of(state, rules, pokemon).primary
         }
         Some(OwnType::UserSpecies(types)) => {
             if let Some((_, move_type)) = types
@@ -162,18 +170,18 @@ pub(crate) fn modified_move_cow<'a>(
                 // Z-Crystal types Arceus (Multitype reads its `plate` like a Plate's) but never
                 // the move itself.
                 ItemGift::Plate => {
-                    let z_crystal = crate::engine::item_handler(state, rules, pokemon.id(), |b| {
-                        b.take_refusal == Some(crate::effects::items::TakeRefusal::ZCrystal)
+                    let z_crystal = engine::item_handler(state, rules, pokemon.id(), |b| {
+                        b.take_refusal == Some(TakeRefusal::ZCrystal)
                     });
                     (!z_crystal)
-                        .then(|| crate::engine::plate_type(state, rules, pokemon))
+                        .then(|| engine::plate_type(state, rules, pokemon))
                         .flatten()
                 }
                 // Multi-Attack's Memory event (or Techno Blast's Drive event): the held item's
                 // own `onMemory` / `onDrive` (a suppressed item has none: `held_item`). The
                 // event's 'Normal' default leaves the move's own type, which is Normal anyway.
-                ItemGift::Memory => crate::engine::memory_type(state, rules, pokemon),
-                ItemGift::Drive => crate::engine::drive_type(state, rules, pokemon),
+                ItemGift::Memory => engine::memory_type(state, rules, pokemon),
+                ItemGift::Drive => engine::drive_type(state, rules, pokemon),
             };
             if let Some(type_) = gift_type {
                 modified.to_mut().move_type = type_;
@@ -196,20 +204,16 @@ pub(crate) fn modified_move_cow<'a>(
     }
     // Sky Drop (`onModifyMove`): the turn that carries the target up is sure to hit and makes
     // no contact.
-    if move_def.behavior.sky_drop
-        && !pokemon
-            .volatiles
-            .contains(crate::state::VolatileConditionKind::SkyDrop)
-    {
+    if move_def.behavior.sky_drop && !pokemon.volatiles.contains(VolatileConditionKind::SkyDrop) {
         modified.to_mut().accuracy = None;
         modified.to_mut().flags.contact = false;
     }
     // Spit Up on the Gen 3 cartridge (`Cmd_stockpiletobasedamage`, then `adjustsetdamage`; the
     // oracle's `cartridgeGen3GetDamage`, issues.md I218): never a critical hit, no random factor
     // (`CartridgeProfile::stockpile_after_formula`).
-    if move_def.behavior.power_formula == Some(crate::effects::moves::PowerFormula::StockpileLayers)
+    if move_def.behavior.power_formula == Some(PowerFormula::StockpileLayers)
         && matches!(rules.damage.algorithm,
-            crate::rules::DamageAlgorithm::Cartridge(profile) if profile.stockpile_after_formula)
+            DamageAlgorithm::Cartridge(profile) if profile.stockpile_after_formula)
     {
         let spit_up = modified.to_mut();
         spit_up.will_crit = Some(false);
@@ -218,7 +222,7 @@ pub(crate) fn modified_move_cow<'a>(
     // Curse (`onModifyMove`): a user that is not a Ghost type uses the other form, aimed where
     // `nonGhostTarget` says (itself).
     if let Some(pattern) = move_def.non_ghost_target
-        && !crate::engine::has_type(state, rules, pokemon, PokemonType::Ghost)
+        && !engine::has_type(state, rules, pokemon, PokemonType::Ghost)
     {
         modified.to_mut().target = pattern;
     }
@@ -227,7 +231,7 @@ pub(crate) fn modified_move_cow<'a>(
         && state.field.terrain.map(|t| t.kind) == Some(kind)
         && environment::grounded(state, rules, pokemon)
     {
-        modified.to_mut().target = crate::rules::TargetPattern::AllAdjacentFoes;
+        modified.to_mut().target = TargetPattern::AllAdjacentFoes;
         modified.to_mut().is_spread = true;
     }
     // A combined Water Pledge's side (`onModifyMove`): the side's moves double their
@@ -235,17 +239,14 @@ pub(crate) fn modified_move_cow<'a>(
     if state
         .side(pokemon.side)
         .conditions
-        .contains(crate::state::SideConditionKind::WaterPledge)
+        .contains(SideConditionKind::WaterPledge)
     {
         let serene =
             engine::ability_handler(state, rules, pokemon, |b| b.secondary_chance_multiplier)
                 .is_some();
         for secondary in &mut modified.to_mut().secondaries {
             if serene
-                && secondary.effect
-                    == crate::dex::SecondaryEffect::Volatile(
-                        crate::state::VolatileConditionKind::Flinch,
-                    )
+                && secondary.effect == SecondaryEffect::Volatile(VolatileConditionKind::Flinch)
             {
                 continue;
             }
@@ -258,23 +259,19 @@ pub(crate) fn modified_move_cow<'a>(
     {
         use crate::dex::{SecondaryEffect, SecondaryEffectSpec, SecondaryTarget, SecondaryTrigger};
         let effect = match terrain {
-            crate::state::TerrainKind::Electric => {
-                SecondaryEffect::Status(crate::state::NonVolatileStatus::Paralysis)
-            }
-            crate::state::TerrainKind::Grassy => {
-                SecondaryEffect::Status(crate::state::NonVolatileStatus::Sleep)
-            }
-            crate::state::TerrainKind::Misty => SecondaryEffect::StatStage {
-                stat: crate::state::Stat::SpecialAttack,
+            TerrainKind::Electric => SecondaryEffect::Status(NonVolatileStatus::Paralysis),
+            TerrainKind::Grassy => SecondaryEffect::Status(NonVolatileStatus::Sleep),
+            TerrainKind::Misty => SecondaryEffect::StatStage {
+                stat: Stat::SpecialAttack,
                 delta: -1,
             },
-            crate::state::TerrainKind::Psychic => SecondaryEffect::StatStage {
-                stat: crate::state::Stat::Speed,
+            TerrainKind::Psychic => SecondaryEffect::StatStage {
+                stat: Stat::Speed,
                 delta: -1,
             },
         };
         modified.to_mut().secondaries = vec![SecondaryEffectSpec {
-            chance: crate::dex::EffectChance::percent(30),
+            chance: EffectChance::percent(30),
             target: SecondaryTarget::Target,
             trigger: SecondaryTrigger::PerTargetHit,
             effect,
@@ -289,8 +286,8 @@ pub(crate) fn modified_move_cow<'a>(
     let own_category = if move_def.behavior.beat_up {
         use crate::rules::BeatUpStyle;
         match rules.damage.beat_up {
-            BeatUpStyle::Gen2 | BeatUpStyle::Gen3 => Some(crate::dex::MoveCategory::Special),
-            BeatUpStyle::Gen4 => Some(crate::dex::MoveCategory::Physical),
+            BeatUpStyle::Gen2 | BeatUpStyle::Gen3 => Some(MoveCategory::Special),
+            BeatUpStyle::Gen4 => Some(MoveCategory::Physical),
             BeatUpStyle::Modern => None,
         }
     } else {
@@ -303,7 +300,7 @@ pub(crate) fn modified_move_cow<'a>(
     // Gen 4 on the cartridge (issues.md I20): Beat Up's effect script sets
     // `SYSCTL_IGNORE_IMMUNITIES`, so no type immunity stops it — a Normalize user's Beat Up hits
     // a Ghost type.
-    if move_def.behavior.beat_up && rules.damage.beat_up == crate::rules::BeatUpStyle::Gen4 {
+    if move_def.behavior.beat_up && rules.damage.beat_up == BeatUpStyle::Gen4 {
         modified.to_mut().flags.type_immunity = false;
     }
     // Tera Blast and Tera Starstorm (`onModifyType` / `onModifyMove`, DESIGN.md §44.6): a
@@ -314,7 +311,7 @@ pub(crate) fn modified_move_cow<'a>(
     // `onModifyType` / `onModifyMove`: the Stellar type and the all-adjacent-foes target belong
     // to Terapagos-Stellar itself; only the category needs it Terastallized.
     let stellar_species = move_def.behavior.tera_starstorm
-        && engine::species_of(pokemon) == Some(crate::ids::SpeciesId::TERAPAGOS_STELLAR);
+        && engine::species_of(pokemon) == Some(SpeciesId::TERAPAGOS_STELLAR);
     let stellar_user = stellar_species && pokemon.terastallized.is_some();
     if move_def.behavior.tera_blast {
         if let Some(tera) = pokemon.terastallized {
@@ -322,7 +319,7 @@ pub(crate) fn modified_move_cow<'a>(
         }
     } else if stellar_species {
         modified.to_mut().move_type = PokemonType::Stellar;
-        modified.to_mut().target = crate::rules::TargetPattern::AllAdjacentFoes;
+        modified.to_mut().target = TargetPattern::AllAdjacentFoes;
         modified.to_mut().is_spread = true;
     }
     if (move_def.behavior.tera_blast && pokemon.terastallized.is_some() || stellar_user)
@@ -333,29 +330,23 @@ pub(crate) fn modified_move_cow<'a>(
                 pokemon.stages.special_attack,
             )
     {
-        modified.to_mut().category = crate::dex::MoveCategory::Physical;
+        modified.to_mut().category = MoveCategory::Physical;
     }
     // Tera Blast's Stellar form: 100 power, and the user's Attack and Special Attack drop by
     // one once the move is over (the move data's `self`, added here as `onModifyMove` does).
     if move_def.behavior.tera_blast && pokemon.terastallized == Some(PokemonType::Stellar) {
         modified.to_mut().base_power = 100;
-        for stat in [
-            crate::state::Stat::Attack,
-            crate::state::Stat::SpecialAttack,
-        ] {
-            modified
-                .to_mut()
-                .secondaries
-                .push(crate::dex::SecondaryEffectSpec {
-                    chance: crate::dex::EffectChance::percent(100),
-                    target: crate::dex::SecondaryTarget::User,
-                    trigger: crate::dex::SecondaryTrigger::OnceAfterMove,
-                    effect: crate::dex::SecondaryEffect::StatStage { stat, delta: -1 },
-                    requires: None,
-                    shares_roll: false,
-                    in_secondaries: false,
-                    from_item: false,
-                });
+        for stat in [Stat::Attack, Stat::SpecialAttack] {
+            modified.to_mut().secondaries.push(SecondaryEffectSpec {
+                chance: EffectChance::percent(100),
+                target: SecondaryTarget::User,
+                trigger: SecondaryTrigger::OnceAfterMove,
+                effect: SecondaryEffect::StatStage { stat, delta: -1 },
+                requires: None,
+                shares_roll: false,
+                in_secondaries: false,
+                from_item: false,
+            });
         }
     }
     // Photon Geyser (`onModifyMove`): physical when the user's Attack beats its Special Attack,
@@ -368,7 +359,7 @@ pub(crate) fn modified_move_cow<'a>(
                 pokemon.stages.special_attack,
             )
     {
-        modified.to_mut().category = crate::dex::MoveCategory::Physical;
+        modified.to_mut().category = MoveCategory::Physical;
     }
     if physical {
         modified = std::borrow::Cow::Owned(made_physical(modified.into_owned()));
@@ -382,17 +373,14 @@ pub(crate) fn modified_move_cow<'a>(
             .behavior
             .own_type
             .is_some_and(|own| own.spares_type_changers())
-            && !pokemon
-                .volatiles
-                .contains(crate::state::VolatileConditionKind::Dynamax);
+            && !pokemon.volatiles.contains(VolatileConditionKind::Dynamax);
         // A Terastallized Tera Blast keeps its Tera type (every Normal-type ability's
         // `onModifyType` names it).
         let tera_blast_terastallized =
             move_def.behavior.tera_blast && pokemon.terastallized.is_some();
         // A Z-Move keeps its type (`!(move.isZ && move.category !== 'Status')`, every
         // type-changing ability's `onModifyType`, DESIGN.md §44.4).
-        let z_move =
-            move_def.z_crystal.is_some() && move_def.category != crate::dex::MoveCategory::Status;
+        let z_move = move_def.z_crystal.is_some() && move_def.category != MoveCategory::Status;
         let applies = match change.scope {
             TypeChangeScope::NormalMoves => {
                 modified.move_type == PokemonType::Normal
@@ -404,13 +392,10 @@ pub(crate) fn modified_move_cow<'a>(
             // its type (`!pokemon.volatiles['dynamax']` in its `onModifyType`, DESIGN.md §44.5) —
             // the Max Move it becomes follows the base move's own type.
             TypeChangeScope::SoundMoves => {
-                move_def.flags.sound
-                    && !pokemon
-                        .volatiles
-                        .contains(crate::state::VolatileConditionKind::Dynamax)
+                move_def.flags.sound && !pokemon.volatiles.contains(VolatileConditionKind::Dynamax)
             }
             TypeChangeScope::AllMoves => {
-                move_def.id != crate::ids::MoveId::STRUGGLE
+                move_def.id != MoveId::STRUGGLE
                     && !(rules.damage.all_moves_type_change_spares_own_type && own_type)
                     && !tera_blast_terastallized
                     && !z_move
@@ -426,24 +411,20 @@ pub(crate) fn modified_move_cow<'a>(
     // Ion Deluge (`onModifyType`, priority −2, after the ability's): a Normal move is Electric
     // for the rest of the turn.
     if modified.move_type == PokemonType::Normal
-        && state
-            .field
-            .contains(crate::state::FieldConditionKind::IonDeluge)
+        && state.field.contains(FieldConditionKind::IonDeluge)
     {
         modified.to_mut().move_type = PokemonType::Electric;
     }
     // Electrify (`onModifyType`, priority −2 as Ion Deluge's): the electrified Pokémon's move,
     // Struggle aside, is Electric.
-    if pokemon
-        .volatiles
-        .contains(crate::state::VolatileConditionKind::Electrify)
-        && move_def.id != crate::ids::MoveId::STRUGGLE
+    if pokemon.volatiles.contains(VolatileConditionKind::Electrify)
+        && move_def.id != MoveId::STRUGGLE
     {
         modified.to_mut().move_type = PokemonType::Electric;
     }
     if rules.damage.category_follows_type
         && own_category.is_none()
-        && modified.category != crate::dex::MoveCategory::Status
+        && modified.category != MoveCategory::Status
         && modified.move_type != move_def.move_type
     {
         modified.to_mut().category = match modified.move_type {
@@ -454,8 +435,8 @@ pub(crate) fn modified_move_cow<'a>(
             | PokemonType::Electric
             | PokemonType::Dark
             | PokemonType::Psychic
-            | PokemonType::Dragon => crate::dex::MoveCategory::Special,
-            _ => crate::dex::MoveCategory::Physical,
+            | PokemonType::Dragon => MoveCategory::Special,
+            _ => MoveCategory::Physical,
         };
     }
     // The user's ability editing the move (`onModifyMove` as data), on its final type.
@@ -481,8 +462,8 @@ pub(crate) fn modified_move_cow<'a>(
             modified.to_mut().flags.protectable = false;
         }
         if edit.max_hits {
-            if let crate::dex::MultiHit::Range { max, .. } = modified.multi_hit {
-                modified.to_mut().multi_hit = crate::dex::MultiHit::Fixed(max);
+            if let MultiHit::Range { max, .. } = modified.multi_hit {
+                modified.to_mut().multi_hit = MultiHit::Fixed(max);
             }
             modified.to_mut().multi_accuracy = false;
         }
@@ -492,42 +473,32 @@ pub(crate) fn modified_move_cow<'a>(
         // R-M8-84).
         if edit.sheer_force && modified.has_secondaries && !modified.flags.sheer_force_boost {
             modified.to_mut().secondaries.retain(|secondary| {
-                !secondary.in_secondaries
-                    && secondary.trigger == crate::dex::SecondaryTrigger::PerTargetHit
+                !secondary.in_secondaries && secondary.trigger == SecondaryTrigger::PerTargetHit
             });
             modified.to_mut().has_secondaries = false;
             modified.to_mut().flags.sheer_force = true;
         }
         if edit.ignores_abilities
-            || (edit.status_ignores_abilities
-                && modified.category == crate::dex::MoveCategory::Status)
+            || (edit.status_ignores_abilities && modified.category == MoveCategory::Status)
         {
             modified.to_mut().ignores_ability = true;
         }
         if let Some(percent) = edit.flinch_chance
-            && modified.category != crate::dex::MoveCategory::Status
+            && modified.category != MoveCategory::Status
             && !modified.secondaries.iter().any(|secondary| {
-                secondary.effect
-                    == crate::dex::SecondaryEffect::Volatile(
-                        crate::state::VolatileConditionKind::Flinch,
-                    )
+                secondary.effect == SecondaryEffect::Volatile(VolatileConditionKind::Flinch)
             })
         {
-            modified
-                .to_mut()
-                .secondaries
-                .push(crate::dex::SecondaryEffectSpec {
-                    chance: crate::dex::EffectChance::percent(percent),
-                    target: crate::dex::SecondaryTarget::Target,
-                    trigger: crate::dex::SecondaryTrigger::PerTargetHit,
-                    effect: crate::dex::SecondaryEffect::Volatile(
-                        crate::state::VolatileConditionKind::Flinch,
-                    ),
-                    requires: None,
-                    shares_roll: false,
-                    in_secondaries: true,
-                    from_item: false,
-                });
+            modified.to_mut().secondaries.push(SecondaryEffectSpec {
+                chance: EffectChance::percent(percent),
+                target: SecondaryTarget::Target,
+                trigger: SecondaryTrigger::PerTargetHit,
+                effect: SecondaryEffect::Volatile(VolatileConditionKind::Flinch),
+                requires: None,
+                shares_roll: false,
+                in_secondaries: true,
+                from_item: false,
+            });
             modified.to_mut().has_secondaries = true;
         }
     }
@@ -537,9 +508,8 @@ pub(crate) fn modified_move_cow<'a>(
         if edit.punch_no_contact && modified.flags.punch {
             modified.to_mut().flags.contact = false;
         }
-        if edit.adds_flinch && modified.category != crate::dex::MoveCategory::Status {
-            let flinch =
-                crate::dex::SecondaryEffect::Volatile(crate::state::VolatileConditionKind::Flinch);
+        if edit.adds_flinch && modified.category != MoveCategory::Status {
+            let flinch = SecondaryEffect::Volatile(VolatileConditionKind::Flinch);
             let item_flinch = rules.hits.item_flinch;
             let adds = match item_flinch.moves {
                 Some(moves) => moves.contains(&modified.id),
@@ -549,28 +519,23 @@ pub(crate) fn modified_move_cow<'a>(
                     .any(|secondary| secondary.in_secondaries && secondary.effect == flinch),
             };
             if adds {
-                modified
-                    .to_mut()
-                    .secondaries
-                    .push(crate::dex::SecondaryEffectSpec {
-                        chance: crate::dex::EffectChance::percent(item_flinch.chance_percent),
-                        target: crate::dex::SecondaryTarget::Target,
-                        trigger: crate::dex::SecondaryTrigger::PerTargetHit,
-                        effect: flinch,
-                        requires: None,
-                        shares_roll: false,
-                        in_secondaries: true,
-                        from_item: true,
-                    });
+                modified.to_mut().secondaries.push(SecondaryEffectSpec {
+                    chance: EffectChance::percent(item_flinch.chance_percent),
+                    target: SecondaryTarget::Target,
+                    trigger: SecondaryTrigger::PerTargetHit,
+                    effect: flinch,
+                    requires: None,
+                    shares_roll: false,
+                    in_secondaries: true,
+                    from_item: true,
+                });
             }
         }
         if edit.loaded_dice {
             modified.to_mut().multi_accuracy = false;
             modified.to_mut().multi_hit = match modified.multi_hit {
-                crate::dex::MultiHit::Range { min: 2, max: 5 } => {
-                    crate::dex::MultiHit::Range { min: 4, max: 5 }
-                }
-                crate::dex::MultiHit::Fixed(10) => crate::dex::MultiHit::Range { min: 4, max: 10 },
+                MultiHit::Range { min: 2, max: 5 } => MultiHit::Range { min: 4, max: 5 },
+                MultiHit::Fixed(10) => MultiHit::Range { min: 4, max: 10 },
                 other => other,
             };
         }
@@ -589,34 +554,34 @@ pub(crate) fn modified_move_cow<'a>(
 /// the result (the action's order) takes the `Cow` instead and copies nothing for a move no edit
 /// touches (R-M10-10).
 pub fn modified_move(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    user: crate::ids::PokemonId,
-    move_def: &crate::dex::ResolvedMove,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    user: PokemonId,
+    move_def: &ResolvedMove,
     physical: bool,
-) -> (crate::dex::ResolvedMove, Option<crate::ids::AbilityId>) {
+) -> (ResolvedMove, Option<AbilityId>) {
     let (modified, changer) = modified_move_cow(state, rules, user, move_def, physical);
     (modified.into_owned(), changer)
 }
 
 /// A terrain's type (Terrain Pulse).
-pub(crate) const fn terrain_type(terrain: crate::state::TerrainKind) -> crate::dex::PokemonType {
+pub(crate) const fn terrain_type(terrain: TerrainKind) -> PokemonType {
     match terrain {
-        crate::state::TerrainKind::Electric => crate::dex::PokemonType::Electric,
-        crate::state::TerrainKind::Grassy => crate::dex::PokemonType::Grass,
-        crate::state::TerrainKind::Misty => crate::dex::PokemonType::Fairy,
-        crate::state::TerrainKind::Psychic => crate::dex::PokemonType::Psychic,
+        TerrainKind::Electric => PokemonType::Electric,
+        TerrainKind::Grassy => PokemonType::Grass,
+        TerrainKind::Misty => PokemonType::Fairy,
+        TerrainKind::Psychic => PokemonType::Psychic,
     }
 }
 
 /// The first active Pokémon — side 1's positions, then side 2's — whose ability `pick`
 /// accepts: the holder of an `onAny` handler (Showdown runs those from every active Pokémon).
 pub(crate) fn active_holder(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    pick: impl Fn(&crate::effects::abilities::AbilityBehavior) -> bool,
-) -> Option<(crate::ids::PokemonId, crate::ids::AbilityId)> {
-    [crate::ids::SideId::P1, crate::ids::SideId::P2]
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pick: impl Fn(&AbilityBehavior) -> bool,
+) -> Option<(PokemonId, AbilityId)> {
+    [SideId::P1, SideId::P2]
         .into_iter()
         .flat_map(|side| state.side(side).active.iter().flatten().copied())
         .filter_map(|id| {
@@ -632,10 +597,10 @@ pub(crate) fn active_holder(
 /// Beat Up's members, one hit each, in party order (Showdown `side.pokemon`): neither fainted nor
 /// statused — from Gen 5 the user whatever its status. Shared with the replay.
 pub fn beat_up_members(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    user: crate::ids::PokemonId,
-) -> Vec<crate::ids::PokemonId> {
+    state: &BattleState,
+    rules: &ResolvedRules,
+    user: PokemonId,
+) -> Vec<PokemonId> {
     let Some(side) = state.pokemon(user).map(|pokemon| pokemon.side) else {
         return Vec::new();
     };
@@ -643,7 +608,7 @@ pub fn beat_up_members(
     // whatever its status, issues.md I20): the user always takes part.
     let user_always = matches!(
         rules.damage.beat_up,
-        crate::rules::BeatUpStyle::Gen4 | crate::rules::BeatUpStyle::Modern
+        BeatUpStyle::Gen4 | BeatUpStyle::Modern
     );
     state
         .side(side)
@@ -664,11 +629,11 @@ pub fn beat_up_members(
 /// `⌊⌊⌊⌊2L/5 + 2⌋ × power × attack⌋ / defense⌋ / 50⌋` with the stats' stages and none of their
 /// modifiers (Showdown `getStat(stat, false, true)`). Shared with the replay.
 pub fn physical_by_estimate(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    user: crate::ids::PokemonId,
-    target: crate::ids::PokemonId,
-    move_def: &crate::dex::ResolvedMove,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    user: PokemonId,
+    target: PokemonId,
+    move_def: &ResolvedMove,
 ) -> Option<bool> {
     let (Some(user), Some(foe)) = (state.pokemon(user), state.pokemon(target)) else {
         return Some(false);
@@ -697,8 +662,8 @@ pub fn physical_by_estimate(
 }
 
 /// The move made physical, with contact (Shell Side Arm's `onModifyMove`).
-fn made_physical(mut move_def: crate::dex::ResolvedMove) -> crate::dex::ResolvedMove {
-    move_def.category = crate::dex::MoveCategory::Physical;
+fn made_physical(mut move_def: ResolvedMove) -> ResolvedMove {
+    move_def.category = MoveCategory::Physical;
     move_def.flags.contact = true;
     move_def
 }

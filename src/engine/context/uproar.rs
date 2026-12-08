@@ -1,14 +1,15 @@
 //! `BattleContext`'s side of Uproar (Showdown `uproar`, DESIGN.md §15.12): the uproar as it
 //! starts and ends, who it keeps awake, and the Pokémon it wakes.
 
+use crate::engine;
+use crate::engine::{CureReason, TraceEvent};
 use crate::ids::{AbilityId, MoveId, PokemonId, SideId};
-use crate::rules::ResolvedRules;
+use crate::rules::{ResolvedRules, UproarWake};
 use crate::state::{
     BattleState, NonVolatileStatus, RandomRequestKind, UproarState, VolatileConditionKind,
 };
 
 use super::BattleContext;
-use crate::engine::{CureReason, TraceEvent};
 
 /// Whether an uproar on the field keeps `target` from falling asleep (Showdown `uproar`'s
 /// `onAnySetStatus`): any active Pokémon makes one — Gen 3-4 unless `target` is out of it,
@@ -38,7 +39,7 @@ pub fn uproar_wakes_before_move(
     rules: &ResolvedRules,
     mover: PokemonId,
 ) -> bool {
-    rules.conditions.uproar.wake == crate::rules::UproarWake::Cartridge
+    rules.conditions.uproar.wake == UproarWake::Cartridge
         && state
             .pokemon(mover)
             .is_some_and(|p| p.has_status(NonVolatileStatus::Sleep))
@@ -59,9 +60,9 @@ fn uproarers(state: &BattleState) -> Vec<PokemonId> {
 }
 
 fn soundproof(state: &BattleState, rules: &ResolvedRules, target: PokemonId) -> bool {
-    state.pokemon(target).is_some_and(|pokemon| {
-        crate::engine::has_ability(state, rules, pokemon, AbilityId::SOUNDPROOF)
-    })
+    state
+        .pokemon(target)
+        .is_some_and(|pokemon| engine::has_ability(state, rules, pokemon, AbilityId::SOUNDPROOF))
 }
 
 impl<'a> BattleContext<'a> {

@@ -2,13 +2,15 @@
 //! a Substitute, a Disguise or an Ice Face, Focus Sash and its kin — a damage resolved, a heal
 //! applied or refused, Ripen's double.
 
+use crate::effects::{abilities, moves};
+use crate::engine;
 use crate::engine::damage::{DamageAmount, DamageApplication};
 use crate::engine::mutation::{
     DamageDecision, DamageKind, DamageRequest, HealBlockReason, HealRequest, HealResult,
 };
 use crate::engine::trace::TraceEvent;
 use crate::ids::{ItemId, MoveId, PokemonId};
-use crate::state::VolatileConditionKind;
+use crate::state::{FaintCause, VolatileConditionKind};
 
 use super::battle_context::BattleContext;
 use super::effect_source::EffectSource;
@@ -61,7 +63,7 @@ impl<'a> BattleContext<'a> {
         }
         if after == 0 && before > 0 && !self.state.faint_queue.contains(&target) {
             self.state.faint_queue.push(target);
-            self.state.faint_causes.push(crate::state::FaintCause {
+            self.state.faint_causes.push(FaintCause {
                 target,
                 source: source.pokemon(),
                 by_move: kind == DamageKind::Move,
@@ -127,10 +129,10 @@ impl<'a> BattleContext<'a> {
             )
         {
             let behind_substitute = !request.flags.bypass_substitute
-                && self.state.pokemon(request.target).is_some_and(|p| {
-                    p.volatiles
-                        .contains(crate::state::VolatileConditionKind::Substitute)
-                });
+                && self
+                    .state
+                    .pokemon(request.target)
+                    .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Substitute));
             let hp = self.state.pokemon(request.target).map_or(0, |p| p.hp);
             self.state.last_damage = if request.kind == DamageKind::Move && !behind_substitute {
                 request.amount.0.min(hp)
@@ -232,27 +234,27 @@ impl<'a> BattleContext<'a> {
         // Berserk / Anger Shell's `onDamage` (priority 0: before Endure, Sturdy and Focus Sash
         // decide anything) only notes the damage.
         if let Some(ability) = self.running_ability(request.target) {
-            let behavior = crate::engine::ability_behavior(self.rules, ability);
-            crate::effects::abilities::damaged(self, behavior, &request);
+            let behavior = engine::ability_behavior(self.rules, ability);
+            abilities::damaged(self, behavior, &request);
         }
         let Some(pokemon) = self.state.pokemon(request.target) else {
             return Some(request.amount);
         };
         let mut behavior: Vec<(i16, DamageResolutionHandler, EffectSource)> = Vec::new();
         if let Some(ordered) =
-            crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.damage_resolution)
+            engine::ability_handler(self.state, self.rules, pokemon, |b| b.damage_resolution)
         {
             behavior.push((
                 ordered.priority,
                 ordered.handler,
                 EffectSource::Ability {
                     pokemon: request.target,
-                    ability: crate::engine::raw_ability(pokemon),
+                    ability: engine::raw_ability(pokemon),
                 },
             ));
         }
         if let Some((item, item_behavior)) =
-            crate::engine::held_item_with(self.state, self.rules, request.target, |b| {
+            engine::held_item_with(self.state, self.rules, request.target, |b| {
                 b.damage_resolution.is_some()
             })
             && let Some(ordered) = item_behavior.damage_resolution
@@ -270,7 +272,7 @@ impl<'a> BattleContext<'a> {
         if pokemon.volatiles.contains(VolatileConditionKind::Endure) {
             behavior.push((
                 10,
-                crate::effects::moves::endure_damage as DamageResolutionHandler,
+                moves::endure_damage as DamageResolutionHandler,
                 EffectSource::Move {
                     pokemon: request.target,
                     move_id: MoveId::ENDURE,
@@ -281,7 +283,7 @@ impl<'a> BattleContext<'a> {
         if request.flags.spare_one_hp {
             behavior.push((
                 20,
-                crate::effects::moves::leave_one_hp as DamageResolutionHandler,
+                moves::leave_one_hp as DamageResolutionHandler,
                 request.source,
             ));
         }
@@ -326,7 +328,7 @@ impl<'a> BattleContext<'a> {
                     || match source {
                         EffectSource::Volatile(VolatileConditionKind::LeechSeed) => true,
                         EffectSource::Move { pokemon, move_id } => {
-                            pokemon == target || move_id == crate::ids::MoveId::WISH
+                            pokemon == target || move_id == MoveId::WISH
                         }
                         _ => false,
                     })
@@ -380,7 +382,7 @@ impl<'a> BattleContext<'a> {
             ..
         } = source
             && let Some(ability) = self.running_ability(target)
-            && crate::engine::ability_behavior(self.rules, ability).ripen
+            && engine::ability_behavior(self.rules, ability).ripen
         {
             self.ability_activated(target, ability);
         }

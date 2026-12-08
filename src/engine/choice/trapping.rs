@@ -1,9 +1,13 @@
 //! Whether a Pokémon is kept from switching out: its own conditions, a foe's ability, the
 //! field (`trapped_by`, `maybe_trapped`).
 
-use crate::dex::ResolvedDex;
+use crate::dex::{PokemonType, ResolvedDex};
+use crate::effects::abilities::TrapFilter;
+use crate::engine;
+use crate::engine::environment;
 use crate::ids::{AbilityId, PokemonId};
-use crate::rules::ResolvedRules;
+use crate::rules::{MaybeTrappedBy, ResolvedRules};
+use crate::spec::Generation;
 use crate::state::{BattleState, FieldConditionKind, VolatileConditionKind};
 
 use super::validate;
@@ -71,7 +75,7 @@ fn trapping_condition(
         return None;
     }
     if rules.conditions.ghost_escapes_trapping
-        && crate::engine::types_of(state, rules, pokemon).contains(crate::dex::PokemonType::Ghost)
+        && engine::types_of(state, rules, pokemon).contains(PokemonType::Ghost)
     {
         return None;
     }
@@ -107,7 +111,7 @@ fn trapping_condition(
 /// Shed Shell (`onTrapPokemon` / `onMaybeTrapPokemon`, priority −10): whatever trapped the
 /// Pokémon — a move's volatile, Ingrain, an ability, the field — it is free again.
 fn sheds_traps(state: &BattleState, rules: &ResolvedRules, pokemon_id: PokemonId) -> bool {
-    crate::engine::item_handler(state, rules, pokemon_id, |b| b.frees_from_traps)
+    engine::item_handler(state, rules, pokemon_id, |b| b.frees_from_traps)
 }
 
 /// Showdown `TrapPokemon` from the abilities around (`onFoeTrapPokemon`, Gen 3 Magnet Pull's
@@ -123,8 +127,7 @@ pub fn trapped_by_ability(
     let pokemon = state.pokemon(pokemon_id)?;
     if sheds_traps(state, rules, pokemon_id)
         || (rules.conditions.ghost_escapes_trapping
-            && crate::engine::types_of(state, rules, pokemon)
-                .contains(crate::dex::PokemonType::Ghost))
+            && engine::types_of(state, rules, pokemon).contains(PokemonType::Ghost))
     {
         return None;
     }
@@ -133,7 +136,7 @@ pub fn trapped_by_ability(
     around.into_iter().find_map(|other| {
         let holder_id = state.pokemon_at_position(other, &rules.topology)?;
         let holder = state.pokemon(holder_id).filter(|p| !p.is_fainted())?;
-        let filter = crate::engine::ability_handler(state, rules, holder, |b| {
+        let filter = engine::ability_handler(state, rules, holder, |b| {
             if holder.side == pokemon.side {
                 b.traps_any
             } else {
@@ -141,20 +144,17 @@ pub fn trapped_by_ability(
             }
         })?;
         let trapped = match filter {
-            crate::effects::abilities::TrapFilter::Anyone => {
+            TrapFilter::Anyone => {
                 !rules.conditions.switching.shadow_tag_spares_its_like
-                    || crate::engine::ability_active(state, rules, pokemon)
-                        != crate::engine::ability_active(state, rules, holder)
+                    || engine::ability_active(state, rules, pokemon)
+                        != engine::ability_active(state, rules, holder)
             }
-            crate::effects::abilities::TrapFilter::Grounded => {
-                crate::engine::environment::grounded(state, rules, pokemon)
-            }
-            crate::effects::abilities::TrapFilter::SteelType => {
-                crate::engine::types_of(state, rules, pokemon)
-                    .contains(crate::dex::PokemonType::Steel)
+            TrapFilter::Grounded => environment::grounded(state, rules, pokemon),
+            TrapFilter::SteelType => {
+                engine::types_of(state, rules, pokemon).contains(PokemonType::Steel)
             }
         };
-        trapped.then_some((holder_id, crate::engine::raw_ability(holder)))
+        trapped.then_some((holder_id, engine::raw_ability(holder)))
     })
 }
 
@@ -173,17 +173,16 @@ pub(super) fn maybe_trapped(
     if trapped_by_ability(state, rules, actor).is_some() {
         return true;
     }
-    let crate::rules::MaybeTrappedBy::SpeciesAbilities { banned } = &rules.maybe_trapped_by else {
+    let MaybeTrappedBy::SpeciesAbilities { banned } = &rules.maybe_trapped_by else {
         return false;
     };
     let Some(pokemon) = state.pokemon(actor) else {
         return false;
     };
-    if rules.generation < crate::spec::Generation::Gen3
+    if rules.generation < Generation::Gen3
         || sheds_traps(state, rules, actor)
         || (rules.conditions.ghost_escapes_trapping
-            && crate::engine::types_of(state, rules, pokemon)
-                .contains(crate::dex::PokemonType::Ghost))
+            && engine::types_of(state, rules, pokemon).contains(PokemonType::Ghost))
     {
         return false;
     }
@@ -203,25 +202,21 @@ pub(super) fn maybe_trapped(
                 .and_then(|disguise| state.pokemon(disguise))
                 .unwrap_or(foe);
             let Some(species) =
-                crate::engine::species_of(shown).and_then(|species| dex.species_by_id(species))
+                engine::species_of(shown).and_then(|species| dex.species_by_id(species))
             else {
                 return false;
             };
             species.abilities.iter().any(|ability| {
-                let behavior = crate::engine::ability_behavior(rules, *ability);
+                let behavior = engine::ability_behavior(rules, *ability);
                 !banned.contains(ability)
                     && match behavior.traps_foes.or(behavior.traps_any) {
-                        Some(crate::effects::abilities::TrapFilter::Anyone) => {
+                        Some(TrapFilter::Anyone) => {
                             !rules.conditions.switching.shadow_tag_spares_its_like
-                                || crate::engine::ability_active(state, rules, pokemon)
-                                    != Some(*ability)
+                                || engine::ability_active(state, rules, pokemon) != Some(*ability)
                         }
-                        Some(crate::effects::abilities::TrapFilter::Grounded) => {
-                            crate::engine::environment::grounded(state, rules, pokemon)
-                        }
-                        Some(crate::effects::abilities::TrapFilter::SteelType) => {
-                            crate::engine::types_of(state, rules, pokemon)
-                                .contains(crate::dex::PokemonType::Steel)
+                        Some(TrapFilter::Grounded) => environment::grounded(state, rules, pokemon),
+                        Some(TrapFilter::SteelType) => {
+                            engine::types_of(state, rules, pokemon).contains(PokemonType::Steel)
                         }
                         None => false,
                     }
@@ -240,8 +235,7 @@ pub(super) fn field_traps(
     if !state.field.contains(FieldConditionKind::FairyLock)
         || sheds_traps(state, rules, pokemon_id)
         || (rules.conditions.ghost_escapes_trapping
-            && crate::engine::types_of(state, rules, pokemon)
-                .contains(crate::dex::PokemonType::Ghost))
+            && engine::types_of(state, rules, pokemon).contains(PokemonType::Ghost))
     {
         return None;
     }

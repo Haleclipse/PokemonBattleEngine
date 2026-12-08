@@ -10,13 +10,18 @@ pub(super) struct Handover {
     stages: Option<StatStages>,
     volatiles: Vec<VolatileCondition>,
     /// The kinds it lets through, had the Pokémon them.
-    lets_through: crate::state::VolatileSet,
+    lets_through: VolatileSet,
 }
 
 use super::{BattleEngine, TurnResult};
+use crate::engine;
+use crate::engine::context::LOCK_ON_TURNS;
 use crate::engine::{
     BattleContext, BattleError, BattleRequest, ChoiceError, ReviveChoice, TraceEvent,
 };
+use crate::state::Sighting;
+use crate::state::Stat;
+use crate::state::VolatileSet;
 
 impl BattleEngine {
     /// The Revive request a side owes after Revival Blessing (its fainted Pokémon, in party
@@ -83,7 +88,7 @@ impl BattleEngine {
         if let Some(pokemon) = self.state.pokemon_mut(choice.pokemon) {
             pokemon.hp = (pokemon.max_hp / 2).max(1);
             pokemon.status = None;
-            let sighting = crate::state::Sighting {
+            let sighting = Sighting {
                 hp: pokemon.hp,
                 max_hp: pokemon.max_hp,
                 status: None,
@@ -142,7 +147,7 @@ impl BattleEngine {
                     .volatiles
                     .passed_on(|volatile| !not_passed.contains(&volatile)),
                 lets_through: {
-                    let mut kinds = crate::state::VolatileSet::ALL;
+                    let mut kinds = VolatileSet::ALL;
                     for kind in not_passed {
                         kinds.remove(*kind);
                     }
@@ -163,7 +168,7 @@ impl BattleEngine {
         if kind == PassKind::BatonPass && self.rules.conditions.lock_on.baton_pass_follows {
             for volatile in &mut handover.volatiles {
                 if let VolatileCondition::LockOn { turns, .. } = volatile {
-                    *turns = crate::engine::context::LOCK_ON_TURNS;
+                    *turns = LOCK_ON_TURNS;
                 }
             }
             let ids: Vec<PokemonId> = self.state.pokemon_ids().collect();
@@ -210,7 +215,7 @@ impl BattleEngine {
             .rules
             .conditions
             .cant_suppress
-            .contains(&crate::engine::raw_ability(pokemon))
+            .contains(&engine::raw_ability(pokemon))
         {
             pokemon.volatiles.remove(VolatileConditionKind::GastroAcid);
         }
@@ -224,8 +229,8 @@ impl BattleEngine {
                 pokemon.battle_stats().attack,
                 pokemon.battle_stats().defense,
             );
-            pokemon.set_stored_stat(crate::state::Stat::Attack, defense);
-            pokemon.set_stored_stat(crate::state::Stat::Defense, attack);
+            pokemon.set_stored_stat(Stat::Attack, defense);
+            pokemon.set_stored_stat(Stat::Defense, attack);
         }
         self.trace.push(TraceEvent::PassedOn {
             from,

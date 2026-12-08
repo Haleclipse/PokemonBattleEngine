@@ -1,5 +1,6 @@
 //! A Substitute as it is made: by the move, or by Shed Tail for the one coming in.
 
+use crate::engine::DamageRequest;
 use crate::engine::context::battle_context::BattleContext;
 use crate::engine::context::effect_source::EffectSource;
 use crate::engine::context::error::ConditionApplyError;
@@ -43,7 +44,7 @@ impl BattleContext<'_> {
         };
         self.substitute_started(target);
         // The price (`onHit`'s `directDamage`), once the Substitute is up.
-        self.apply_damage(crate::engine::DamageRequest::cost(
+        self.apply_damage(DamageRequest::cost(
             target,
             cost,
             EffectSource::Move {
@@ -84,7 +85,7 @@ impl BattleContext<'_> {
             .volatiles
             .set_substitute(user, pokemon.max_hp / divisor);
         self.substitute_started(user);
-        self.apply_damage(crate::engine::DamageRequest::cost(
+        self.apply_damage(DamageRequest::cost(
             user,
             cost,
             EffectSource::Move {

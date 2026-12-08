@@ -2,15 +2,20 @@
 //! and (O.5a) what Dynamax makes of one. The choice layer asks whether a mechanic is available,
 //! the queue gives it its own step where Showdown does, and this is what the move action runs.
 
-use crate::dex::{ResolvedMove, ZConversion, ZStatusEffect};
+use crate::dex;
+use crate::dex::{
+    MaxMove, MoveCategory, PokemonType, ResolvedDex, ResolvedMove, ZConversion, ZStatusEffect,
+};
+use crate::effects::moves::OwnType;
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedRules;
-use crate::state::BattleState;
+use crate::state::{BattleState, MechanicUsage, SlotHealKind, Stat, VolatileConditionKind};
 
 use super::choice::MechanicChoice;
 use super::error::BattleError;
 use super::move_pipeline::ZMoveExecution;
 use super::trace::{BattleTrace, TraceEvent};
+use super::{BattleContext, STAGED_STATS};
 
 /// A mechanic spent (DESIGN.md §44): the side's use of it is gone and `MechanicActivated` says
 /// so. Mega Evolution, Dynamax and Terastallization spend it as their step runs; a Z-Move as its
@@ -33,7 +38,7 @@ pub(crate) fn spend_mechanic(
         MechanicChoice::Dynamax => &mut side_state.mechanics.dynamax,
         MechanicChoice::Terastallize => &mut side_state.mechanics.tera,
     };
-    *usage = crate::state::MechanicUsage::Consumed;
+    *usage = MechanicUsage::Consumed;
     trace.push(TraceEvent::MechanicActivated {
         side,
         pokemon,
@@ -48,7 +53,7 @@ pub(crate) fn spend_mechanic(
 pub fn z_move_execution(
     state: &BattleState,
     rules: &ResolvedRules,
-    dex: &crate::dex::ResolvedDex,
+    dex: &ResolvedDex,
     holder: PokemonId,
     base: &ResolvedMove,
 ) -> Option<ZMoveExecution> {
@@ -66,7 +71,7 @@ pub fn z_move_execution(
     {
         return None;
     }
-    match crate::dex::z_conversion(item, base, |move_type| dex.z_move_of_type(move_type))? {
+    match dex::z_conversion(item, base, |move_type| dex.z_move_of_type(move_type))? {
         ZConversion::Status => Some(ZMoveExecution {
             move_def: base.clone(),
             powered: true,
@@ -106,13 +111,13 @@ pub fn z_move_execution(
 pub fn used_z_move(
     state: &BattleState,
     rules: &ResolvedRules,
-    dex: &crate::dex::ResolvedDex,
+    dex: &ResolvedDex,
     holder: PokemonId,
     base: &ResolvedMove,
 ) -> Option<ZMoveExecution> {
     let mut z = z_move_execution(state, rules, dex, holder, base)?;
     if z.move_def.id != base.id
-        && base.behavior.own_type == Some(crate::effects::moves::OwnType::Weather)
+        && base.behavior.own_type == Some(OwnType::Weather)
         && let Some(move_type) = super::move_prep::weather_ball_type(state, rules, holder)
         && let Some(retyped) = dex
             .z_move_of_type(move_type)
@@ -135,11 +140,11 @@ pub fn used_z_move(
 /// without a Z power.
 pub fn called_z_move(
     state: &BattleState,
-    dex: &crate::dex::ResolvedDex,
+    dex: &ResolvedDex,
     holder: PokemonId,
     base: &ResolvedMove,
 ) -> Option<ResolvedMove> {
-    if base.category == crate::dex::MoveCategory::Status {
+    if base.category == MoveCategory::Status {
         return None;
     }
     if let Some(item) = state
@@ -167,21 +172,19 @@ pub fn called_z_move(
 /// `onModifyMove` — Photon Geyser's Max Mindstorm stays special (R-M11-186).
 pub fn max_move_execution(
     state: &BattleState,
-    dex: &crate::dex::ResolvedDex,
+    dex: &ResolvedDex,
     holder: PokemonId,
     base: &ResolvedMove,
-) -> Option<crate::dex::MaxMove> {
-    let dynamaxed = state.pokemon(holder).is_some_and(|pokemon| {
-        pokemon
-            .volatiles
-            .contains(crate::state::VolatileConditionKind::Dynamax)
-    });
+) -> Option<MaxMove> {
+    let dynamaxed = state
+        .pokemon(holder)
+        .is_some_and(|pokemon| pokemon.volatiles.contains(VolatileConditionKind::Dynamax));
     if !dynamaxed {
         return None;
     }
-    let move_id = crate::dex::max_move_for(dex, base)?;
+    let move_id = dex::max_move_for(dex, base)?;
     let mut def = dex.move_by_id(move_id)?.clone();
-    if base.id != MoveId::STRUGGLE && base.category != crate::dex::MoveCategory::Status {
+    if base.id != MoveId::STRUGGLE && base.category != MoveCategory::Status {
         // The Max Move takes the base move's power and category (`getActiveMaxMove`; the three
         // G-Max moves with a power of their own are not in the snapshots — no Gigantamax). A
         // status move is Max Guard, which keeps its own.
@@ -193,7 +196,7 @@ pub fn max_move_execution(
         def.base_power = if base.is_max { 0 } else { base.max_power? };
     }
     def.priority = base.priority;
-    Some(crate::dex::MaxMove {
+    Some(MaxMove {
         move_def: def,
         base: base.id,
     })
@@ -202,7 +205,7 @@ pub fn max_move_execution(
 /// The Z power of a status move (`runZPower`): what the crystal's `zMove.boost` / `zMove.effect`
 /// does to its user before the move itself runs.
 pub fn run_z_power(
-    ctx: &mut crate::engine::BattleContext<'_>,
+    ctx: &mut BattleContext<'_>,
     holder: PokemonId,
     move_id: MoveId,
     effect: &ZStatusEffect,
@@ -212,7 +215,7 @@ pub fn run_z_power(
         pokemon: holder,
         move_id,
     };
-    let boost = |ctx: &mut crate::engine::BattleContext<'_>, stat, stages| {
+    let boost = |ctx: &mut BattleContext<'_>, stat, stages| {
         ctx.try_change_stat_stage(StatChangeRequest {
             target: holder,
             stat,
@@ -221,7 +224,7 @@ pub fn run_z_power(
             cause: StatChangeCause::ZPower,
         });
     };
-    let full_heal = |ctx: &mut crate::engine::BattleContext<'_>| {
+    let full_heal = |ctx: &mut BattleContext<'_>| {
         let max = ctx.max_hp(holder).unwrap_or(0);
         ctx.apply_heal(HealRequest {
             target: holder,
@@ -238,10 +241,10 @@ pub fn run_z_power(
         }
         ZStatusEffect::Heal => full_heal(ctx),
         ZStatusEffect::HealReplacement => {
-            let _ = ctx.wish_for_the_next(holder, crate::state::SlotHealKind::HealingWish);
+            let _ = ctx.wish_for_the_next(holder, SlotHealKind::HealingWish);
         }
         ZStatusEffect::ClearNegativeBoost => {
-            let lowered: Vec<crate::state::Stat> = crate::engine::STAGED_STATS
+            let lowered: Vec<Stat> = STAGED_STATS
                 .into_iter()
                 .filter(|stat| ctx.stage(holder, *stat) < 0)
                 .collect();
@@ -256,11 +259,11 @@ pub fn run_z_power(
             let _ = ctx.set_focus_energy(holder);
         }
         ZStatusEffect::Curse => {
-            let ghost = ctx.has_type(holder, crate::dex::PokemonType::Ghost);
+            let ghost = ctx.has_type(holder, PokemonType::Ghost);
             if ghost {
                 full_heal(ctx);
             } else {
-                boost(ctx, crate::state::Stat::Attack, 1);
+                boost(ctx, Stat::Attack, 1);
             }
         }
     }
@@ -270,14 +273,11 @@ pub fn run_z_power(
 /// species is not one the dex forbids (`cannot_dynamax`: Zacian, Zamazenta, Eternatus), it holds
 /// no Z-Crystal, and it cannot Mega Evolve (Gen 8 has neither, so the last is always false
 /// there); at least one Max Move must be available.
-pub fn can_dynamax(state: &BattleState, dex: &crate::dex::ResolvedDex, holder: PokemonId) -> bool {
+pub fn can_dynamax(state: &BattleState, dex: &ResolvedDex, holder: PokemonId) -> bool {
     let Some(pokemon) = state.pokemon(holder) else {
         return false;
     };
-    if pokemon
-        .volatiles
-        .contains(crate::state::VolatileConditionKind::Dynamax)
-    {
+    if pokemon.volatiles.contains(VolatileConditionKind::Dynamax) {
         return false;
     }
     // `species.cannotDynamax`: Zacian, Zamazenta, Eternatus. Showdown's other two clauses — a
@@ -299,17 +299,15 @@ pub fn can_dynamax(state: &BattleState, dex: &crate::dex::ResolvedDex, holder: P
 }
 
 /// The Max Move a base move becomes (the dex's table).
-pub fn max_move_for(dex: &crate::dex::ResolvedDex, base: &ResolvedMove) -> Option<MoveId> {
-    crate::dex::max_move_for(dex, base)
+pub fn max_move_for(dex: &ResolvedDex, base: &ResolvedMove) -> Option<MoveId> {
+    dex::max_move_for(dex, base)
 }
 
 /// Whether the Pokémon is Dynamaxed (the `dynamax` volatile, DESIGN.md §44.5): what its entry
 /// doubles the HP for and what suspends the Choice items', Gorilla Tactics' and Liquid Voice's
 /// bonuses.
-pub fn dynamaxed(state: &crate::state::BattleState, pokemon: crate::ids::PokemonId) -> bool {
-    state.pokemon(pokemon).is_some_and(|pokemon| {
-        pokemon
-            .volatiles
-            .contains(crate::state::VolatileConditionKind::Dynamax)
-    })
+pub fn dynamaxed(state: &BattleState, pokemon: PokemonId) -> bool {
+    state
+        .pokemon(pokemon)
+        .is_some_and(|pokemon| pokemon.volatiles.contains(VolatileConditionKind::Dynamax))
 }

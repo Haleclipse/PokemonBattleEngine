@@ -2,12 +2,11 @@
 //! move's `beforeMoveCallback` take the holder's action — storing, or releasing twice what was
 //! stored at the Pokémon that dealt the last of it.
 
-use crate::dex::{FixedDamage, PrimaryEffect};
+use crate::dex::{FixedDamage, MoveCategory, PrimaryEffect};
+use crate::engine::{BattleContext, HitBlockReason, MoveFailReason, TraceEvent};
 use crate::ids::{MoveId, PokemonId};
-use crate::rules::{Fraction, ResolvedTarget, TargetPattern};
-use crate::state::{MoveResult, VolatileConditionKind};
-
-use crate::engine::{BattleContext, MoveFailReason, TraceEvent};
+use crate::rules::{Fraction, ResolvedTarget, TargetError, TargetPattern};
+use crate::state::{AttackRecord, BideState, MoveResult, VolatileConditionKind};
 
 use super::{HitOutcome, MoveExecution, MovePipeline};
 
@@ -87,7 +86,7 @@ impl<'a> MovePipeline<'a> {
                 matches!(
                     hit,
                     HitOutcome::Blocked {
-                        reason: crate::engine::HitBlockReason::TypeImmunity,
+                        reason: HitBlockReason::TypeImmunity,
                         ..
                     }
                 )
@@ -124,7 +123,7 @@ impl<'a> MovePipeline<'a> {
         }
     }
 
-    fn release_bide(&mut self, actor: PokemonId, bide: crate::state::BideState) -> Vec<HitOutcome> {
+    fn release_bide(&mut self, actor: PokemonId, bide: BideState) -> Vec<HitOutcome> {
         let rules = self.rules.conditions.retaliation.bide;
         if bide.damage == 0 || (!rules.gen1 && bide.source.is_none()) {
             return Vec::new();
@@ -147,12 +146,7 @@ impl<'a> MovePipeline<'a> {
         {
             Some(source) => Some(source),
             None => self
-                .fallback_target(
-                    actor,
-                    &release,
-                    None,
-                    crate::rules::TargetError::TargetRequired,
-                )
+                .fallback_target(actor, &release, None, TargetError::TargetRequired)
                 .and_then(|targets| match targets.targets.first() {
                     Some(ResolvedTarget::Pokemon(target)) => Some(*target),
                     _ => None,
@@ -186,12 +180,12 @@ impl<'a> MovePipeline<'a> {
         } else if !rules.gen1
             && let Some(HitOutcome::Damaged { amount, .. }) = outcomes.last()
         {
-            let record = crate::state::AttackRecord {
+            let record = AttackRecord {
                 source: actor,
                 damage: Some(amount.0),
                 move_id: MoveId::BIDE,
                 position: self.state.active_position(actor, &self.rules.topology),
-                category: crate::dex::MoveCategory::Physical,
+                category: MoveCategory::Physical,
                 damaging_hit_only: true,
             };
             if let Some(pokemon) = self.state.pokemon_mut(target) {

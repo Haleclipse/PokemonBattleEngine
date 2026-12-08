@@ -7,6 +7,7 @@ use crate::spec::Generation;
 use crate::{data, dex};
 
 use super::model::{ResolvedAbility, ResolvedItem, ResolvedMove, ResolvedSpecies};
+use super::{MoveCategory, PokemonType};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedDex {
@@ -126,12 +127,12 @@ impl ResolvedDex {
 
     /// The generic Max Move of a type (极巨飞冲 …): the Max Move whose own type is that type
     /// (DESIGN.md §44.5). Showdown's `MAX_MOVES[type]`.
-    pub fn max_move_of_type(&self, move_type: crate::dex::PokemonType) -> Option<MoveId> {
+    pub fn max_move_of_type(&self, move_type: PokemonType) -> Option<MoveId> {
         self.moves
             .iter()
             .find(|move_def| {
                 move_def.is_max
-                    && move_def.category != crate::dex::MoveCategory::Status
+                    && move_def.category != MoveCategory::Status
                     && move_def.move_type == move_type
             })
             .map(|move_def| move_def.id)
@@ -141,15 +142,13 @@ impl ResolvedDex {
     pub fn max_guard(&self) -> Option<MoveId> {
         self.moves
             .iter()
-            .find(|move_def| {
-                move_def.is_max && move_def.category == crate::dex::MoveCategory::Status
-            })
+            .find(|move_def| move_def.is_max && move_def.category == MoveCategory::Status)
             .map(|move_def| move_def.id)
     }
 
     /// The generic Z-Move of a type (究极无敌大冲撞 …): the Z-Move whose crystal is that
     /// type's Z-Crystal (DESIGN.md §44.4). Showdown's `this.Z_MOVES[type]`.
-    pub fn z_move_of_type(&self, move_type: crate::dex::PokemonType) -> Option<MoveId> {
+    pub fn z_move_of_type(&self, move_type: PokemonType) -> Option<MoveId> {
         self.moves.iter().find_map(|move_def| {
             let crystal = self.item_by_id(move_def.z_crystal?)?;
             (crystal.z_move_from.is_none() && crystal.z_move_type == Some(move_type))

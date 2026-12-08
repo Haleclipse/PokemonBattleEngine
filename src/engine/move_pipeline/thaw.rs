@@ -2,7 +2,7 @@
 //! a target a hit thaws.
 
 use crate::dex::ResolvedMove;
-use crate::engine::{BattleContext, MovePipeline};
+use crate::engine::{BattleContext, CureReason, MovePipeline};
 use crate::ids::PokemonId;
 use crate::state::NonVolatileStatus;
 
@@ -20,7 +20,7 @@ impl MovePipeline<'_> {
         }
         match self.rules.status.lifecycle.defrost_user {
             DefrostUser::SkipsRoll | DefrostUser::AfterRoll => {
-                self.thaw(actor, crate::engine::CureReason::Move(move_def.id));
+                self.thaw(actor, CureReason::Move(move_def.id));
                 false
             }
             DefrostUser::AfterMove => true,
@@ -29,7 +29,7 @@ impl MovePipeline<'_> {
     }
 
     /// Cures a frozen Pokémon (`-curestatus … frz`).
-    pub(super) fn thaw(&mut self, pokemon: PokemonId, reason: crate::engine::CureReason) {
+    pub(super) fn thaw(&mut self, pokemon: PokemonId, reason: CureReason) {
         if self
             .state
             .pokemon(pokemon)

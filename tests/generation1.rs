@@ -16,7 +16,9 @@ use pokemon_battle_engine::engine::{
     SlotChoice, TraceEvent, accuracy_roll, secondary_roll,
 };
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
+use pokemon_battle_engine::rules::{
+    DeclaredTarget, Fraction, ResolvedRules, RulesResolver, TargetPattern,
+};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattleRng, BattleState, NonVolatileStatus, PokemonState, RandomOverride, RandomRequestKind,
@@ -194,10 +196,7 @@ fn gen_1_critical_chance_comes_from_the_base_speed() {
         TraceEvent::CriticalChecked { chance, .. } => Some(*chance),
         _ => None,
     });
-    assert_eq!(
-        chance,
-        Some(pokemon_battle_engine::rules::Fraction::new(55, 256))
-    );
+    assert_eq!(chance, Some(Fraction::new(55, 256)));
 }
 
 #[test]

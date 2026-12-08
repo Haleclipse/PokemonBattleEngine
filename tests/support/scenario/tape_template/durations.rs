@@ -1,9 +1,12 @@
 //! The durations an action draws, read off the boundary's frame and the later turns: confusion,
 //! sleep, a bind, a binding lock, Taunt / Encore / Disable, Bide, Uproar, Thrash's lock.
 
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::engine::TraceEvent;
-use pokemon_battle_engine::ids::{PokemonId, SideId};
-use pokemon_battle_engine::rules::{ResidualKind, ResolvedRules};
+use pokemon_battle_engine::ids::{AbilityId, PokemonId, SideId};
+use pokemon_battle_engine::rules::{
+    ResidualKind, ResolvedRules, TimedDuration, TimedVolatileRules,
+};
 use pokemon_battle_engine::state::BattleState;
 use serde_json::Value;
 
@@ -199,17 +202,17 @@ pub(in crate::support::scenario) fn timed_duration_hint(
     before: &BattleState,
     victim: &Who,
     volatile: &str,
-    rule: pokemon_battle_engine::rules::TimedVolatileRules,
+    rule: TimedVolatileRules,
     ticked: bool,
 ) -> Option<u16> {
-    let pokemon_battle_engine::rules::TimedDuration::Rolled { min, max } = rule.duration else {
+    let TimedDuration::Rolled { min, max } = rule.duration else {
         return None;
     };
     let side = &oracle_frame["sides"][victim.side];
     let party_index = side["active"][victim.slot?].as_u64()? as usize;
     let at_boundary = side["party"][party_index]["volatiles"][volatile].as_u64();
     let target = who_to_id(before, victim)?;
-    let adjust = pokemon_battle_engine::engine::duration_adjustment(before, rule.adjust, target);
+    let adjust = engine::duration_adjustment(before, rule.adjust, target);
     let ticked = i16::from(ticked && residual_passed(oracle_frame));
     let rolled = match at_boundary {
         Some(turns) => turns as i16 + ticked - adjust,
@@ -759,10 +762,8 @@ pub(in crate::support::scenario) fn sleep_steps<'a>(
     boundary_frames: &'a [Option<&'a Value>],
 ) -> impl Fn(usize) -> u16 + 'a {
     let pokemon = id.and_then(|id| state.pokemon(id));
-    let now = pokemon.is_some_and(|p| {
-        pokemon_battle_engine::engine::ability_active(state, rules, p)
-            == Some(pokemon_battle_engine::ids::AbilityId::EARLY_BIRD)
-    });
+    let now = pokemon
+        .is_some_and(|p| engine::ability_active(state, rules, p) == Some(AbilityId::EARLY_BIRD));
     let party = id.and_then(|id| {
         state
             .side(if victim.side == 0 {

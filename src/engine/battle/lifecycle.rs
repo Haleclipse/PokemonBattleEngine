@@ -3,11 +3,12 @@
 //! (`residual_effects.rs`), the faint step (`faint.rs`). Here, what they share: the speed order
 //! with its tie draws, the `Update` event, Gen 3's status berries before a request.
 
-use super::BattleEngine;
 use crate::engine::stats::current_handler_speed;
-use crate::engine::{BattleContext, PendingFaints, TraceEvent};
+use crate::engine::{BattleContext, PendingFaints, TraceCategory, TraceEvent};
 use crate::ids::PokemonId;
 use crate::state::RandomRequestKind;
+
+use super::BattleEngine;
 
 impl BattleEngine {
     /// Fastest first — slowest first under Trick Room: Showdown's `insertChoice` refreshes each
@@ -35,7 +36,7 @@ impl BattleEngine {
             .map(|(id, speed)| (id, speed, 0))
             .collect();
         // The ties are listed for the trace alone (DESIGN.md §47.5 item 5).
-        let listed = self.trace.keeps(crate::engine::TraceCategory::Check);
+        let listed = self.trace.keeps(TraceCategory::Check);
         let mut tied = Vec::new();
         for index in 0..entries.len() {
             let speed = entries[index].1;
@@ -51,8 +52,7 @@ impl BattleEngine {
             }
         }
         if !tied.is_empty() {
-            self.trace
-                .push_with(crate::engine::TraceCategory::Check, || traced(tied));
+            self.trace.push_with(TraceCategory::Check, || traced(tied));
         }
         entries.sort_by_key(|entry| std::cmp::Reverse((entry.1, entry.2)));
         entries.into_iter().map(|entry| entry.0).collect()

@@ -2,13 +2,19 @@
 //! break, and the priority the guards read.
 
 use crate::dex::{MoveCategory, ResolvedMove};
+use crate::effects::moves;
+use crate::engine;
 use crate::engine::context::{BattleContext, EffectSource};
 use crate::engine::damage::HitBlockReason;
 use crate::engine::move_pipeline::outcome::HitOutcome;
 use crate::engine::move_pipeline::pipeline::MovePipeline;
 use crate::engine::trace::TraceEvent;
-use crate::ids::{PokemonId, SideId};
-use crate::state::{SideConditionKind, VolatileConditionKind};
+use crate::engine::{context, environment, stats, two_turn};
+use crate::ids::{AbilityId, MoveId, PokemonId, SideId};
+use crate::rules::TargetPattern;
+use crate::state::{
+    CallSource, CallTarget, ProtectKind, SideConditionKind, TerrainKind, VolatileConditionKind,
+};
 
 use super::effectiveness;
 
@@ -40,7 +46,7 @@ impl MovePipeline<'_> {
         // A protection that stops a contact move costs the attacker something (King's Shield,
         // Spiky Shield …), after its `-activate`.
         if reason == HitBlockReason::Protect
-            && crate::engine::move_makes_contact(self.state, self.rules, actor, move_def)
+            && engine::move_makes_contact(self.state, self.rules, actor, move_def)
         {
             let outcome = self.block(actor, target, move_def.id, reason);
             if let Some(kind) = self
@@ -49,7 +55,7 @@ impl MovePipeline<'_> {
                 .and_then(|pokemon| pokemon.volatiles.protect_kind())
             {
                 let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-                crate::effects::moves::punish_contact(&mut ctx, kind, actor, target);
+                moves::punish_contact(&mut ctx, kind, actor, target);
             }
             return Err(outcome);
         }
@@ -57,8 +63,7 @@ impl MovePipeline<'_> {
         // took says only that, one that did not is `-immune` (R-M11-293).
         let mut shown = true;
         if let HitBlockReason::Ability(ability) = reason
-            && let Some(absorb) =
-                crate::engine::ability_behavior(self.rules, ability).absorb_reaction
+            && let Some(absorb) = engine::ability_behavior(self.rules, ability).absorb_reaction
         {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             shown = !absorb(&mut ctx, target);
@@ -85,7 +90,7 @@ impl MovePipeline<'_> {
             && self
                 .state
                 .pokemon(target)
-                .is_some_and(|holder| crate::engine::two_turn::hiding(holder).is_some())
+                .is_some_and(|holder| two_turn::hiding(holder).is_some())
         {
             return false;
         }
@@ -121,7 +126,7 @@ impl MovePipeline<'_> {
                 .position(side, 0)
                 .and_then(|first| self.state.pokemon_at_position(first, &self.rules.topology))
                 .and_then(|first| self.state.pokemon(first))
-                .is_some_and(|first| crate::engine::two_turn::hiding(first).is_some())
+                .is_some_and(|first| two_turn::hiding(first).is_some())
         {
             return None;
         }
@@ -142,7 +147,7 @@ impl MovePipeline<'_> {
                 Some((
                     pokemon.id(),
                     coat,
-                    crate::engine::stats::handler_speed(self.state, pokemon.id()),
+                    stats::handler_speed(self.state, pokemon.id()),
                 ))
             })
             .collect();
@@ -165,7 +170,7 @@ impl MovePipeline<'_> {
         if holder.volatiles.contains(VolatileConditionKind::MagicCoat) {
             Some(true)
         } else {
-            crate::engine::ability_handler(self.state, self.rules, holder, |b| b.magic_bounce)
+            engine::ability_handler(self.state, self.rules, holder, |b| b.magic_bounce)
                 .then_some(false)
         }
     }
@@ -187,9 +192,8 @@ impl MovePipeline<'_> {
                 .state
                 .pokemon(reflector)
                 .is_some_and(|holder| holder.volatiles.magic_coat_prankster());
-        let ability = crate::engine::raw_ability(
-            self.state.pokemon(reflector).expect("the reflector stands"),
-        );
+        let ability =
+            engine::raw_ability(self.state.pokemon(reflector).expect("the reflector stands"));
         // Gen 3-4 (the gen4 mod's `onTryHit`): reflecting ends the coat at once; Gen 5+ leave it
         // until the end of the turn. It ends unannounced (`removeVolatile`, no `-end`): the
         // observers still see the coat on until the turn is over (R-M11-27).
@@ -198,13 +202,13 @@ impl MovePipeline<'_> {
                 .end_volatile_unseen(reflector, VolatileConditionKind::MagicCoat);
         }
         if coat {
-            crate::engine::context::takes_over_under_pressure(
+            context::takes_over_under_pressure(
                 self.state,
                 self.rules,
                 self.trace,
                 reflector,
                 actor,
-                crate::ids::MoveId::MAGIC_COAT,
+                MoveId::MAGIC_COAT,
             );
         }
         self.trace.push(TraceEvent::MoveReflected {
@@ -222,14 +226,14 @@ impl MovePipeline<'_> {
             },
         });
         let source = if coat {
-            crate::state::CallSource::Move(crate::ids::MoveId::MAGIC_COAT)
+            CallSource::Move(MoveId::MAGIC_COAT)
         } else {
-            crate::state::CallSource::Ability(crate::ids::AbilityId::MAGIC_BOUNCE)
+            CallSource::Ability(AbilityId::MAGIC_BOUNCE)
         };
         BattleContext::new(self.state, self.rules, self.trace).call_move(
             reflector,
             move_def.id,
-            crate::state::CallTarget::Pokemon(actor),
+            CallTarget::Pokemon(actor),
             source,
         );
         if let Some(call) = &mut self.state.pending_call {
@@ -246,14 +250,14 @@ impl MovePipeline<'_> {
         &mut self,
         actor: PokemonId,
         target: PokemonId,
-        move_id: crate::ids::MoveId,
+        move_id: MoveId,
     ) {
         let gen6 = self.rules.conditions.broken_protection_gen6;
         let max_guard = self
             .state
             .pokemon(target)
             .and_then(|pokemon| pokemon.volatiles.protect_kind())
-            == Some(crate::state::ProtectKind::MaxGuard);
+            == Some(ProtectKind::MaxGuard);
         let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
         let mut broke = !max_guard && ctx.end_volatile(target, VolatileConditionKind::Protect);
         let target_side = ctx.side_of(target);
@@ -342,12 +346,12 @@ impl MovePipeline<'_> {
         // Psychic Terrain (`onTryHit`, priority 4): a move with raised priority does not reach a
         // grounded foe that is not semi-invulnerable (Gen 6+ priority: the one the action was
         // ordered with).
-        if self.state.field.terrain.map(|t| t.kind) == Some(crate::state::TerrainKind::Psychic)
+        if self.state.field.terrain.map(|t| t.kind) == Some(TerrainKind::Psychic)
             && let (Some(user), Some(defender)) =
                 (self.state.pokemon(actor), self.state.pokemon(target))
             && user.side != defender.side
-            && crate::engine::environment::grounded(self.state, self.rules, defender)
-            && crate::engine::two_turn::hiding(defender).is_none()
+            && environment::grounded(self.state, self.rules, defender)
+            && two_turn::hiding(defender).is_none()
             && self.move_priority(move_def) > 0
         {
             return Some(HitBlockReason::PsychicTerrain);
@@ -361,7 +365,7 @@ impl MovePipeline<'_> {
         {
             // Max Guard (DESIGN.md §44.5): every move but its own list — Z-Moves and Max Moves
             // included, whatever their flags.
-            if kind == crate::state::ProtectKind::MaxGuard {
+            if kind == ProtectKind::MaxGuard {
                 if !effectiveness::max_guard_bypasses(move_def.id) {
                     return Some(HitBlockReason::Protect);
                 }
@@ -380,7 +384,7 @@ impl MovePipeline<'_> {
         if let Some(side) = self.state.pokemon(target).map(|p| p.side) {
             let conditions = &self.state.side(side).conditions;
             if move_def.category == MoveCategory::Status
-                && move_def.target != crate::rules::TargetPattern::UserAndAllies
+                && move_def.target != TargetPattern::UserAndAllies
                 && conditions.contains(SideConditionKind::CraftyShield)
             {
                 return Some(HitBlockReason::CraftyShield);
@@ -406,7 +410,7 @@ impl MovePipeline<'_> {
         // Sturdy (Showdown `onTryHit`): one-hit KO moves do not affect the holder.
         if move_def.ohko.is_some()
             && let Some(ability) = self.state.pokemon(target).and_then(|p| {
-                crate::engine::ability_running_with(self.state, self.rules, p, |b| b.ohko_immune)
+                engine::ability_running_with(self.state, self.rules, p, |b| b.ohko_immune)
             })
         {
             return Some(HitBlockReason::Ability(ability));
@@ -418,18 +422,18 @@ impl MovePipeline<'_> {
         // in first, R-M11-204). The Grass type's powder immunity is the TryImmunity step's, after
         // the abilities (`powder_immunity_step`).
         let powder = if move_def.flags.powder && target != actor {
-            crate::engine::powder_holds(self.state, self.rules, target)
+            engine::powder_holds(self.state, self.rules, target)
         } else {
             None
         };
         match powder {
             Some(EffectSource::Ability { ability, .. }) => Some(HitBlockReason::Ability(ability)),
             Some(EffectSource::Item { item, .. }) => Some(
-                crate::engine::ability_try_hit(self.state, self.rules, actor, target, move_def)
+                engine::ability_try_hit(self.state, self.rules, actor, target, move_def)
                     .unwrap_or(HitBlockReason::Item(item)),
             ),
             Some(_) => Some(HitBlockReason::Powder),
-            None => crate::engine::holders_try_hit(self.state, self.rules, actor, target, move_def),
+            None => engine::holders_try_hit(self.state, self.rules, actor, target, move_def),
         }
     }
 }

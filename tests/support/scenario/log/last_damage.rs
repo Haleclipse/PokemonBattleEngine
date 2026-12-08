@@ -1,10 +1,11 @@
 //! Gen 1's `lastDamage`: whether a later boundary reads it, and the other roll sets that leave
 //! another one.
 
-use pokemon_battle_engine::BattleEngine;
+use pokemon_battle_engine::dex::FixedDamage;
 use pokemon_battle_engine::engine::{BattleSnapshot, TraceEvent};
 use pokemon_battle_engine::ids::PokemonId;
 use pokemon_battle_engine::state::{BattleState, RandomOverride, RandomRequestKind};
+use pokemon_battle_engine::{BattleEngine, engine};
 use serde_json::Value;
 
 use crate::support::scenario::model::Compiled;
@@ -77,16 +78,17 @@ pub(in crate::support::scenario) fn other_last_damages(
         .iter()
         .find_map(|event| match event {
             TraceEvent::MoveUsed { actor, move_id, .. }
-                if compiled.dex.move_by_id(*move_id).is_some_and(|m| {
-                    m.fixed_damage == Some(pokemon_battle_engine::dex::FixedDamage::Psywave)
-                }) =>
+                if compiled
+                    .dex
+                    .move_by_id(*move_id)
+                    .is_some_and(|m| m.fixed_damage == Some(FixedDamage::Psywave)) =>
             {
                 before.state.pokemon(*actor).map(|pokemon| pokemon.level)
             }
             _ => None,
         });
     let (min, max) = psywave_level.map_or((damage.random_min, damage.random_max), |level| {
-        pokemon_battle_engine::engine::psywave_range(&compiled.rules, level)
+        engine::psywave_range(&compiled.rules, level)
     });
     let mut values = vec![chosen.state().last_damage];
     let mut found = Vec::new();

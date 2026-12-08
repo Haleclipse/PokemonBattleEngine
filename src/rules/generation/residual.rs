@@ -1,6 +1,7 @@
 //! A generation's end-of-turn order (`ResidualRules`).
 
 use crate::spec::Generation;
+use crate::state::{FieldConditionKind, SideConditionKind};
 
 /// Which residual (end-of-turn) effects the engine schedules, in Showdown's `onResidualOrder`
 /// / `onResidualSubOrder` terms (ROADMAP §7.3).
@@ -133,8 +134,8 @@ pub enum ResidualKind {
 /// with `getKey = 'duration'`: a handler for its `duration` alone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DurationEffect {
-    Side(crate::state::SideConditionKind),
-    Field(crate::state::FieldConditionKind),
+    Side(SideConditionKind),
+    Field(FieldConditionKind),
     Terrain,
 }
 
@@ -220,12 +221,12 @@ const MODERN_DURATION_ORDER: &[(DurationEffect, u8, u8)] = {
 /// `tailwind_ticks_first`).
 const GEN4_DURATION_ORDER: &[(DurationEffect, u8, u8)] = &[
     (
-        DurationEffect::Field(crate::state::FieldConditionKind::Gravity),
+        DurationEffect::Field(FieldConditionKind::Gravity),
         9,
         UNORDERED_FIELD_SUB_ORDER,
     ),
     (
-        DurationEffect::Field(crate::state::FieldConditionKind::TrickRoom),
+        DurationEffect::Field(FieldConditionKind::TrickRoom),
         13,
         UNORDERED_FIELD_SUB_ORDER,
     ),
@@ -234,17 +235,17 @@ const GEN4_DURATION_ORDER: &[(DurationEffect, u8, u8)] = &[
 /// Gen 2 (Showdown gen2 mod): Safeguard 8, Reflect and Light Screen 9, none with a sub-order.
 const GEN2_DURATION_ORDER: &[(DurationEffect, u8, u8)] = &[
     (
-        DurationEffect::Side(crate::state::SideConditionKind::Safeguard),
+        DurationEffect::Side(SideConditionKind::Safeguard),
         8,
         UNORDERED_SIDE_SUB_ORDER,
     ),
     (
-        DurationEffect::Side(crate::state::SideConditionKind::Reflect),
+        DurationEffect::Side(SideConditionKind::Reflect),
         9,
         UNORDERED_SIDE_SUB_ORDER,
     ),
     (
-        DurationEffect::Side(crate::state::SideConditionKind::LightScreen),
+        DurationEffect::Side(SideConditionKind::LightScreen),
         9,
         UNORDERED_SIDE_SUB_ORDER,
     ),

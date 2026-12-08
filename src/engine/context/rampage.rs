@@ -1,12 +1,12 @@
 //! `BattleContext`'s side of Thrash and its kind (Showdown `lockedmove`, DESIGN.md §15.12): the
 //! lock as it starts or goes on, and its end with the user's confusion.
 
+use crate::engine::TraceEvent;
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::RampageCounter;
-use crate::state::{RampageState, RandomRequestKind, VolatileConditionKind};
+use crate::state::{RampageState, RandomRequestKind, SideConditionKind, VolatileConditionKind};
 
 use super::BattleContext;
-use crate::engine::TraceEvent;
 
 /// Showdown `this.random(2, 4)`: the lock's length (Gen 1 uses, Gen 3-4 turns, Gen 5+ hidden
 /// length).
@@ -114,7 +114,7 @@ impl<'a> BattleContext<'a> {
                 self.state
                     .side(pokemon.side)
                     .conditions
-                    .contains(crate::state::SideConditionKind::Safeguard)
+                    .contains(SideConditionKind::Safeguard)
             });
             if safeguarded {
                 return;

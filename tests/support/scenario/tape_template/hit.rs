@@ -1,12 +1,15 @@
 //! One hit (`plan_hit`) and its secondaries (`plan_secondary`).
 
 use pokemon_battle_engine::dex::{
-    MultiHit, ResolvedMove, SecondaryEffect, SecondaryEffectSpec, SecondaryTarget, SecondaryTrigger,
+    FixedDamage, MultiHit, ResolvedMove, SecondaryEffect, SecondaryEffectSpec, SecondaryTarget,
+    SecondaryTrigger,
 };
-use pokemon_battle_engine::ids::PokemonId;
+use pokemon_battle_engine::engine;
+use pokemon_battle_engine::engine::SecondaryRoll;
+use pokemon_battle_engine::ids::{AbilityId, ItemId, PokemonId};
 use pokemon_battle_engine::spec::Generation;
 use pokemon_battle_engine::state::{
-    NonVolatileStatus, RandomOverride, RandomRequestKind, VolatileConditionKind,
+    NonVolatileStatus, RandomOverride, RandomRequestKind, Stat, VolatileConditionKind,
 };
 
 use crate::support::scenario::model::Who;
@@ -149,11 +152,11 @@ pub(super) fn plan_hit(
             staged.push_roll(damage_stage);
         }
     } else if move_def.fixed_damage
-                    == Some(pokemon_battle_engine::dex::FixedDamage::Psywave)
+                    == Some(FixedDamage::Psywave)
                     && let Some(id) = *target
                     // A range of one value asks the engine nothing: a level 1 user's Gen 2
                     // `random(1, 1)` (R-M11-182).
-                    && let (min, max) = pokemon_battle_engine::engine::psywave_range(
+                    && let (min, max) = engine::psywave_range(
                         rules,
                         state.pokemon(actor).map_or(1, |p| p.level),
                     )
@@ -198,8 +201,7 @@ pub(super) fn plan_hit(
     // elsewhere only a hit that would knock the holder out rolls: one it held or
     // one that left it fainted.
     if let (Some(id), Some(i)) = (*target, index)
-        && pokemon_battle_engine::engine::held_item_id(state, rules, id)
-            == Some(pokemon_battle_engine::ids::ItemId::FOCUS_BAND)
+        && engine::held_item_id(state, rules, id) == Some(ItemId::FOCUS_BAND)
     {
         let held = oracle
             .focus_band_held
@@ -367,14 +369,11 @@ pub(super) fn plan_hit(
     // ability, whose own contact reaction answers the later hits (R-M9-35).
     let contact_reaction = match oracle.ability_taken_after {
         Some(after) if oracle.ability_traded && hit >= after => {
-            pokemon_battle_engine::engine::move_makes_contact(state, rules, actor, move_def)
+            engine::move_makes_contact(state, rules, actor, move_def)
                 && state.pokemon(actor).is_some_and(|user| {
-                    pokemon_battle_engine::engine::ability_behavior(
-                        rules,
-                        pokemon_battle_engine::engine::raw_ability(user),
-                    )
-                    .contact_status
-                    .is_some()
+                    engine::ability_behavior(rules, engine::raw_ability(user))
+                        .contact_status
+                        .is_some()
                 })
         }
         _ => contact_reaction,
@@ -522,13 +521,7 @@ fn plan_secondary(
     // A hit on a Substitute rolls nothing for the target behind it.
     if came_to_nothing
         || (behind_substitute && secondary.target == SecondaryTarget::Target && !past_the_doll)
-        || pokemon_battle_engine::engine::secondary_withheld(
-            rules,
-            move_def,
-            hit_number as u8,
-            planned as u8,
-            secondary,
-        )
+        || engine::secondary_withheld(rules, move_def, hit_number as u8, planned as u8, secondary)
     {
         return;
     }
@@ -568,8 +561,7 @@ fn plan_secondary(
             // The target's Contrary as the move meets it: a Mold Breaker
             // user's move ignores it (`ability_running` in the move, R-M10-57).
             let contrary = in_move.pokemon(*id).is_some_and(|pokemon| {
-                pokemon_battle_engine::engine::ability_running(in_move, rules, pokemon)
-                    == Some(pokemon_battle_engine::ids::AbilityId::CONTRARY)
+                engine::ability_running(in_move, rules, pokemon) == Some(AbilityId::CONTRARY)
             });
             oracle.secondary_on.iter().any(|(who, label, hits)| {
                 who_to_id(state, who) == Some(*id)
@@ -645,9 +637,8 @@ fn plan_secondary(
                 if pokemon.status.is_some() {
                     return Some(0);
                 }
-                pool.iter().position(|status| {
-                    pokemon_battle_engine::engine::status_type_immune(state, rules, *id, *status)
-                })
+                pool.iter()
+                    .position(|status| engine::status_type_immune(state, rules, *id, *status))
             };
             Some((shown.or_else(refused).unwrap_or(0) as u16, pool, shown))
         }
@@ -662,9 +653,7 @@ fn plan_secondary(
             RandomOverride::range(RandomRequestKind::Sample, pick),
         );
     }
-    let roll = pokemon_battle_engine::engine::secondary_roll(
-        in_move, rules, actor, affected, move_def, secondary,
-    );
+    let roll = engine::secondary_roll(in_move, rules, actor, affected, move_def, secondary);
     // A roll the next secondaries share (Silver Wind's five boosts) landed if
     // any of them shows: a stat already at +6 shows nothing.
     let group_landed = landed
@@ -687,7 +676,7 @@ fn plan_secondary(
                     _ => false,
                 }));
     if !secondary.shares_roll
-        && let pokemon_battle_engine::engine::SecondaryRoll::Chance(..) = roll
+        && let SecondaryRoll::Chance(..) = roll
     {
         staged.push(
             Stage::Effect,
@@ -697,7 +686,7 @@ fn plan_secondary(
     if let Some((pick, pool, shown)) = random_pick {
         // Otherwise the draw follows a chance that succeeded.
         if !move_def.behavior.status_pick_before_chance
-            && (landed || roll == pokemon_battle_engine::engine::SecondaryRoll::Certain)
+            && (landed || roll == SecondaryRoll::Certain)
         {
             staged.push(
                 Stage::Effect,
@@ -741,7 +730,7 @@ fn plan_secondary(
     // only the holder's (a confusion berry the poison fed it rolls its own,
     // R-M9-35).
     if landed
-        && pokemon_battle_engine::engine::poison_puppeteer_confuses(state, rules, actor)
+        && engine::poison_puppeteer_confuses(state, rules, actor)
         && matches!(
             secondary.effect,
             SecondaryEffect::Status(NonVolatileStatus::Poison | NonVolatileStatus::Toxic)
@@ -778,9 +767,8 @@ fn plan_secondary(
             .damages
             .iter()
             .any(|(who, hp)| *hp == 0 && target.is_some_and(|id| who_to_id(state, who) == Some(id)))
-        && pokemon_battle_engine::engine::secondary_roll(
-            in_move, rules, actor, affected, move_def, secondary,
-        ) == pokemon_battle_engine::engine::SecondaryRoll::Certain
+        && engine::secondary_roll(in_move, rules, actor, affected, move_def, secondary)
+            == SecondaryRoll::Certain
     {
         // A certain confusion the knock-out kept off (Dynamic Punch): a
         // smaller damage roll the search tries leaves the target standing and
@@ -820,8 +808,7 @@ fn plan_secondary(
             .any(|(_, kind)| kind == "start:partiallytrapped")
     };
     // A trapper holding Grip Claw rolls no duration (its fixed turns).
-    let grip_claw = pokemon_battle_engine::engine::held_item_id(state, rules, actor)
-        == Some(pokemon_battle_engine::ids::ItemId::GRIP_CLAW);
+    let grip_claw = engine::held_item_id(state, rules, actor) == Some(ItemId::GRIP_CLAW);
     if binds
         && bound
         && !grip_claw
@@ -847,10 +834,7 @@ fn plan_secondary(
 
 /// Whether an effect label shows `stat` changed, in either direction (Contrary turns a boost
 /// into a drop): `boost:spd`, `unboost:spd`.
-pub(in crate::support::scenario) fn stat_changed(
-    label: &str,
-    stat: pokemon_battle_engine::state::Stat,
-) -> bool {
+pub(in crate::support::scenario) fn stat_changed(label: &str, stat: Stat) -> bool {
     use pokemon_battle_engine::state::Stat;
     let id = match stat {
         Stat::Attack => "atk",

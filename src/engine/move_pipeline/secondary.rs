@@ -1,12 +1,19 @@
 //! Secondary effects (DESIGN.md §21): per-hit and once-per-move secondaries through the same
 //! mutation requests as primaries, and Gen 1's re-applied paralysis / burn stat cuts.
 
-use crate::dex::{ResolvedMove, SecondaryEffect, SecondaryTarget, SecondaryTrigger};
+use crate::dex::{
+    ResolvedMove, SecondaryEffect, SecondaryEffectSpec, SecondaryTarget, SecondaryTrigger,
+};
+use crate::effects::moves;
+use crate::engine;
+use crate::engine::{
+    BattleContext, ConditionApplyError, EffectSource, SecondaryRoll, StatChangeCause,
+    StatChangeRequest, StatChangeResult, StatusApplyResult, TraceEvent,
+};
 use crate::ids::PokemonId;
-use crate::state::{RandomRequestKind, VolatileConditionKind};
+use crate::state::{BattleState, NonVolatileStatus, RandomRequestKind, VolatileConditionKind};
 
 use super::MovePipeline;
-use crate::engine::{BattleContext, EffectSource, TraceEvent};
 
 impl<'a> MovePipeline<'a> {
     /// `move_target`: the Pokémon the move was aimed at (Gen 1's recharge is skipped when it
@@ -20,7 +27,7 @@ impl<'a> MovePipeline<'a> {
         move_def: &ResolvedMove,
         trigger: SecondaryTrigger,
         behind_substitute: bool,
-    ) -> Option<crate::state::NonVolatileStatus> {
+    ) -> Option<NonVolatileStatus> {
         let mut picked = None;
         // One Showdown secondary with several effects rolls once (`shares_roll`).
         let mut previous: Option<bool> = None;
@@ -33,7 +40,7 @@ impl<'a> MovePipeline<'a> {
                 .volatiles
                 .contains(VolatileConditionKind::Substitute)
         });
-        let past_the_doll = |secondary: &crate::dex::SecondaryEffectSpec| {
+        let past_the_doll = |secondary: &SecondaryEffectSpec| {
             self.rules.conditions.confusion_secondary_through_substitute
                 && doll_up
                 && secondary.effect == SecondaryEffect::Volatile(VolatileConditionKind::Confusion)
@@ -44,7 +51,7 @@ impl<'a> MovePipeline<'a> {
                     && secondary.target == SecondaryTarget::Target
                     && !past_the_doll(secondary))
                 && !(trigger == SecondaryTrigger::PerTargetHit
-                    && crate::engine::secondary_withheld(
+                    && engine::secondary_withheld(
                         self.rules,
                         move_def,
                         self.hit,
@@ -59,8 +66,7 @@ impl<'a> MovePipeline<'a> {
             // A random status (Showdown `this.sample`): Gen 2 Tri Attack's `onHit` draws it on
             // every hit before the secondary's chance; otherwise it is drawn once the chance
             // succeeds.
-            let pick = |state: &mut crate::state::BattleState,
-                        pool: [crate::state::NonVolatileStatus; 3]| {
+            let pick = |state: &mut BattleState, pool: [NonVolatileStatus; 3]| {
                 let index = state
                     .rng
                     .range_inclusive_for(RandomRequestKind::Sample, 0, 2);
@@ -78,15 +84,16 @@ impl<'a> MovePipeline<'a> {
 
             let success = match previous.filter(|_| secondary.shares_roll) {
                 Some(shared) => shared,
-                None => match crate::engine::secondary_roll(
+                None => match engine::secondary_roll(
                     self.state, self.rules, actor, affected, move_def, &secondary,
                 ) {
-                    crate::engine::SecondaryRoll::Certain => true,
-                    crate::engine::SecondaryRoll::Skipped => false,
-                    crate::engine::SecondaryRoll::Chance(numerator, denominator) => self
-                        .state
-                        .rng
-                        .roll_ratio_for(RandomRequestKind::Secondary, numerator, denominator),
+                    SecondaryRoll::Certain => true,
+                    SecondaryRoll::Skipped => false,
+                    SecondaryRoll::Chance(numerator, denominator) => self.state.rng.roll_ratio_for(
+                        RandomRequestKind::Secondary,
+                        numerator,
+                        denominator,
+                    ),
                 },
             };
             previous = Some(success);
@@ -132,12 +139,12 @@ impl<'a> MovePipeline<'a> {
                     SecondaryEffect::EerieSpell => ctx.eerie_spell(actor, affected, move_def.id),
                     SecondaryEffect::Status(status) => matches!(
                         ctx.try_set_status(affected, status, source),
-                        crate::engine::StatusApplyResult::Applied { .. }
+                        StatusApplyResult::Applied { .. }
                     ),
                     SecondaryEffect::RandomStatus(_) => random_status.is_some_and(|status| {
                         matches!(
                             ctx.try_set_status(affected, status, source),
-                            crate::engine::StatusApplyResult::Applied { .. }
+                            StatusApplyResult::Applied { .. }
                         )
                     }),
                     SecondaryEffect::Volatile(kind) => {
@@ -171,9 +178,9 @@ impl<'a> MovePipeline<'a> {
                                 VolatileConditionKind::HealBlock => {
                                     let result = ctx.set_heal_block(
                                         affected,
-                                        crate::effects::moves::heal_block_turns(&move_def.behavior),
+                                        moves::heal_block_turns(&move_def.behavior),
                                     );
-                                    if result == Err(crate::engine::ConditionApplyError::Immune) {
+                                    if result == Err(ConditionApplyError::Immune) {
                                         ctx.announce_secondary_volatile_refusal(affected, kind);
                                     }
                                     result.is_ok()
@@ -189,14 +196,14 @@ impl<'a> MovePipeline<'a> {
                     SecondaryEffect::StatStage { stat, delta } => {
                         if affected_alive {
                             matches!(
-                                ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
+                                ctx.try_change_stat_stage(StatChangeRequest {
                                     target: affected,
                                     stat,
                                     stages: delta,
                                     source,
-                                    cause: crate::engine::StatChangeCause::Secondary,
+                                    cause: StatChangeCause::Secondary,
                                 }),
-                                crate::engine::StatChangeResult::Applied { .. }
+                                StatChangeResult::Applied { .. }
                             )
                         } else {
                             false

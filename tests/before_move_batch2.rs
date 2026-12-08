@@ -5,13 +5,12 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
     DexResolver, PokemonSet, PrimaryEffect, ResolvedDex, build_pokemon,
 };
 use pokemon_battle_engine::engine::{
-    ActionChoice, BeforeMoveBlockReason, ChoiceError, EngineStep, MoveFailReason, SideChoice,
-    SlotChoice, TraceEvent,
+    ActionChoice, BattleError, BeforeMoveBlockReason, ChoiceError, EngineStep, MoveFailReason,
+    SideChoice, SlotChoice, TraceEvent,
 };
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
@@ -20,6 +19,7 @@ use pokemon_battle_engine::state::{
     BattleRng, BattleState, PokemonState, RandomOverride, RandomRequestKind, SideState,
     VolatileConditionKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const A: PokemonId = PokemonId(1);
 const B: PokemonId = PokemonId(2);
@@ -106,7 +106,7 @@ impl Arena {
         p1: Action,
         p2: Action,
         tape: Vec<RandomOverride>,
-    ) -> Result<usize, pokemon_battle_engine::engine::BattleError> {
+    ) -> Result<usize, BattleError> {
         let mut snapshot = self.engine.snapshot();
         snapshot.state.rng = BattleRng::with_semantic_tape(1, tape);
         self.engine =
@@ -222,12 +222,10 @@ fn the_recharge_turn_takes_any_declared_move_at_priority_zero_and_traps() {
     arena.turn(Action::Move(0), Action::Move(0), tape);
     assert!(matches!(
         arena.try_turn(Action::Switch(C), Action::Move(0), Vec::new()),
-        Err(pokemon_battle_engine::engine::BattleError::Choice(
-            ChoiceError::Trapped {
-                actor: A,
-                by: VolatileConditionKind::MustRecharge,
-            }
-        ))
+        Err(BattleError::Choice(ChoiceError::Trapped {
+            actor: A,
+            by: VolatileConditionKind::MustRecharge,
+        }))
     ));
     // Quick Attack is off the Choice-locked request, and its +1 would put Snorlax first.
     let start = arena.turn(Action::Move(1), Action::Move(0), Vec::new());
@@ -287,13 +285,11 @@ fn taunt_refuses_status_moves_for_three_turns_and_choice_validation_mirrors_it()
     );
     assert!(matches!(
         arena.try_turn(Action::Move(1), Action::Move(0), hit(100)),
-        Err(pokemon_battle_engine::engine::BattleError::Choice(
-            ChoiceError::MoveDisabled {
-                actor: B,
-                by: VolatileConditionKind::Taunt,
-                ..
-            }
-        ))
+        Err(BattleError::Choice(ChoiceError::MoveDisabled {
+            actor: B,
+            by: VolatileConditionKind::Taunt,
+            ..
+        }))
     ));
     let mut tape = hit(100);
     tape.extend(hit(100));
@@ -364,13 +360,11 @@ fn encore_locks_the_last_move_and_ends_early_without_pp() {
     )));
     assert!(matches!(
         arena.try_turn(Action::Move(1), Action::Move(1), hit(100)),
-        Err(pokemon_battle_engine::engine::BattleError::Choice(
-            ChoiceError::MoveDisabled {
-                actor: B,
-                by: VolatileConditionKind::Encore,
-                ..
-            }
-        ))
+        Err(BattleError::Choice(ChoiceError::MoveDisabled {
+            actor: B,
+            by: VolatileConditionKind::Encore,
+            ..
+        }))
     ));
     assert_eq!(
         arena
@@ -433,13 +427,11 @@ fn disable_seals_the_last_move_for_four_turns_when_the_target_still_moves() {
     );
     assert!(matches!(
         arena.try_turn(Action::Move(1), Action::Move(0), hit(100)),
-        Err(pokemon_battle_engine::engine::BattleError::Choice(
-            ChoiceError::MoveDisabled {
-                actor: B,
-                by: VolatileConditionKind::Disable,
-                ..
-            }
-        ))
+        Err(BattleError::Choice(ChoiceError::MoveDisabled {
+            actor: B,
+            by: VolatileConditionKind::Disable,
+            ..
+        }))
     ));
     for _ in 0..3 {
         arena.turn(Action::Move(1), Action::Move(1), hit(100));
@@ -477,13 +469,11 @@ fn a_choice_item_locks_the_first_move_until_the_holder_switches_out() {
     );
     assert!(matches!(
         arena.try_turn(Action::Move(1), Action::Move(0), Vec::new()),
-        Err(pokemon_battle_engine::engine::BattleError::Choice(
-            ChoiceError::MoveDisabled {
-                actor: A,
-                by: VolatileConditionKind::ChoiceLock,
-                ..
-            }
-        ))
+        Err(BattleError::Choice(ChoiceError::MoveDisabled {
+            actor: A,
+            by: VolatileConditionKind::ChoiceLock,
+            ..
+        }))
     ));
     arena.turn(Action::Move(0), Action::Move(0), hit(100));
     // Switching out clears the lock; coming back starts fresh.
@@ -519,13 +509,11 @@ fn gorilla_tactics_locks_the_first_move_but_never_struggle() {
     );
     assert!(matches!(
         arena.try_turn(Action::Move(1), Action::Move(0), Vec::new()),
-        Err(pokemon_battle_engine::engine::BattleError::Choice(
-            ChoiceError::MoveDisabled {
-                actor: A,
-                by: VolatileConditionKind::ChoiceLock,
-                ..
-            }
-        ))
+        Err(BattleError::Choice(ChoiceError::MoveDisabled {
+            actor: A,
+            by: VolatileConditionKind::ChoiceLock,
+            ..
+        }))
     ));
     arena.turn(Action::Switch(C), Action::Move(0), Vec::new());
     arena.turn(Action::Switch(A), Action::Move(0), Vec::new());
@@ -600,7 +588,7 @@ fn with_no_move_left_the_action_is_a_typeless_struggle_with_a_quarter_recoil() {
         arena.engine =
             BattleEngine::restore(arena.rules.clone(), arena.dex.clone(), snapshot).unwrap();
     }
-    assert!(pokemon_battle_engine::engine::must_struggle(
+    assert!(engine::must_struggle(
         arena.engine.state(),
         &arena.rules,
         &arena.dex,
@@ -690,11 +678,11 @@ fn gigaton_hammer_is_off_the_request_right_after_it_was_used() {
     arena.turn(Action::Move(0), Action::Move(0), hit(100));
     assert!(matches!(
         arena.try_turn(Action::Move(0), Action::Move(0), Vec::new()),
-        Err(pokemon_battle_engine::engine::BattleError::Choice(
+        Err(BattleError::Choice(
             ChoiceError::MoveUsedTwice { actor: A, move_id }
         )) if move_id == hammer
     ));
-    assert!(!pokemon_battle_engine::engine::must_struggle(
+    assert!(!engine::must_struggle(
         arena.engine.state(),
         &arena.rules,
         &arena.dex,

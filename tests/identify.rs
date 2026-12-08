@@ -9,13 +9,13 @@
 mod support_choices;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
+use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
+use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, SideState, VolatileConditionKind};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const A: PokemonId = PokemonId(1);
 const B: PokemonId = PokemonId(2);
@@ -25,11 +25,7 @@ fn battle(
     generation: Generation,
     moves: &[&str],
     marks: &[VolatileConditionKind],
-) -> (
-    BattleState,
-    Arc<pokemon_battle_engine::rules::ResolvedRules>,
-    Arc<pokemon_battle_engine::dex::ResolvedDex>,
-) {
+) -> (BattleState, Arc<ResolvedRules>, Arc<ResolvedDex>) {
     let rules = Arc::new(
         RulesResolver::resolve(&BattleSpec::new(generation, BattleMode::Singles, "custom"))
             .unwrap(),
@@ -68,7 +64,7 @@ fn accuracy(
     state.pokemon_mut(B).unwrap().stages.evasion = evasion_stage;
     let move_id = state.pokemon(A).unwrap().moves[0].move_id;
     let move_def = dex.move_by_id(move_id).unwrap().clone();
-    pokemon_battle_engine::engine::accuracy_roll(&state, &rules, A, B, &move_def)
+    engine::accuracy_roll(&state, &rules, A, B, &move_def)
 }
 
 const FORESIGHT: &[VolatileConditionKind] = &[VolatileConditionKind::Foresight];

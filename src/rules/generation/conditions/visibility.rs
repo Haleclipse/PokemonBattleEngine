@@ -1,11 +1,12 @@
 //! Which volatile conditions a generation shows its observers, and when.
 
 use crate::spec::Generation;
+use crate::state::VolatileVisibility;
 
 /// Which volatiles the observers see start and go (DESIGN.md §47.0 item 13, R-M10-26): Showdown's
 /// lines (`-start`, `-singleturn`, `-singlemove`, `-mustrecharge` … and their ends), as
 /// @pkmn/client reads them.
-pub(super) fn volatile_visibility(generation: Generation) -> crate::state::VolatileVisibility {
+pub(super) fn volatile_visibility(generation: Generation) -> VolatileVisibility {
     use crate::state::{VolatileConditionKind as V, VolatileSet};
     // The battle's own counters, marks and locks, and what shows itself otherwise (a forme, an
     // ability's line, a `-prepare`, Lock-On's and Sky Drop's `-activate`).
@@ -70,7 +71,7 @@ pub(super) fn volatile_visibility(generation: Generation) -> crate::state::Volat
     // `trapped` has no `onEnd`: its trapper leaving frees it without a word.
     let mut ending_unseen: VolatileSet = single_move.into_iter().collect();
     ending_unseen.insert(V::Trapped);
-    crate::state::VolatileVisibility {
+    VolatileVisibility {
         unseen,
         ending_unseen,
         until_it_acts,

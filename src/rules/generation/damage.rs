@@ -1,5 +1,7 @@
 //! A generation's damage formula and its modifiers (`DamageRules`).
 
+use crate::rules::cartridge_damage::{GEN3_CARTRIDGE, GEN4_CARTRIDGE};
+use crate::rules::{CartridgeProfile, MetronomeRules};
 use crate::spec::Generation;
 
 use super::fraction::Fraction;
@@ -56,7 +58,7 @@ pub enum DamageAlgorithm {
     /// doubling, Charge and Helping Hand after the critical hit, Gen 4's Life Orb in the second
     /// phase, a dual type's multipliers one by one in the type chart's order, Gen 4's resist
     /// berry last.
-    Cartridge(&'static crate::rules::CartridgeProfile),
+    Cartridge(&'static CartridgeProfile),
     Modern,
 }
 
@@ -193,7 +195,7 @@ pub struct DamageRules {
     pub gem_boost: u32,
     pub gem_boost_priority: i16,
     /// The Metronome item's count and boost (Gen 4 the cartridge's, Gen 5+ Showdown's).
-    pub metronome: crate::rules::MetronomeRules,
+    pub metronome: MetronomeRules,
     /// Gen 2: a species' own critical-hit item (Stick, Lucky Punch) sets the stage to +2 whatever
     /// else there is (the gen2 mod's `onModifyCritRatio` returns 3 at priority −1); from Gen 3
     /// it adds 2.
@@ -370,12 +372,8 @@ pub(super) fn resolve(generation: Generation) -> DamageRules {
         algorithm: match generation {
             Generation::Gen1 => DamageAlgorithm::Gen1Legacy,
             Generation::Gen2 => DamageAlgorithm::Gen2,
-            Generation::Gen3 => {
-                DamageAlgorithm::Cartridge(&crate::rules::cartridge_damage::GEN3_CARTRIDGE)
-            }
-            Generation::Gen4 => {
-                DamageAlgorithm::Cartridge(&crate::rules::cartridge_damage::GEN4_CARTRIDGE)
-            }
+            Generation::Gen3 => DamageAlgorithm::Cartridge(&GEN3_CARTRIDGE),
+            Generation::Gen4 => DamageAlgorithm::Cartridge(&GEN4_CARTRIDGE),
             _ => DamageAlgorithm::Modern,
         },
         modifier_order: match generation {
@@ -448,7 +446,7 @@ pub(super) fn resolve(generation: Generation) -> DamageRules {
         } else {
             14
         },
-        metronome: crate::rules::MetronomeRules::for_generation(generation),
+        metronome: MetronomeRules::for_generation(generation),
         zero_formula_power_does_nothing: generation == Generation::Gen2,
         psywave: match generation {
             Generation::Gen1 => PsywaveDamage::Gen1,

@@ -2,7 +2,8 @@
 
 use crate::dex::ResolvedDex;
 use crate::ids::{MoveSlot, PokemonId, PositionId, SideId};
-use crate::rules::{DeclaredTarget, ResolvedRules};
+use crate::inline_vec::InlineVec;
+use crate::rules::{DeclaredTarget, MAX_POSITIONS, ResolvedRules, TargetPattern};
 use crate::state::BattleState;
 
 use super::options::{SlotCheck, Trapped};
@@ -22,7 +23,7 @@ pub struct LegalActions {
 }
 
 /// The most Pokémon a side has on the field (a triple battle's three).
-const MAX_ACTORS: usize = crate::rules::MAX_POSITIONS / 2;
+const MAX_ACTORS: usize = MAX_POSITIONS / 2;
 
 impl LegalActions {
     /// The side's Pokémon on the field, in position order.
@@ -87,8 +88,7 @@ pub fn legal_actions(
 }
 
 /// The actors a request found must Struggle (`must_struggle`).
-pub(crate) type Struggling =
-    crate::inline_vec::InlineVec<PokemonId, { crate::rules::MAX_POSITIONS }>;
+pub(crate) type Struggling = InlineVec<PokemonId, { MAX_POSITIONS }>;
 
 /// `legal_actions`, with the actors it found must Struggle: the engine keeps them with the
 /// request, for the turn the choices start (`BattleEngine::known_struggling`, DESIGN.md §48.5
@@ -122,7 +122,7 @@ pub(crate) fn legal_actions_struggling(
             let free = validate::chooses_its_move_with(state, rules, actor, struggling);
             let mut move_targets = [0u8; 4];
             // The targets a pattern accepts, worked out once for the actor's slots that share it.
-            let mut by_pattern: [Option<(crate::rules::TargetPattern, u8)>; 4] = [None; 4];
+            let mut by_pattern: [Option<(TargetPattern, u8)>; 4] = [None; 4];
             for (index, _) in pokemon.move_slots().iter().enumerate().take(4) {
                 let Some(slot) = u8::try_from(index).ok().and_then(MoveSlot::new) else {
                     continue;

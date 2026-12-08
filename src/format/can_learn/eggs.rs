@@ -2,7 +2,8 @@
 //! from.
 
 use crate::data;
-use crate::format::legality::SpeciesFacts;
+use crate::format::learnset::Learnsets;
+use crate::format::legality::{LegalityData, SpeciesFacts};
 use crate::format::sources::{EggLimit, Sources, Tri};
 use crate::format::validate::TeamValidator;
 
@@ -11,12 +12,7 @@ use super::js;
 impl<'d> TeamValidator<'d> {
     /// The dex Gen 1's eggs come from (`dex.mod('gen2')`), else the format's: its species and its
     /// learnsets.
-    fn egg_dex(
-        &self,
-    ) -> (
-        &'d crate::format::legality::LegalityData,
-        crate::format::learnset::Learnsets<'d>,
-    ) {
+    fn egg_dex(&self) -> (&'d LegalityData, Learnsets<'d>) {
         let learnsets = self
             .learnsets
             .expect("the father search reads the learnsets");

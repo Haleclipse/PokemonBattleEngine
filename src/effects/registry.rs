@@ -6,6 +6,8 @@
 
 use std::sync::OnceLock;
 
+use crate::data;
+use crate::dex::PokemonType;
 use crate::ids::{AbilityId, ItemId};
 use crate::spec::Generation;
 
@@ -47,7 +49,7 @@ impl BehaviorRegistry {
     }
 
     fn resolve(generation: Generation) -> Self {
-        let snapshot = crate::data::snapshot(generation);
+        let snapshot = data::snapshot(generation);
         let mut abilities: Vec<(AbilityId, AbilityBehavior)> = snapshot
             .abilities
             .iter()
@@ -85,7 +87,7 @@ impl BehaviorRegistry {
                     && let Some(dex) = snapshot
                         .species
                         .iter()
-                        .find(|species| species.id == crate::data::to_id(holder))
+                        .find(|species| species.id == data::to_id(holder))
                         .and_then(|species| u16::try_from(species.num).ok())
                 {
                     behavior.take_refusal = Some(items::TakeRefusal::MegaStone(dex));
@@ -96,7 +98,7 @@ impl BehaviorRegistry {
                     .other
                     .get("plate")
                     .and_then(serde_json::Value::as_str)
-                    .and_then(crate::dex::PokemonType::from_name);
+                    .and_then(PokemonType::from_name);
                 // Showdown `onMemory` / `onDrive` (the snapshot's `memory` / `drive`): the type
                 // a Memory / Drive gives RKS System and Multi-Attack / Techno Blast
                 // (DESIGN.md §43.4).
@@ -104,12 +106,12 @@ impl BehaviorRegistry {
                     .other
                     .get("memory")
                     .and_then(serde_json::Value::as_str)
-                    .and_then(crate::dex::PokemonType::from_name);
+                    .and_then(PokemonType::from_name);
                 behavior.drive = row
                     .other
                     .get("drive")
                     .and_then(serde_json::Value::as_str)
-                    .and_then(crate::dex::PokemonType::from_name);
+                    .and_then(PokemonType::from_name);
                 behavior.ignores_klutz = flag("ignore_klutz");
                 behavior.is_choice = flag("is_choice");
                 behavior.is_berry = flag("is_berry");
@@ -129,7 +131,7 @@ impl BehaviorRegistry {
                     .or((id == ItemId::FLOWER_SWEET).then_some(10));
                 behavior.natural_gift = row.other.get("natural_gift").and_then(|gift| {
                     Some(items::NaturalGift {
-                        move_type: crate::dex::PokemonType::from_name(gift["type"].as_str()?)?,
+                        move_type: PokemonType::from_name(gift["type"].as_str()?)?,
                         power: u16::try_from(gift["basePower"].as_u64()?).ok()?,
                     })
                 });

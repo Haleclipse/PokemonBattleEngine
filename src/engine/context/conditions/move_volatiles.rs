@@ -1,13 +1,17 @@
 //! The volatiles moves set: flinch, Yawn, Nightmare, Heal Block, Embargo, Gastro Acid,
 //! Attract, Taunt, Encore, Disable, Syrup Bomb, Throat Chop, the markers.
 
+use crate::engine;
 use crate::engine::context::ability_end::AbilityEndCause;
 use crate::engine::context::battle_context::BattleContext;
 use crate::engine::context::effect_source::EffectSource;
 use crate::engine::context::error::ConditionApplyError;
+use crate::engine::protections::Culprit;
 use crate::engine::trace::TraceEvent;
-use crate::ids::{MoveId, PokemonId};
-use crate::state::{RandomRequestKind, TerrainKind, VolatileConditionKind};
+use crate::engine::{DamageAmount, DamageFlags, DamageKind, DamageRequest, protections};
+use crate::ids::{ItemId, MoveId, PokemonId};
+use crate::rules::{DurationAdjust, TimedDuration, TimedVolatileRules};
+use crate::state::{RandomRequestKind, SideConditionKind, TerrainKind, VolatileConditionKind};
 
 /// Yawn's `duration`: the sleep comes at the end of the turn after the one it landed.
 const YAWN_TURNS: u8 = 2;
@@ -84,8 +88,7 @@ impl BattleContext<'_> {
         if self.ability_blocks_volatile(target, VolatileConditionKind::Yawn) {
             return Err(ConditionApplyError::Immune);
         }
-        let culprit =
-            crate::engine::protections::Culprit::by_move(self.state, self.rules, source, target);
+        let culprit = Culprit::by_move(self.state, self.rules, source, target);
         if self.state.field.terrain.map(|t| t.kind) == Some(TerrainKind::Electric)
             && self.terrain_covers(target)
         {
@@ -97,10 +100,10 @@ impl BattleContext<'_> {
             return Err(ConditionApplyError::Immune);
         }
         // Yawn's own: Safeguard says so (`-activate|p|move: Safeguard`, R-M11-284).
-        if crate::engine::protections::safeguard_refuses(self.state, target, culprit) {
+        if protections::safeguard_refuses(self.state, target, culprit) {
             self.trace.push(TraceEvent::SideConditionActivated {
                 pokemon: target,
-                kind: crate::state::SideConditionKind::Safeguard,
+                kind: SideConditionKind::Safeguard,
             });
             return Err(ConditionApplyError::Immune);
         }
@@ -115,7 +118,7 @@ impl BattleContext<'_> {
         let asleep = self
             .state
             .pokemon(target)
-            .is_some_and(|p| crate::engine::counts_as_asleep(self.state, self.rules, p));
+            .is_some_and(|p| engine::counts_as_asleep(self.state, self.rules, p));
         if !asleep {
             return Err(ConditionApplyError::InvalidTarget);
         }
@@ -203,12 +206,7 @@ impl BattleContext<'_> {
         // Its `onStart` refuses a holder of Ability Shield: Gastro Acid's own TryHit has blocked
         // it already, Core Enforcer's hit gets here.
         if self.state.pokemon(target).is_some_and(|pokemon| {
-            crate::engine::has_item(
-                self.state,
-                self.rules,
-                pokemon,
-                crate::ids::ItemId::ABILITY_SHIELD,
-            )
+            engine::has_item(self.state, self.rules, pokemon, ItemId::ABILITY_SHIELD)
         }) {
             return Err(ConditionApplyError::Immune);
         }
@@ -224,7 +222,7 @@ impl BattleContext<'_> {
     /// is past one by turn 1) nor still has to move (`queue.willMove`) — has its ability
     /// suppressed (`gastroacid`), unless it cannot be suppressed.
     pub fn core_enforcer(&mut self, target: PokemonId) {
-        if crate::engine::core_enforcer_suppresses(self.state, self.rules, target) {
+        if engine::core_enforcer_suppresses(self.state, self.rules, target) {
             let _ = self.set_gastro_acid(target);
         }
     }
@@ -252,17 +250,17 @@ impl BattleContext<'_> {
             let Some(max_hp) = self.base_max_hp(ally) else {
                 continue;
             };
-            self.apply_damage(crate::engine::DamageRequest {
+            self.apply_damage(DamageRequest {
                 target: ally,
-                amount: crate::engine::DamageAmount((max_hp / 16).max(1)),
-                kind: crate::engine::DamageKind::Other,
+                amount: DamageAmount((max_hp / 16).max(1)),
+                kind: DamageKind::Other,
                 source: EffectSource::Move {
                     pokemon: user,
-                    move_id: crate::ids::MoveId::FLAME_BURST,
+                    move_id: MoveId::FLAME_BURST,
                 },
-                flags: crate::engine::DamageFlags {
+                flags: DamageFlags {
                     bypass_substitute: true,
-                    ..crate::engine::DamageFlags::default()
+                    ..DamageFlags::default()
                 },
             });
         }
@@ -313,7 +311,7 @@ impl BattleContext<'_> {
         }
         // Destiny Knot (`onAttract`, last in the `Attract` event, before the holder's own
         // infatuation starts): whoever caused it is infatuated with the holder in turn.
-        if crate::engine::item_handler(self.state, self.rules, target, |b| {
+        if engine::item_handler(self.state, self.rules, target, |b| {
             b.reciprocates_infatuation
         }) && self.state.pokemon(source).is_some_and(|p| {
             !p.volatiles.contains(VolatileConditionKind::Attract) && source != target
@@ -458,9 +456,7 @@ impl BattleContext<'_> {
         let mut turns = self.timed_turns(rule, target);
         // `willMove || (moving its own move)`: one turn off, which `timed_turns` already took
         // for a target that still moves (an instructed one does).
-        if moving
-            && rule.adjust == crate::rules::DurationAdjust::MinusIfWillMove
-            && !self.state.will_move(target)
+        if moving && rule.adjust == DurationAdjust::MinusIfWillMove && !self.state.will_move(target)
         {
             turns = turns.saturating_sub(1).max(1);
         }
@@ -511,16 +507,16 @@ impl BattleContext<'_> {
 
     /// A timed volatile's duration: fixed or a `Duration` decision, then the `onStart`
     /// adjustment (DESIGN.md §31.1).
-    fn timed_turns(&mut self, rule: crate::rules::TimedVolatileRules, target: PokemonId) -> u8 {
+    fn timed_turns(&mut self, rule: TimedVolatileRules, target: PokemonId) -> u8 {
         let base = match rule.duration {
-            crate::rules::TimedDuration::Fixed(turns) => i16::from(turns),
-            crate::rules::TimedDuration::Rolled { min, max } => self.state.rng.range_inclusive_for(
+            TimedDuration::Fixed(turns) => i16::from(turns),
+            TimedDuration::Rolled { min, max } => self.state.rng.range_inclusive_for(
                 RandomRequestKind::Duration,
                 u16::from(min),
                 u16::from(max),
             ) as i16,
         };
-        let adjusted = base + crate::engine::duration_adjustment(self.state, rule.adjust, target);
+        let adjusted = base + engine::duration_adjustment(self.state, rule.adjust, target);
         adjusted.clamp(1, i16::from(u8::MAX)) as u8
     }
 }

@@ -5,8 +5,9 @@
 //! Gen 4 Embargo's Griseous Orb, Frisk. A reading of one handler (`item_handler`,
 //! `held_item_with`) asks the item for it first, whether its effects apply only then.
 
-use crate::effects::items::ItemBehavior;
-use crate::ids::{ItemId, PokemonId};
+use crate::effects::BehaviorRegistry;
+use crate::effects::items::{ItemBehavior, NaturalGift};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SpeciesId};
 use crate::rules::ResolvedRules;
 use crate::state::{BattleState, FieldConditionKind, PokemonState, VolatileConditionKind};
 
@@ -78,7 +79,7 @@ pub fn item_handler<T: Handler>(
 
 /// The behavior of no item: no handler at all.
 fn no_item(rules: &ResolvedRules) -> &'static ItemBehavior {
-    crate::effects::BehaviorRegistry::for_generation(rules.generation).no_item()
+    BehaviorRegistry::for_generation(rules.generation).no_item()
 }
 
 /// Showdown `hasItem(item)`: `pokemon` holds `item` and its effects apply. The held item is
@@ -147,7 +148,7 @@ pub(crate) fn fling_item(
         || state.field.contains(FieldConditionKind::MagicRoom)
         || (transfer.fling_klutz_blocks && klutz())
         || (transfer.fling_refuses_multitype
-            && (super::raw_ability(user) == crate::ids::AbilityId::MULTITYPE
+            && (super::raw_ability(user) == AbilityId::MULTITYPE
                 || item == ItemId::GRISEOUS_ORB))
         // Fling's `onPrepareHit` asks the item's `TakeItem` with its own holder as the taker:
         // a Mega Stone its holder Mega Evolves with, a Z-Crystal, Mail stay (DESIGN.md R-M8-89).
@@ -157,7 +158,7 @@ pub(crate) fn fling_item(
             item,
             user.id(),
             user.id(),
-            Some(crate::ids::MoveId::FLING),
+            Some(MoveId::FLING),
         )
     {
         return None;
@@ -172,7 +173,7 @@ pub(crate) fn natural_gift_berry(
     state: &BattleState,
     rules: &ResolvedRules,
     user: &PokemonState,
-) -> Option<(ItemId, crate::effects::items::NaturalGift)> {
+) -> Option<(ItemId, NaturalGift)> {
     let (item, behavior) = held_item_of(state, rules, user)?;
     Some((item, behavior.natural_gift?))
 }
@@ -218,7 +219,7 @@ pub fn item_refuses_take(
     item: ItemId,
     holder: PokemonId,
     taker: PokemonId,
-    move_id: Option<crate::ids::MoveId>,
+    move_id: Option<MoveId>,
 ) -> bool {
     use crate::effects::items::TakeRefusal;
     use crate::ids::MoveId;
@@ -262,7 +263,7 @@ pub fn item_refuses_take(
 
 /// The species Showdown tags `Paradox` (`species.tags`, @pkmn/sim 0.10.11: sixteen of them),
 /// whose Booster Energy cannot be taken. The dex snapshot carries no tags.
-pub const PARADOX_SPECIES: [crate::ids::SpeciesId; 16] = {
+pub const PARADOX_SPECIES: [SpeciesId; 16] = {
     use crate::ids::SpeciesId as S;
     [
         S::GREAT_TUSK,
@@ -286,9 +287,6 @@ pub const PARADOX_SPECIES: [crate::ids::SpeciesId; 16] = {
 
 /// The item's behavior in this battle's generation (DESIGN.md §25.1, §31.2), from the
 /// generation's pre-resolved registry. Every engine lookup of an item goes through here.
-pub fn item_behavior(
-    rules: &crate::rules::ResolvedRules,
-    item: crate::ids::ItemId,
-) -> &'static crate::effects::items::ItemBehavior {
-    crate::effects::BehaviorRegistry::for_generation(rules.generation).item(item)
+pub fn item_behavior(rules: &ResolvedRules, item: ItemId) -> &'static ItemBehavior {
+    BehaviorRegistry::for_generation(rules.generation).item(item)
 }

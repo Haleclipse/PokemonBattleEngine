@@ -4,8 +4,10 @@
 
 use crate::BattleEngine;
 use crate::engine::BattleSnapshot;
+use crate::events::EventMode;
 use crate::format::TeamSet;
 use crate::ids::SideId;
+use crate::spec::BattleMode;
 use crate::state::BattleRng;
 
 use super::format::{OpenTeamSheets, RegisteredTeam, SessionError, SessionFormat, ValidatedTeam};
@@ -167,7 +169,7 @@ pub struct BattleSession<'d> {
     engine: Option<BattleEngine>,
     /// Whether the battle records its public events: kept for the engine the session starts,
     /// which records them from its very start (the preview, the teams, the leads coming in).
-    event_mode: crate::events::EventMode,
+    event_mode: EventMode,
 }
 
 fn index(side: SideId) -> usize {
@@ -197,7 +199,7 @@ impl<'d> BattleSession<'d> {
             sheets_accepted: [false, false],
             rng: BattleRng::new(seed),
             engine: None,
-            event_mode: crate::events::EventMode::Off,
+            event_mode: EventMode::Off,
         }
     }
 
@@ -222,7 +224,7 @@ impl<'d> BattleSession<'d> {
     /// battle the session keeps the mode, and the battle it starts records them from its very
     /// start: the preview, the teams, the leads coming in, which a battle's own switch comes too
     /// late for. A restored session starts with them off, as a restored battle does.
-    pub fn set_event_mode(&mut self, mode: crate::events::EventMode) {
+    pub fn set_event_mode(&mut self, mode: EventMode) {
         self.event_mode = mode;
         if let Some(engine) = &mut self.engine {
             engine.set_event_mode(mode);
@@ -230,7 +232,7 @@ impl<'d> BattleSession<'d> {
     }
 
     /// Whether the battle records its public events (`set_event_mode`).
-    pub fn event_mode(&self) -> crate::events::EventMode {
+    pub fn event_mode(&self) -> EventMode {
         self.event_mode
     }
 
@@ -249,8 +251,8 @@ impl<'d> BattleSession<'d> {
                 sides: pending(&|i| self.choices[i].is_some()),
                 picked: [self.picked(0), self.picked(1)],
                 leads: match self.format.spec.mode {
-                    crate::spec::BattleMode::Singles => 1,
-                    crate::spec::BattleMode::Doubles => 2,
+                    BattleMode::Singles => 1,
+                    BattleMode::Doubles => 2,
                 },
             },
             SessionPhase::InBattle => SessionRequest::Battle,
@@ -508,7 +510,7 @@ impl<'d> BattleSession<'d> {
             sheets_accepted: snapshot.sheets_accepted,
             rng: snapshot.rng,
             engine,
-            event_mode: crate::events::EventMode::Off,
+            event_mode: EventMode::Off,
         })
     }
 }

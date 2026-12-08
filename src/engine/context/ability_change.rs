@@ -3,9 +3,13 @@
 //! Neutralizing Gas clears, or once it has a new one, as the generation has it
 //! (`AbilityChangeRules::start_new`).
 
+use crate::effects::abilities;
+use crate::engine;
 use crate::engine::trace::TraceEvent;
-use crate::ids::{AbilityId, PokemonId};
+use crate::engine::{AbilityChangeLine, stats};
+use crate::ids::{AbilityId, ItemId, PokemonId};
 use crate::rules::StartNewAbility;
+use crate::spec::Generation;
 use crate::state::VolatileConditionKind;
 
 use super::ability_end::AbilityEndCause;
@@ -19,10 +23,10 @@ impl BattleContext<'_> {
         let ability = self
             .state
             .pokemon(pokemon)
-            .and_then(|holder| crate::engine::ability_running(self.state, self.rules, holder));
+            .and_then(|holder| engine::ability_running(self.state, self.rules, holder));
         self.run_start(pokemon, ability);
         if let Some(entry) =
-            ability.and_then(|ability| crate::engine::ability_behavior(self.rules, ability).entry)
+            ability.and_then(|ability| engine::ability_behavior(self.rules, ability).entry)
         {
             entry(self, pokemon);
         }
@@ -34,7 +38,7 @@ impl BattleContext<'_> {
         let ability = self
             .state
             .pokemon(pokemon)
-            .and_then(|holder| crate::engine::ability_active(self.state, self.rules, holder));
+            .and_then(|holder| engine::ability_active(self.state, self.rules, holder));
         self.run_start(pokemon, ability);
     }
 
@@ -44,7 +48,7 @@ impl BattleContext<'_> {
         let Some(ability) = ability else {
             return;
         };
-        let behavior = crate::engine::ability_behavior(self.rules, ability);
+        let behavior = engine::ability_behavior(self.rules, ability);
         // Gorilla Tactics (`onStart`): no lock yet — after Neutralizing Gas, a lock taken before it
         // came holds nothing.
         if behavior.choice_lock
@@ -58,7 +62,7 @@ impl BattleContext<'_> {
         {
             holder.history.announced.push(kind);
         }
-        crate::effects::abilities::switch_in(self, behavior, pokemon);
+        abilities::switch_in(self, behavior, pokemon);
     }
 
     /// Showdown `setAbility(ability, source)`: `holder`'s ability becomes `ability`. The old one
@@ -82,7 +86,7 @@ impl BattleContext<'_> {
         if pokemon.hp == 0 || self.rules.conditions.cant_suppress.contains(&ability) {
             return None;
         }
-        let old = crate::engine::raw_ability(pokemon);
+        let old = engine::raw_ability(pokemon);
         if self.refuses_ability_change(holder, by) {
             return None;
         }
@@ -95,7 +99,7 @@ impl BattleContext<'_> {
             pokemon: holder,
             from: old,
             to: ability,
-            line: crate::engine::AbilityChangeLine::Named { source },
+            line: AbilityChangeLine::Named { source },
         });
         if self.rules.conditions.ability_change.start_new == StartNewAbility::AtOnce {
             self.start_ability(holder);
@@ -117,10 +121,7 @@ impl BattleContext<'_> {
         if user.volatiles.contains(dynamax) || foe.volatiles.contains(dynamax) {
             return false;
         }
-        let (mine, theirs) = (
-            crate::engine::raw_ability(user),
-            crate::engine::raw_ability(foe),
-        );
+        let (mine, theirs) = (engine::raw_ability(user), engine::raw_ability(foe));
         let foes = user.side != foe.side;
         let rules = self.rules.conditions;
         if rules.fail_skill_swap.contains(&mine) || rules.fail_skill_swap.contains(&theirs) {
@@ -141,8 +142,7 @@ impl BattleContext<'_> {
             self.state.restart_ability_state(pokemon);
         }
         // Gen 5+ between foes the line names the two (`battle.skillSwap`).
-        let named = (self.rules.generation >= crate::spec::Generation::Gen5 && foes)
-            .then_some((mine, theirs));
+        let named = (self.rules.generation >= Generation::Gen5 && foes).then_some((mine, theirs));
         self.trace.push(TraceEvent::AbilitiesSwapped {
             source,
             target,
@@ -173,17 +173,16 @@ impl BattleContext<'_> {
         // Gen 4's own Multitype, whose `onSetAbility: false` refuses every change (DESIGN.md
         // §43.4).
         if self.state.pokemon(pokemon).is_some_and(|holder| {
-            crate::engine::ability_behavior(self.rules, crate::engine::raw_ability(holder))
-                .refuses_ability_change
+            engine::ability_behavior(self.rules, engine::raw_ability(holder)).refuses_ability_change
         }) {
             return true;
         }
-        let Some((item, _)) = crate::engine::held_item_with(self.state, self.rules, pokemon, |b| {
+        let Some((item, _)) = engine::held_item_with(self.state, self.rules, pokemon, |b| {
             b.refuses_ability_change
         }) else {
             return false;
         };
-        if item == crate::ids::ItemId::ABILITY_SHIELD {
+        if item == ItemId::ABILITY_SHIELD {
             if let Some((holder, ability)) = by {
                 self.ability_activated(holder, ability);
             }
@@ -199,12 +198,7 @@ impl BattleContext<'_> {
         let mut active: Vec<(PokemonId, u32)> = self
             .active_pokemon()
             .into_iter()
-            .map(|id| {
-                (
-                    id,
-                    crate::engine::stats::action_speed(self.state, self.rules, id, None),
-                )
-            })
+            .map(|id| (id, stats::action_speed(self.state, self.rules, id, None)))
             .collect();
         active.sort_by_key(|(_, speed)| std::cmp::Reverse(*speed));
         for (pokemon, _) in active {
@@ -217,10 +211,8 @@ impl BattleContext<'_> {
     pub(crate) fn announce_if_unannounced(&mut self, pokemon: PokemonId) {
         let unannounced = self.state.pokemon(pokemon).is_some_and(|holder| {
             !holder.is_fainted()
-                && crate::engine::active_ability_handler(self.state, self.rules, holder, |b| {
-                    b.announces
-                })
-                .is_some_and(|kind| !holder.history.announced.contains(&kind))
+                && engine::active_ability_handler(self.state, self.rules, holder, |b| b.announces)
+                    .is_some_and(|kind| !holder.history.announced.contains(&kind))
         });
         if unannounced {
             self.start_ability(pokemon);

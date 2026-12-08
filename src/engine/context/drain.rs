@@ -2,7 +2,8 @@
 //! — Showdown `heal(amount, receiver, drained, effect)`, whose `TryHeal` event also asks the
 //! drained Pokémon's `onSourceTryHeal` (Liquid Ooze).
 
-use crate::engine::{HealRequest, HealResult};
+use crate::engine;
+use crate::engine::{HealRequest, HealResult, damage, stats};
 use crate::ids::{MoveId, PokemonId};
 
 use super::BattleContext;
@@ -47,11 +48,11 @@ impl<'a> BattleContext<'a> {
             ..request
         };
         let heal_block_first = self.heal_refused(request.target, request.source)
-            && crate::engine::stats::handler_speed(self.state, request.target)
-                >= crate::engine::stats::handler_speed(self.state, drained);
-        let handler = self.running_ability(drained).and_then(|ability| {
-            crate::engine::ability_behavior(self.rules, ability).source_try_heal
-        });
+            && stats::handler_speed(self.state, request.target)
+                >= stats::handler_speed(self.state, drained);
+        let handler = self
+            .running_ability(drained)
+            .and_then(|ability| engine::ability_behavior(self.rules, ability).source_try_heal);
         if !heal_block_first
             && let Some(handler) = handler
             && handler(
@@ -73,7 +74,7 @@ impl<'a> BattleContext<'a> {
     /// Strength Sap — the callers): Gen 4 truncates `amount × 1.3`, later generations apply
     /// the 4096-based 5324.
     pub fn big_root(&self, receiver: PokemonId, amount: u16) -> u16 {
-        if !crate::engine::item_handler(self.state, self.rules, receiver, |b| {
+        if !engine::item_handler(self.state, self.rules, receiver, |b| {
             b.boosts_absorbed_heals
         }) {
             return amount;
@@ -81,7 +82,7 @@ impl<'a> BattleContext<'a> {
         let boosted = if self.rules.conditions.big_root_truncates {
             u32::from(amount) * 13 / 10
         } else {
-            crate::engine::damage::showdown_modify(u32::from(amount), 5324)
+            damage::showdown_modify(u32::from(amount), 5324)
         };
         boosted.min(u32::from(u16::MAX)) as u16
     }

@@ -1,10 +1,13 @@
 //! Grounding (DESIGN.md §41.5, K.7b): Smack Down's grounding, Magnet Rise, Telekinesis and Air
 //! Balloon. The reading side is `engine::environment::grounded`.
 
+use crate::dex::PokemonType;
+use crate::engine;
+use crate::engine::{ConditionApplyError, HitBlockReason, TraceEvent};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId, SpeciesId};
+use crate::state::{FieldConditionKind, ItemState, VolatileConditionKind};
+
 use super::BattleContext;
-use crate::engine::{ConditionApplyError, TraceEvent};
-use crate::ids::{MoveId, PokemonId, SpeciesId};
-use crate::state::{FieldConditionKind, VolatileConditionKind};
 
 /// Magnet Rise's `duration`.
 const MAGNET_RISE_TURNS: u8 = 5;
@@ -30,12 +33,7 @@ impl BattleContext<'_> {
         let held_down = pokemon.volatiles.contains(VolatileConditionKind::SmackDown)
             || pokemon.volatiles.contains(VolatileConditionKind::Ingrain);
         let levitating = self.rules.conditions.magnet_rise_fails_with_levitate
-            && crate::engine::has_ability(
-                self.state,
-                self.rules,
-                pokemon,
-                crate::ids::AbilityId::LEVITATE,
-            );
+            && engine::has_ability(self.state, self.rules, pokemon, AbilityId::LEVITATE);
         if held_down || levitating {
             return Err(ConditionApplyError::Immune);
         }
@@ -72,8 +70,8 @@ impl BattleContext<'_> {
             self.move_passes_over(
                 user,
                 target,
-                crate::ids::MoveId::TELEKINESIS,
-                crate::engine::HitBlockReason::MoveImmunity,
+                MoveId::TELEKINESIS,
+                HitBlockReason::MoveImmunity,
             );
             self.fail_quietly();
             return Err(ConditionApplyError::Immune);
@@ -103,19 +101,9 @@ impl BattleContext<'_> {
         let already = pokemon.volatiles.contains(VolatileConditionKind::SmackDown);
         // `hasAbility('levitate')`: a Mold Breaker user's Smack Down still brings it down.
         let mut applies = !already
-            && (crate::engine::has_type(
-                self.state,
-                self.rules,
-                pokemon,
-                crate::dex::PokemonType::Flying,
-            ) || crate::engine::has_ability(
-                self.state,
-                self.rules,
-                pokemon,
-                crate::ids::AbilityId::LEVITATE,
-            ));
-        if crate::engine::held_item_id(self.state, self.rules, target)
-            == Some(crate::ids::ItemId::IRON_BALL)
+            && (engine::has_type(self.state, self.rules, pokemon, PokemonType::Flying)
+                || engine::has_ability(self.state, self.rules, pokemon, AbilityId::LEVITATE));
+        if engine::held_item_id(self.state, self.rules, target) == Some(ItemId::IRON_BALL)
             || pokemon.volatiles.contains(VolatileConditionKind::Ingrain)
             || self.state.field.contains(FieldConditionKind::Gravity)
         {
@@ -160,7 +148,7 @@ impl BattleContext<'_> {
         let Some(item) = pokemon.held_item.take() else {
             return;
         };
-        pokemon.item_state = crate::state::ItemState::default();
+        pokemon.item_state = ItemState::default();
         self.trace.push(TraceEvent::ItemConsumed {
             holder,
             item,

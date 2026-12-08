@@ -1,22 +1,23 @@
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{DexResolver, PokemonType};
+use pokemon_battle_engine::dex::{DexResolver, MoveCategory, PokemonType};
 use pokemon_battle_engine::engine::{
     ActionChoice, BattleInitError, BattleRequest, ChoiceError, EngineStep, ForcedReplacement,
-    ForcedSwitchChoice, ModifierSource, ModifierStage, SideChoice, SlotChoice, StatusBlockReason,
-    TraceEvent,
+    ForcedSwitchChoice, HitBlockReason, ModifierSource, ModifierStage, SideChoice, SlotChoice,
+    StatusBlockReason, TraceEvent,
 };
-use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, PositionId, SideId};
 use pokemon_battle_engine::rules::{
-    FormatRules, ResolvedTarget, RuleError, RulesResolver, TargetPattern,
+    ActionOrderStrategy, DeclaredTarget, FormatRules, Fraction, ResolvedTarget, RuleError,
+    RulesResolver, TargetPattern,
 };
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
-    BattlePhase, BattleState, BattleStats, FieldConditionKind, MoveSlotState, NonVolatileStatus,
-    PokemonState, PokemonTypes, SideConditionKind, SideState, StatusState, TerrainKind,
-    VolatileConditionKind, WeatherKind,
+    BattlePhase, BattleRng, BattleState, BattleStats, FieldConditionKind, MechanicUsage,
+    MoveSlotState, NonVolatileStatus, PokemonState, PokemonTypes, SideConditionKind, SideState,
+    StatusState, TerrainKind, VolatileConditionKind, WeatherKind,
 };
+use pokemon_battle_engine::{BattleEngine, ResolvedRules};
 
 #[test]
 fn singles_and_doubles_are_topology_not_effect_branches() {
@@ -150,11 +151,11 @@ fn resolved_dex_applies_generation_overlays_before_battle() {
     assert!(gen1.ability_by_id(AbilityId::INTIMIDATE).is_none());
     assert_eq!(
         gen1.move_by_id(MoveId::FLAMETHROWER).unwrap().category,
-        pokemon_battle_engine::dex::MoveCategory::Special
+        MoveCategory::Special
     );
     assert_eq!(
         gen1.move_by_id(MoveId::TACKLE).unwrap().category,
-        pokemon_battle_engine::dex::MoveCategory::Physical
+        MoveCategory::Physical
     );
 }
 
@@ -732,7 +733,7 @@ fn ground_immunity_is_a_blocked_hit_not_zero_damage() {
         event,
         TraceEvent::HitBlocked {
             target,
-            reason: pokemon_battle_engine::engine::HitBlockReason::TypeImmunity,
+            reason: HitBlockReason::TypeImmunity,
             ..
         } if *target == defender
     )));
@@ -803,7 +804,7 @@ fn levitate_stops_ground_moves_at_the_type_immunity_step() {
         event,
         TraceEvent::HitBlocked {
             target,
-            reason: pokemon_battle_engine::engine::HitBlockReason::Ability(AbilityId::LEVITATE),
+            reason: HitBlockReason::Ability(AbilityId::LEVITATE),
             ..
         } if *target == defender
     )));
@@ -955,13 +956,13 @@ fn type_chart_and_stab_are_resolved_rules_not_effect_branches() {
         rules
             .type_chart()
             .effectiveness(PokemonType::Ground, PokemonType::Electric),
-        pokemon_battle_engine::rules::Fraction::new(2, 1)
+        Fraction::new(2, 1)
     );
     assert_eq!(
         rules
             .type_chart()
             .effectiveness(PokemonType::Ground, PokemonType::Flying),
-        pokemon_battle_engine::rules::Fraction::ZERO
+        Fraction::ZERO
     );
 }
 
@@ -1032,12 +1033,12 @@ fn type_chart_generation_overlay_is_resolved_before_battle() {
     assert_eq!(
         gen5.type_chart()
             .effectiveness(PokemonType::Ghost, PokemonType::Steel),
-        pokemon_battle_engine::rules::Fraction::new(1, 2),
+        Fraction::new(1, 2),
     );
     assert_eq!(
         gen9.type_chart()
             .effectiveness(PokemonType::Ghost, PokemonType::Steel),
-        pokemon_battle_engine::rules::Fraction::ONE,
+        Fraction::ONE,
     );
 }
 
@@ -1134,7 +1135,7 @@ fn protect_is_a_turn_scoped_volatile_and_blocks_try_hit() {
         event,
         TraceEvent::HitBlocked {
             target,
-            reason: pokemon_battle_engine::engine::HitBlockReason::Protect,
+            reason: HitBlockReason::Protect,
             ..
         } if *target == protector
     )));
@@ -1470,7 +1471,7 @@ fn weather_and_terrain_feed_typed_damage_and_base_power_stages() {
             weather: Some(WeatherKind::Sun),
             modifier,
             ..
-        } if *modifier == pokemon_battle_engine::rules::Fraction::new(3, 2)
+        } if *modifier == Fraction::new(3, 2)
     )));
 
     let electric = PokemonId(11);
@@ -2151,11 +2152,11 @@ fn gen4_tailwind_duration_and_action_order_strategy_are_resolved() {
     assert_eq!(gen4.conditions().tailwind_turns, 3);
     assert_eq!(
         gen7.action_order().strategy,
-        pokemon_battle_engine::rules::ActionOrderStrategy::StaticAtTurnStart
+        ActionOrderStrategy::StaticAtTurnStart
     );
     assert_eq!(
         gen9.action_order().strategy,
-        pokemon_battle_engine::rules::ActionOrderStrategy::RecalculateAfterAction
+        ActionOrderStrategy::RecalculateAfterAction
     );
 }
 
@@ -2177,8 +2178,7 @@ fn engine_step_exposes_awaiting_boundaries() {
 fn snapshot_restore_preserves_dynamic_state_instead_of_reinitializing_it() {
     let (battle, _) = deterministic_fixture(201);
     let mut snapshot = battle.snapshot();
-    snapshot.state.sides[SideId::P1.index()].mechanics.tera =
-        pokemon_battle_engine::state::MechanicUsage::Consumed;
+    snapshot.state.sides[SideId::P1.index()].mechanics.tera = MechanicUsage::Consumed;
     let rules = rules(Generation::Gen9, BattleMode::Singles, "custom");
     let dex = Arc::new(DexResolver::demo(Generation::Gen9));
     snapshot.rules_fingerprint = rules.fingerprint().0.clone();
@@ -2186,13 +2186,13 @@ fn snapshot_restore_preserves_dynamic_state_instead_of_reinitializing_it() {
     let restored = BattleEngine::restore(rules, dex, snapshot).unwrap();
     assert_eq!(
         restored.state().side(SideId::P1).mechanics.tera,
-        pokemon_battle_engine::state::MechanicUsage::Consumed
+        MechanicUsage::Consumed
     );
 }
 
 #[test]
 fn random_tape_can_drive_deterministic_reference_tests() {
-    let mut rng = pokemon_battle_engine::state::BattleRng::with_tape(1, vec![7, 11]);
+    let mut rng = BattleRng::with_tape(1, vec![7, 11]);
     assert_eq!(rng.next_u64(), 7);
     assert_eq!(rng.next_u64(), 11);
     assert_eq!(rng.tape_cursor(), 2);
@@ -2363,7 +2363,7 @@ fn gen8_plus_reorders_remaining_actions_after_tailwind() {
                         actor: ally,
                         action: ActionChoice::Move {
                             slot: MoveSlot::FIRST,
-                            target: Some(pokemon_battle_engine::rules::DeclaredTarget(p2)),
+                            target: Some(DeclaredTarget(p2)),
                             mechanic: None,
                         },
                     },
@@ -2376,7 +2376,7 @@ fn gen8_plus_reorders_remaining_actions_after_tailwind() {
                         actor: foe_fast,
                         action: ActionChoice::Move {
                             slot: MoveSlot::FIRST,
-                            target: Some(pokemon_battle_engine::rules::DeclaredTarget(p1)),
+                            target: Some(DeclaredTarget(p1)),
                             mechanic: None,
                         },
                     },
@@ -2424,11 +2424,7 @@ fn deterministic_fixture(seed: u64) -> (BattleEngine, [SideChoice; 2]) {
     (BattleEngine::new(rules, dex, state), choices)
 }
 
-fn rules(
-    generation: Generation,
-    mode: BattleMode,
-    format: &str,
-) -> Arc<pokemon_battle_engine::ResolvedRules> {
+fn rules(generation: Generation, mode: BattleMode, format: &str) -> Arc<ResolvedRules> {
     Arc::new(RulesResolver::resolve(&BattleSpec::new(generation, mode, format)).unwrap())
 }
 
@@ -2481,7 +2477,7 @@ fn side_choice_move(
     side: SideId,
     actor: PokemonId,
     slot: MoveSlot,
-    target: Option<pokemon_battle_engine::ids::PositionId>,
+    target: Option<PositionId>,
 ) -> SideChoice {
     SideChoice {
         side,
@@ -2489,7 +2485,7 @@ fn side_choice_move(
             actor,
             action: ActionChoice::Move {
                 slot,
-                target: target.map(pokemon_battle_engine::rules::DeclaredTarget),
+                target: target.map(DeclaredTarget),
                 mechanic: None,
             },
         }],

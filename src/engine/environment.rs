@@ -1,7 +1,9 @@
-use crate::dex::{PokemonType, ResolvedMove};
-use crate::ids::{MoveId, PokemonId};
+use crate::dex::{ChargeSkip, PokemonType, ResolvedMove};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use crate::rules::{Fraction, ResolvedRules};
-use crate::state::{BattleState, FieldConditionKind, PokemonState, TerrainKind, WeatherKind};
+use crate::state::{
+    BattleState, FieldConditionKind, PokemonState, TerrainKind, VolatileConditionKind, WeatherKind,
+};
 
 /// Showdown `isGrounded` (DESIGN.md §41.1, K.0), the single entry for whether a Pokémon is on the
 /// ground: Gravity, then Ingrain (Gen 4+), Smack Down, Iron Ball, a Flying type (Roost: through
@@ -40,20 +42,15 @@ pub(crate) fn grounding(
         return Grounded;
     }
     if rules.conditions.ingrain_grounds
-        && pokemon
-            .volatiles
-            .contains(crate::state::VolatileConditionKind::Ingrain)
+        && pokemon.volatiles.contains(VolatileConditionKind::Ingrain)
     {
         return Grounded;
     }
-    if pokemon
-        .volatiles
-        .contains(crate::state::VolatileConditionKind::SmackDown)
-    {
+    if pokemon.volatiles.contains(VolatileConditionKind::SmackDown) {
         return Grounded;
     }
     let item = super::held_item_id(state, rules, pokemon.id());
-    if item == Some(crate::ids::ItemId::IRON_BALL) {
+    if item == Some(ItemId::IRON_BALL) {
         return Grounded;
     }
     if !negate_immunity && super::has_type(state, rules, pokemon, PokemonType::Flying) {
@@ -61,18 +58,18 @@ pub(crate) fn grounding(
     }
     // Levitate (`hasAbility('levitate') && !suppressingAbility(this)`): a move that ignores
     // abilities grounds it.
-    if super::has_ability(state, rules, pokemon, crate::ids::AbilityId::LEVITATE)
+    if super::has_ability(state, rules, pokemon, AbilityId::LEVITATE)
         && !super::suppressing_ability(state, rules, pokemon)
     {
         return Levitating;
     }
     if pokemon
         .volatiles
-        .contains(crate::state::VolatileConditionKind::MagnetRise)
+        .contains(VolatileConditionKind::MagnetRise)
         || pokemon
             .volatiles
-            .contains(crate::state::VolatileConditionKind::Telekinesis)
-        || item == Some(crate::ids::ItemId::AIR_BALLOON)
+            .contains(VolatileConditionKind::Telekinesis)
+        || item == Some(ItemId::AIR_BALLOON)
     {
         Airborne
     } else {
@@ -151,7 +148,7 @@ pub(crate) fn weather_damage_modifier(
         && move_def
             .behavior
             .two_turn
-            .is_some_and(|spec| spec.skip == crate::dex::ChargeSkip::InSun)
+            .is_some_and(|spec| spec.skip == ChargeSkip::InSun)
     {
         return modifier;
     }

@@ -3,12 +3,12 @@
 //! change Multitype refuses.
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
+use pokemon_battle_engine::dex::{DexResolver, PokemonSet, PokemonType, build_pokemon};
 use pokemon_battle_engine::ids::{ItemId, PokemonId, SideId, SpeciesId};
 use pokemon_battle_engine::rules::{ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, SideState};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const FOE: PokemonId = PokemonId(2);
@@ -63,18 +63,18 @@ fn a_plate_fixes_arceus_types() {
             &set("Arceus", &["Judgment"], Some("Flame Plate")),
         );
         let pokemon = engine.state().pokemon(USER).unwrap();
-        let types = pokemon_battle_engine::engine::types_of(engine.state(), &rules, pokemon);
-        assert_eq!(types.primary, pokemon_battle_engine::dex::PokemonType::Fire);
+        let types = engine::types_of(engine.state(), &rules, pokemon);
+        assert_eq!(types.primary, PokemonType::Fire);
         assert_eq!(
-            pokemon_battle_engine::engine::plate_type(engine.state(), &rules, pokemon),
-            Some(pokemon_battle_engine::dex::PokemonType::Fire)
+            engine::plate_type(engine.state(), &rules, pokemon),
+            Some(PokemonType::Fire)
         );
         let bare = engine_for(generation, &rules, &set("Arceus", &["Judgment"], None));
         let pokemon = bare.state().pokemon(USER).unwrap();
-        let types = pokemon_battle_engine::engine::types_of(bare.state(), &rules, pokemon);
+        let types = engine::types_of(bare.state(), &rules, pokemon);
         assert_eq!(
             types.primary,
-            pokemon_battle_engine::dex::PokemonType::Normal,
+            PokemonType::Normal,
             "{generation:?}: an Arceus with no Plate is Normal"
         );
         // A Plate on an Arceus that is not Multitype: Normal before Gen 8, its own types from
@@ -84,10 +84,10 @@ fn a_plate_fixes_arceus_types() {
         stranger.ability = Some("Intimidate".to_string());
         let engine = engine_for(generation, &other_rules, &stranger);
         let pokemon = engine.state().pokemon(USER).unwrap();
-        let types = pokemon_battle_engine::engine::types_of(engine.state(), &other_rules, pokemon);
+        let types = engine::types_of(engine.state(), &other_rules, pokemon);
         assert_eq!(
             types.primary,
-            pokemon_battle_engine::dex::PokemonType::Normal,
+            PokemonType::Normal,
             "{generation:?}: an Arceus without Multitype is Normal (Fire only from Gen 8's own-type rule, which Arceus's Normal also is)"
         );
     }
@@ -107,13 +107,10 @@ fn the_forme_follows_the_plate_in_gen_4_only() {
     );
     engine.run_lead_switch_ins();
     let pokemon = engine.state().pokemon(USER).unwrap();
-    assert_eq!(
-        pokemon_battle_engine::engine::species_of(pokemon),
-        Some(SpeciesId::ARCEUS_FIRE)
-    );
+    assert_eq!(engine::species_of(pokemon), Some(SpeciesId::ARCEUS_FIRE));
     assert_eq!(pokemon.species, Some(SpeciesId::ARCEUS), "its own species");
     assert!(
-        !pokemon_battle_engine::engine::item_refuses_take(
+        !engine::item_refuses_take(
             engine.state(),
             &gen4_rules,
             ItemId::FLAME_PLATE,
@@ -124,11 +121,7 @@ fn the_forme_follows_the_plate_in_gen_4_only() {
         "Gen 4's Plate has no refusal of its own"
     );
     assert!(
-        pokemon_battle_engine::engine::ability_behavior(
-            &gen4_rules,
-            pokemon_battle_engine::engine::raw_ability(pokemon)
-        )
-        .keeps_item,
+        engine::ability_behavior(&gen4_rules, engine::raw_ability(pokemon)).keeps_item,
         "Gen 4's Multitype keeps it"
     );
     let gen9_rules = rules(Generation::Gen9);
@@ -144,7 +137,7 @@ fn the_forme_follows_the_plate_in_gen_4_only() {
         "Gen 9 has no forme change"
     );
     assert!(
-        pokemon_battle_engine::engine::item_refuses_take(
+        engine::item_refuses_take(
             engine.state(),
             &gen9_rules,
             ItemId::FLAME_PLATE,
@@ -168,11 +161,7 @@ fn multitype_refuses_an_ability_change_in_gen_4() {
     );
     let user = engine.state().pokemon(USER).unwrap();
     assert!(
-        pokemon_battle_engine::engine::ability_behavior(
-            &gen4_rules,
-            pokemon_battle_engine::engine::raw_ability(user)
-        )
-        .refuses_ability_change,
+        engine::ability_behavior(&gen4_rules, engine::raw_ability(user)).refuses_ability_change,
         "Gen 4's Multitype"
     );
     let rules9 = rules(Generation::Gen9);
@@ -183,11 +172,7 @@ fn multitype_refuses_an_ability_change_in_gen_4() {
     );
     let user9 = engine9.state().pokemon(USER).unwrap();
     assert!(
-        !pokemon_battle_engine::engine::ability_behavior(
-            &rules9,
-            pokemon_battle_engine::engine::raw_ability(user9)
-        )
-        .refuses_ability_change,
+        !engine::ability_behavior(&rules9, engine::raw_ability(user9)).refuses_ability_change,
         "Gen 5+ does not declare it"
     );
 }

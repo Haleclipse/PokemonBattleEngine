@@ -1,10 +1,16 @@
 //! `BattleContext`: the one mutation-oriented context the state-changing effects are handed.
 
+use crate::dex::ResolvedDex;
+use crate::engine;
+use crate::engine::StatChangeBlockReason;
 use crate::engine::mutation::{StatChangeCause, StatChangeRequest};
 use crate::engine::trace::{BattleTrace, TraceEvent};
-use crate::ids::{MoveId, PokemonId};
+use crate::ids::{MoveId, PokemonId, SpeciesId};
 use crate::rules::{Fraction, ResolvedRules};
-use crate::state::{BattleState, RandomRequestKind, Stat};
+use crate::state::{
+    AbilityState, BattleState, ItemState, RandomRequestKind, SelectedMove, Stat, StatStages,
+    VolatileConditionKind,
+};
 
 use super::effect_source::EffectSource;
 
@@ -18,15 +24,15 @@ pub struct BattleContext<'a> {
     pub(super) trace: &'a mut BattleTrace,
     /// The dex, where the caller has it (a custom primary): what a move does to the Pokémon
     /// using it (a semi-invulnerable charge).
-    pub(super) dex: Option<&'a crate::dex::ResolvedDex>,
+    pub(super) dex: Option<&'a ResolvedDex>,
     /// A move's stat changes under way as one `boost()` (`try_change_stat_stages`): its target,
     /// its source and the stages it began with, which cap each of its changes (R-M11-208).
-    pub(super) boost_batch: Option<(PokemonId, EffectSource, crate::state::StatStages)>,
+    pub(super) boost_batch: Option<(PokemonId, EffectSource, StatStages)>,
     /// Mist has said it refused a drop of the batch under way (one `-activate` for a `boost()`).
     pub(super) mist_shown: bool,
     /// The refusal that has spoken for the batch under way (Clear Body's `-fail|p|unboost`, once
     /// for a `boost()`).
-    pub(super) refusal_shown: Option<(PokemonId, crate::engine::StatChangeBlockReason)>,
+    pub(super) refusal_shown: Option<(PokemonId, StatChangeBlockReason)>,
     /// A custom primary's failure that its own line has said (`BattleContext::fail_quietly`).
     pub(super) failure_said: bool,
 }
@@ -34,13 +40,12 @@ pub struct BattleContext<'a> {
 impl<'a> BattleContext<'a> {
     /// Gen 1 Metronome and Mirror Move (`CallRules::caller_selects_the_called_move`): the
     /// move called becomes the side's last selected move (R-M8-72).
-    pub fn select_the_called_move(&mut self, user: PokemonId, move_id: crate::ids::MoveId) {
+    pub fn select_the_called_move(&mut self, user: PokemonId, move_id: MoveId) {
         if !self.rules.conditions.calls.caller_selects_the_called_move {
             return;
         }
         if let Some(side) = self.state.pokemon(user).map(|pokemon| pokemon.side) {
-            self.state.side_mut(side).last_selected_move =
-                Some(crate::state::SelectedMove::Move(move_id));
+            self.state.side_mut(side).last_selected_move = Some(SelectedMove::Move(move_id));
         }
     }
 
@@ -78,7 +83,7 @@ impl<'a> BattleContext<'a> {
         self.trace.push(event);
     }
 
-    pub(crate) fn with_dex(mut self, dex: &'a crate::dex::ResolvedDex) -> Self {
+    pub(crate) fn with_dex(mut self, dex: &'a ResolvedDex) -> Self {
         self.dex = Some(dex);
         self
     }
@@ -111,17 +116,14 @@ impl<'a> BattleContext<'a> {
         !std::mem::replace(&mut holder.history.syrup_triggered, true)
     }
 
-    pub fn item_state_mut(&mut self, pokemon: PokemonId) -> Option<&mut crate::state::ItemState> {
+    pub fn item_state_mut(&mut self, pokemon: PokemonId) -> Option<&mut ItemState> {
         self.state
             .pokemon_mut(pokemon)
             .map(|pokemon| &mut pokemon.item_state)
     }
 
     /// `pokemon`'s ability's state (Showdown `abilityState`).
-    pub fn ability_state_mut(
-        &mut self,
-        pokemon: PokemonId,
-    ) -> Option<&mut crate::state::AbilityState> {
+    pub fn ability_state_mut(&mut self, pokemon: PokemonId) -> Option<&mut AbilityState> {
         self.state
             .pokemon_mut(pokemon)
             .map(|pokemon| &mut pokemon.ability_state)
@@ -131,7 +133,7 @@ impl<'a> BattleContext<'a> {
     /// forme of the Tatsugiri it holds — Attack for a Curly one, Defense for a Droopy,
     /// Speed for a Stretchy.
     pub fn order_up(&mut self, user: PokemonId) {
-        if !self.has_volatile(user, crate::state::VolatileConditionKind::Commanded) {
+        if !self.has_volatile(user, VolatileConditionKind::Commanded) {
             return;
         }
         let Some(source) = self.adjacent_allies(user).into_iter().next() else {
@@ -140,14 +142,14 @@ impl<'a> BattleContext<'a> {
         let Some(forme) = self
             .state
             .pokemon(source)
-            .and_then(|tatsugiri| tatsugiri.species.zip(crate::engine::species_of(tatsugiri)))
+            .and_then(|tatsugiri| tatsugiri.species.zip(engine::species_of(tatsugiri)))
         else {
             return;
         };
         let stat = match forme.1 {
-            crate::ids::SpeciesId::TATSUGIRI_DROOPY => crate::state::Stat::Defense,
-            crate::ids::SpeciesId::TATSUGIRI_STRETCHY => crate::state::Stat::Speed,
-            _ => crate::state::Stat::Attack,
+            SpeciesId::TATSUGIRI_DROOPY => Stat::Defense,
+            SpeciesId::TATSUGIRI_STRETCHY => Stat::Speed,
+            _ => Stat::Attack,
         };
         self.try_change_stat_stage(StatChangeRequest {
             target: user,
@@ -170,7 +172,7 @@ impl<'a> BattleContext<'a> {
         if started {
             self.trace.push(TraceEvent::VolatileStarted {
                 target: holder,
-                kind: crate::state::VolatileConditionKind::Commanding,
+                kind: VolatileConditionKind::Commanding,
             });
         }
         started
@@ -188,20 +190,20 @@ impl<'a> BattleContext<'a> {
         }
         self.trace.push(TraceEvent::VolatileStarted {
             target: holder,
-            kind: crate::state::VolatileConditionKind::Commanded,
+            kind: VolatileConditionKind::Commanded,
         });
         for stat in [
-            crate::state::Stat::Attack,
-            crate::state::Stat::SpecialAttack,
-            crate::state::Stat::Speed,
-            crate::state::Stat::Defense,
-            crate::state::Stat::SpecialDefense,
+            Stat::Attack,
+            Stat::SpecialAttack,
+            Stat::Speed,
+            Stat::Defense,
+            Stat::SpecialDefense,
         ] {
             self.try_change_stat_stage(StatChangeRequest {
                 target: holder,
                 stat,
                 stages: 2,
-                source: EffectSource::Volatile(crate::state::VolatileConditionKind::Commanded),
+                source: EffectSource::Volatile(VolatileConditionKind::Commanded),
                 cause: StatChangeCause::Ability,
             });
         }
@@ -217,7 +219,7 @@ impl<'a> BattleContext<'a> {
         if started {
             self.trace.push(TraceEvent::VolatileStarted {
                 target: pokemon,
-                kind: crate::state::VolatileConditionKind::ZenMode,
+                kind: VolatileConditionKind::ZenMode,
             });
         }
         started
@@ -231,7 +233,7 @@ impl<'a> BattleContext<'a> {
     }
 
     /// Gen 7 Disguise takes a hit of `user`'s Rollout / Ice Ball chain (issues.md I212).
-    pub fn delay_rolling(&mut self, user: PokemonId, move_id: crate::ids::MoveId) {
+    pub fn delay_rolling(&mut self, user: PokemonId, move_id: MoveId) {
         if let Some(pokemon) = self.state.pokemon_mut(user) {
             pokemon.volatiles.delay_rolling(move_id);
         }
@@ -300,7 +302,7 @@ impl<'a> BattleContext<'a> {
         {
             self.trace.push(TraceEvent::VolatileStarted {
                 target: holder,
-                kind: crate::state::VolatileConditionKind::Metronome,
+                kind: VolatileConditionKind::Metronome,
             });
         }
     }

@@ -5,22 +5,23 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
-    DexResolver, MoveCategory, PokemonSet, PokemonType, build_pokemon,
+    DexResolver, MoveCategory, PokemonSet, PokemonType, SecondaryEffect, build_pokemon,
 };
 use pokemon_battle_engine::engine::{
-    ActionChoice, EngineStep, MechanicChoice, SideChoice, SlotChoice,
+    ActionChoice, ChoiceError, EngineStep, MechanicChoice, MechanicOptions, SideChoice, SlotChoice,
+    TraceEvent,
 };
-use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::{Fraction, RulesResolver};
+use pokemon_battle_engine::ids::{AbilityId, MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::rules::{Fraction, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
-use pokemon_battle_engine::state::{BattleState, SideState, Stat};
+use pokemon_battle_engine::state::{BattleState, MechanicUsage, SideState, Stat};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const TARGET: PokemonId = PokemonId(2);
 
-fn rules() -> Arc<pokemon_battle_engine::rules::ResolvedRules> {
+fn rules() -> Arc<ResolvedRules> {
     Arc::new(
         RulesResolver::resolve(&BattleSpec::new(
             Generation::Gen9,
@@ -77,12 +78,12 @@ fn the_types_a_terastallized_pokemon_reads() {
     }
     let charizard = state.pokemon(USER).unwrap();
     // `getTypes`: the Tera type alone — no base type, no added type.
-    let types = pokemon_battle_engine::engine::types_of(&state, &rules, charizard);
+    let types = engine::types_of(&state, &rules, charizard);
     assert_eq!(types.primary, PokemonType::Electric);
     assert_eq!(types.secondary, None);
     assert_eq!(types.added, None);
     assert_eq!(
-        pokemon_battle_engine::engine::pre_tera_types_of(&state, &rules, charizard)
+        engine::pre_tera_types_of(&state, &rules, charizard)
             .iter()
             .collect::<Vec<_>>(),
         vec![PokemonType::Fire, PokemonType::Flying, PokemonType::Ghost]
@@ -94,7 +95,7 @@ fn the_types_a_terastallized_pokemon_reads() {
     }
     let charizard = state.pokemon(USER).unwrap();
     assert_eq!(
-        pokemon_battle_engine::engine::types_of(&state, &rules, charizard)
+        engine::types_of(&state, &rules, charizard)
             .iter()
             .collect::<Vec<_>>(),
         vec![PokemonType::Fire, PokemonType::Flying, PokemonType::Ghost]
@@ -111,7 +112,7 @@ fn stab_of_a_terastallized_pokemon() {
     let snapshot = engine.snapshot();
     let mut state = snapshot.state.clone();
     let stab = |state: &BattleState, move_type| {
-        pokemon_battle_engine::engine::stab_modifier(
+        engine::stab_modifier(
             state,
             &rules,
             state.pokemon(USER).unwrap(),
@@ -163,7 +164,7 @@ fn adaptability_only_boosts_a_type_it_has_now() {
     let snapshot = engine.snapshot();
     let mut state = snapshot.state.clone();
     let stab = |state: &BattleState, move_type| {
-        pokemon_battle_engine::engine::stab_modifier(
+        engine::stab_modifier(
             state,
             &rules,
             state.pokemon(USER).unwrap(),
@@ -260,9 +261,7 @@ fn fight_once(mut engine: BattleEngine, slot: MoveSlot) -> u16 {
         .events()
         .iter()
         .find_map(|event| match event {
-            pokemon_battle_engine::engine::TraceEvent::DamageCalculated { base_damage, .. } => {
-                Some(*base_damage)
-            }
+            TraceEvent::DamageCalculated { base_damage, .. } => Some(*base_damage),
             _ => None,
         })
         .expect("the move dealt damage")
@@ -304,7 +303,7 @@ fn tera_blast_takes_the_tera_type_and_the_better_stat() {
     let mut state = snapshot.state.clone();
     let dex = engine.dex().clone();
     state.pokemon_mut(USER).unwrap().terastallized = Some(PokemonType::Electric);
-    let modified = pokemon_battle_engine::engine::modified_move(
+    let modified = engine::modified_move(
         &state,
         &rules,
         USER,
@@ -318,7 +317,7 @@ fn tera_blast_takes_the_tera_type_and_the_better_stat() {
     // With the Attack stat higher (a hand-made state), it is physical.
     let mut state = state.clone();
     state.pokemon_mut(USER).unwrap().stats.attack = 999;
-    let modified = pokemon_battle_engine::engine::modified_move(
+    let modified = engine::modified_move(
         &state,
         &rules,
         USER,
@@ -329,7 +328,7 @@ fn tera_blast_takes_the_tera_type_and_the_better_stat() {
     assert_eq!(modified.category, MoveCategory::Physical);
     // Stellar: 100 power, and the user's Attack and Special Attack each drop by one.
     state.pokemon_mut(USER).unwrap().terastallized = Some(PokemonType::Stellar);
-    let modified = pokemon_battle_engine::engine::modified_move(
+    let modified = engine::modified_move(
         &state,
         &rules,
         USER,
@@ -342,9 +341,7 @@ fn tera_blast_takes_the_tera_type_and_the_better_stat() {
         .secondaries
         .iter()
         .filter_map(|secondary| match secondary.effect {
-            pokemon_battle_engine::dex::SecondaryEffect::StatStage { stat, delta } => {
-                Some((stat, delta))
-            }
+            SecondaryEffect::StatStage { stat, delta } => Some((stat, delta)),
             _ => None,
         })
         .collect();
@@ -355,7 +352,7 @@ fn tera_blast_takes_the_tera_type_and_the_better_stat() {
     );
     // Not Terastallized: a plain Normal special move.
     state.pokemon_mut(USER).unwrap().terastallized = None;
-    let modified = pokemon_battle_engine::engine::modified_move(
+    let modified = engine::modified_move(
         &state,
         &rules,
         USER,
@@ -380,12 +377,10 @@ fn tera_blast_keeps_its_type_from_a_normal_type_ability() {
     let snapshot = engine.snapshot();
     let mut state = snapshot.state.clone();
     let move_def = dex.move_by_name("Tera Blast").unwrap();
-    let plain =
-        pokemon_battle_engine::engine::modified_move(&state, &rules, USER, move_def, false).0;
+    let plain = engine::modified_move(&state, &rules, USER, move_def, false).0;
     assert_eq!(plain.move_type, PokemonType::Fairy, "Pixilate changes it");
     state.pokemon_mut(USER).unwrap().terastallized = Some(PokemonType::Electric);
-    let tera =
-        pokemon_battle_engine::engine::modified_move(&state, &rules, USER, move_def, false).0;
+    let tera = engine::modified_move(&state, &rules, USER, move_def, false).0;
     assert_eq!(tera.move_type, PokemonType::Electric);
 }
 
@@ -432,7 +427,7 @@ fn a_terastallized_pokemon_refuses_a_type_change_and_clears_the_added_type() {
             .iter()
             .any(|event| matches!(
                 event,
-                pokemon_battle_engine::engine::TraceEvent::TypesChanged {
+                TraceEvent::TypesChanged {
                     pokemon: TARGET,
                     ..
                 }
@@ -485,14 +480,14 @@ fn a_terastallized_pokemon_refuses_a_type_change_and_clears_the_added_type() {
     assert_eq!(user.terastallized, Some(PokemonType::Water));
     assert_eq!(user.added_type, None);
     assert_eq!(
-        pokemon_battle_engine::engine::types_of(engine.state(), &rules(), user)
+        engine::types_of(engine.state(), &rules(), user)
             .iter()
             .collect::<Vec<_>>(),
         vec![PokemonType::Water]
     );
     assert_eq!(
         engine.state().side(SideId::P1).mechanics.tera,
-        pokemon_battle_engine::state::MechanicUsage::Consumed
+        MechanicUsage::Consumed
     );
 }
 
@@ -553,10 +548,7 @@ fn a_terastallized_pokemon_is_hit_super_effectively_by_a_stellar_move() {
         .events()
         .iter()
         .find_map(|event| match event {
-            pokemon_battle_engine::engine::TraceEvent::TypeEffectivenessResolved {
-                modifier,
-                ..
-            } => Some(*modifier),
+            TraceEvent::TypeEffectivenessResolved { modifier, .. } => Some(*modifier),
             _ => None,
         })
         .expect("the move's effectiveness");
@@ -575,7 +567,7 @@ fn tera_starstorm_leaves_another_species_alone() {
     let dex = engine.dex().clone();
     let mut snapshot = engine.snapshot();
     snapshot.state.pokemon_mut(USER).unwrap().terastallized = Some(PokemonType::Stellar);
-    let modified = pokemon_battle_engine::engine::modified_move(
+    let modified = engine::modified_move(
         &snapshot.state,
         &rules,
         USER,
@@ -609,7 +601,7 @@ fn a_second_terastallization_is_refused() {
     };
     assert!(matches!(
         engine.validate_choice(SideId::P1, &choice),
-        Err(pokemon_battle_engine::engine::ChoiceError::MechanicNotApplicable { actor: USER, .. })
+        Err(ChoiceError::MechanicNotApplicable { actor: USER, .. })
     ));
 }
 
@@ -655,9 +647,7 @@ fn the_tera_step_orders_before_every_move() {
         .events()
         .iter()
         .filter_map(|event| match event {
-            pokemon_battle_engine::engine::TraceEvent::BeforeMoveResolved { actor, .. } => {
-                Some(*actor)
-            }
+            TraceEvent::BeforeMoveResolved { actor, .. } => Some(*actor),
             _ => None,
         })
         .collect();
@@ -667,12 +657,7 @@ fn the_tera_step_orders_before_every_move() {
         .trace()
         .events()
         .iter()
-        .position(|event| {
-            matches!(
-                event,
-                pokemon_battle_engine::engine::TraceEvent::Terastallized { pokemon: USER, .. }
-            )
-        })
+        .position(|event| matches!(event, TraceEvent::Terastallized { pokemon: USER, .. }))
         .expect("Terastallization ran");
     let first_move_at = engine
         .trace()
@@ -681,7 +666,7 @@ fn the_tera_step_orders_before_every_move() {
         .position(|event| {
             matches!(
                 event,
-                pokemon_battle_engine::engine::TraceEvent::MoveUsed { actor, .. } if *actor == TARGET
+                TraceEvent::MoveUsed { actor, .. } if *actor == TARGET
             )
         })
         .expect("the faster Pokémon's move ran");
@@ -743,8 +728,8 @@ fn mechanic_options_offer_only_what_the_rules_allow() {
         set("Snorlax", "Thick Fat", &["Harden"]),
     );
     assert_eq!(
-        engine.mechanic_options(pokemon_battle_engine::ids::PokemonId(99)),
-        pokemon_battle_engine::engine::MechanicOptions::default()
+        engine.mechanic_options(PokemonId(99)),
+        MechanicOptions::default()
     );
     assert!(!engine.mechanic_options(USER).is_empty());
 
@@ -798,7 +783,7 @@ fn tera_shift_turns_terapagos_terastal_on_entry() {
     // The leads already switched in (`engine_with`), so the ability has run.
     let holder = engine.state().pokemon(USER).unwrap();
     assert_eq!(
-        pokemon_battle_engine::engine::species_of(holder),
+        engine::species_of(holder),
         Some(SpeciesId::TERAPAGOS_TERASTAL)
     );
     assert_eq!(raw_ability(holder), AbilityId::TERA_SHELL);
@@ -813,10 +798,7 @@ fn tera_shift_turns_terapagos_terastal_on_entry() {
     // announce the ability either.
     let other = engine.state().pokemon(TARGET).unwrap();
     assert_eq!(raw_ability(other), AbilityId::TERA_SHIFT);
-    assert_eq!(
-        pokemon_battle_engine::engine::species_of(other),
-        Some(SpeciesId::SNORLAX)
-    );
+    assert_eq!(engine::species_of(other), Some(SpeciesId::SNORLAX));
     assert!(!engine.trace().events().iter().any(|event| matches!(
         event,
         TraceEvent::AbilityActivated {
@@ -833,7 +815,7 @@ fn tera_shift_turns_terapagos_terastal_on_entry() {
     );
     let holder = engine.state().pokemon(USER).unwrap();
     assert_eq!(
-        pokemon_battle_engine::engine::species_of(holder),
+        engine::species_of(holder),
         Some(SpeciesId::TERAPAGOS_TERASTAL)
     );
     assert!(!engine.trace().events().iter().any(|event| matches!(
@@ -890,10 +872,7 @@ fn an_ogerpon_of_another_tera_type_refuses_terastallization() {
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     let holder = engine.state().pokemon(USER).unwrap();
     assert!(holder.terastallized.is_none(), "nothing happened");
-    assert_eq!(
-        pokemon_battle_engine::engine::species_of(holder),
-        Some(SpeciesId::OGERPON)
-    );
+    assert_eq!(engine::species_of(holder), Some(SpeciesId::OGERPON));
     assert_eq!(
         engine.state().side(SideId::P1).mechanics.tera,
         MechanicUsage::Available,
@@ -939,7 +918,7 @@ fn ogerpon_takes_its_tera_forme_and_embody_aspect_raises() {
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     let holder = engine.state().pokemon(USER).unwrap();
     assert_eq!(
-        pokemon_battle_engine::engine::species_of(holder),
+        engine::species_of(holder),
         Some(SpeciesId::OGERPON_WELLSPRING_TERA)
     );
     assert_eq!(raw_ability(holder), AbilityId::EMBODY_ASPECT_WELLSPRING);
@@ -959,7 +938,7 @@ fn embody_aspect_needs_the_forme_and_the_terastallization() {
         {
             let holder = snapshot.state.pokemon_mut(USER).unwrap();
             holder.species = Some(SpeciesId::OGERPON_TEAL_TERA);
-            holder.ability = pokemon_battle_engine::ids::AbilityId::EMBODY_ASPECT_TEAL;
+            holder.ability = AbilityId::EMBODY_ASPECT_TEAL;
             holder.terastallized = terastallized;
         }
         let mut engine =
@@ -988,7 +967,7 @@ fn embody_aspect_needs_the_forme_and_the_terastallization() {
         let mut snapshot = engine.snapshot();
         {
             let holder = snapshot.state.pokemon_mut(USER).unwrap();
-            holder.ability = pokemon_battle_engine::ids::AbilityId::EMBODY_ASPECT_TEAL;
+            holder.ability = AbilityId::EMBODY_ASPECT_TEAL;
             holder.terastallized = Some(PokemonType::Grass);
         }
         let mut engine =
@@ -1016,7 +995,7 @@ fn embody_aspect_raises_once_per_ability_start() {
     {
         let holder = snapshot.state.pokemon_mut(USER).unwrap();
         holder.species = Some(SpeciesId::OGERPON_TEAL_TERA);
-        holder.ability = pokemon_battle_engine::ids::AbilityId::EMBODY_ASPECT_TEAL;
+        holder.ability = AbilityId::EMBODY_ASPECT_TEAL;
         holder.terastallized = Some(PokemonType::Grass);
         holder.ability_state.embodied = true;
     }
@@ -1064,7 +1043,7 @@ fn an_illusion_of_an_ogerpon_ends_at_the_terastallization() {
         "Zoroark wears the Ogerpon's face"
     );
     assert_eq!(
-        pokemon_battle_engine::engine::species_of(engine.state().pokemon(BENCH).unwrap()),
+        engine::species_of(engine.state().pokemon(BENCH).unwrap()),
         Some(SpeciesId::OGERPON)
     );
     let mut engine = engine;

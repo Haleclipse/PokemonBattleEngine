@@ -1,6 +1,7 @@
 //! L1 tests for K.7b (DESIGN.md §41.5): what the replay cannot see. Telekinesis makes every move
 //! at its holder but a one-hit KO hit (`onAccuracy`); a rate decides nothing a log shows.
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::ids::{PokemonId, SideId};
 use pokemon_battle_engine::rules::RulesResolver;
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
@@ -44,7 +45,7 @@ fn accuracy(move_name: &str, lifted: bool) -> Option<(u16, u16)> {
     );
     let move_id = state.pokemon(A).unwrap().moves[0].move_id;
     let move_def = dex.move_by_id(move_id).unwrap().clone();
-    pokemon_battle_engine::engine::accuracy_roll(&state, &rules, A, B, &move_def)
+    engine::accuracy_roll(&state, &rules, A, B, &move_def)
 }
 
 #[test]

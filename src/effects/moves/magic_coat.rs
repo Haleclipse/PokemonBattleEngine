@@ -5,6 +5,7 @@
 use crate::engine::{BattleContext, ConditionApplyError};
 use crate::ids::PokemonId;
 use crate::rules::ResolvedTarget;
+use crate::state::VolatileConditionKind;
 
 pub fn execute(
     ctx: &mut BattleContext<'_>,
@@ -12,7 +13,7 @@ pub fn execute(
     _targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
     if ctx.set_magic_coat(user) {
-        ctx.singleturn(user, crate::state::VolatileConditionKind::MagicCoat);
+        ctx.singleturn(user, VolatileConditionKind::MagicCoat);
     }
     Ok(())
 }

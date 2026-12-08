@@ -1,18 +1,20 @@
 //! A format as the session reads it: the validator, the team policy, the engine's switches, and
 //! the registration of a team.
 
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
 
+use serde::{Deserialize, Serialize};
+
 use crate::dex::{DexResolver, ResolvedDex};
+use crate::digest;
 use crate::engine::BattleInitError;
 use crate::format::{
     FormatEntry, FormatError, FormatLibrary, Problem, RuleTable, TeamSet, TeamValidator,
 };
 use crate::ids::{AbilityId, SideId};
 use crate::rules::{
-    BattleClauses, FormatRules, HpReport, MechanicPermissions, ResolvedRules, RuleError,
-    RulesResolver,
+    BattleClauses, FormatRules, HpReport, MaybeTrappedBy, MechanicPermissions, ResolvedRules,
+    RuleError, RulesResolver,
 };
 use crate::spec::{BattleMode, BattleSpec, Generation};
 use crate::state::{BattleRng, RandomRequestKind};
@@ -137,7 +139,7 @@ pub fn format_switches(
         // Showdown `Battle`'s turn start: a foe's species tells what it may have unless the
         // format is hackmons (`+hackmons`, or no `obtainableabilities` and no team generator).
         maybe_trapped_by: if table.has("obtainableabilities") && !table.has("+hackmons") {
-            crate::rules::MaybeTrappedBy::SpeciesAbilities {
+            MaybeTrappedBy::SpeciesAbilities {
                 banned: [
                     ("-ability:shadowtag", AbilityId::SHADOW_TAG),
                     ("-ability:arenatrap", AbilityId::ARENA_TRAP),
@@ -149,7 +151,7 @@ pub fn format_switches(
                 .collect(),
             }
         } else {
-            crate::rules::MaybeTrappedBy::ItsAbility
+            MaybeTrappedBy::ItsAbility
         },
     };
     let policy = TeamPolicy {
@@ -357,7 +359,7 @@ impl<'d> SessionFormat<'d> {
             self.library.data_digest(),
             self.dex.fingerprint(),
         );
-        format!("session:{}", crate::digest::sha256_hex(text.as_bytes()))
+        format!("session:{}", digest::sha256_hex(text.as_bytes()))
     }
 
     internal!(

@@ -3,9 +3,12 @@
 //! generation's `TwoTurnRules`. No move-specific branch lives here.
 
 use crate::dex::{ChargeSkip, ResolvedDex, ResolvedMove, TwoTurnSpec};
-use crate::ids::{ItemId, PokemonId};
+use crate::engine;
+use crate::ids::{ItemId, MoveId, PokemonId};
 use crate::rules::{DamageBonusStage, Fraction, ResolvedRules, SemiInvulnerableKind};
-use crate::state::{BattleState, PokemonState, WeatherKind};
+use crate::state::{BattleState, PokemonState, VolatileConditionKind, WeatherKind};
+
+use super::context;
 
 /// The weather that lets `spec` attack on its first turn, if it is out as `user` sees it
 /// (`attacker.effectiveWeather()`: Air Lock, Utility Umbrella).
@@ -92,12 +95,8 @@ pub fn hiding(target: &PokemonState) -> Option<SemiInvulnerableKind> {
 /// `BasePower` event's attacker as the target (`runEvent('BasePower', source, target …)`), so it
 /// only ever looks at the carrier's or the carried Pokémon's own moves, which never hit it.
 fn sky_drop_hides(target: &PokemonState) -> bool {
-    target
-        .volatiles
-        .contains(crate::state::VolatileConditionKind::SkyDrop)
-        || target
-            .volatiles
-            .contains(crate::state::VolatileConditionKind::SkyDropped)
+    target.volatiles.contains(VolatileConditionKind::SkyDrop)
+        || target.volatiles.contains(VolatileConditionKind::SkyDropped)
 }
 
 /// The spec of the move `target` is charging, if it hides it.
@@ -125,12 +124,8 @@ pub fn dodged_by(
     // Commander: a Tatsugiri inside Dondozo is missed before any `Invulnerability` handler is
     // asked — No Guard, Lock-On and a sure hit do not reach it —, Helping Hand alone excepted
     // (Showdown `hitStepInvulnerabilityEvent`, R-M11-160).
-    if hidden
-        .volatiles
-        .contains(crate::state::VolatileConditionKind::Commanding)
-    {
-        return (incoming.id != crate::ids::MoveId::HELPING_HAND)
-            .then_some(SemiInvulnerableKind::Commanding);
+    if hidden.volatiles.contains(VolatileConditionKind::Commanding) {
+        return (incoming.id != MoveId::HELPING_HAND).then_some(SemiInvulnerableKind::Commanding);
     }
     // Sky Drop's user reaches the Pokémon it carries (`onAnyInvulnerability`).
     if hidden.volatiles.sky_dropped_by() == Some(actor) {
@@ -138,9 +133,9 @@ pub fn dodged_by(
     }
     let kind = hiding(hidden)?;
     (!rules.two_turn.bypasses(kind, incoming.id)
-        && !crate::engine::sure_hit(state, rules, actor, incoming)
-        && !crate::engine::no_guard(state, rules, actor, target)
-        && !crate::engine::context::lock_on_reaches(state, rules, actor, target, incoming.id))
+        && !engine::sure_hit(state, rules, actor, incoming)
+        && !engine::no_guard(state, rules, actor, target)
+        && !context::lock_on_reaches(state, rules, actor, target, incoming.id))
     .then_some(kind)
 }
 

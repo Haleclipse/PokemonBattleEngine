@@ -2,9 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::dex::PokemonType;
-use crate::ids::{AbilityId, ItemId, MoveId, MoveSlot, PokemonId, SideId, SpeciesId};
+use crate::dex::{Nature, PokemonType};
+use crate::ids::{AbilityId, ItemId, MoveId, MoveSlot, PokemonId, PositionId, SideId, SpeciesId};
 use crate::inline_vec::InlineVec;
+use crate::rules::TargetPattern;
+use crate::state::VolatileConditionKind;
 use crate::state::conditions::VolatileState;
 use crate::state::history::PokemonHistory;
 use crate::state::types::PokemonTypes;
@@ -66,11 +68,11 @@ pub struct PokemonState {
     /// Showdown `lastMoveTargetLoc`: the position the last move aimed at (Instruct aims the
     /// repeated move there, DESIGN.md §42.9).
     #[serde(with = "crate::snapshot::wire")]
-    pub last_move_target: Option<crate::ids::PositionId>,
+    pub last_move_target: Option<PositionId>,
     /// Where the last move used went as its `onModifyMove` aimed it (Showdown `lastMove`, the
     /// active move: `lastMove.target`), with the move: Mimic and Sketch copy it into the slot.
     #[serde(with = "crate::snapshot::wire")]
-    pub last_move_pattern: Option<(MoveId, crate::rules::TargetPattern)>,
+    pub last_move_pattern: Option<(MoveId, TargetPattern)>,
     /// The move Encore locks onto (Showdown's Gen 2 `lastMoveEncore`, `lastMove` elsewhere): the
     /// same last move, which the Gen 1-2 entry reset leaves alone. Cleared on switch-out.
     #[serde(with = "crate::snapshot::wire")]
@@ -112,11 +114,11 @@ pub struct PokemonState {
     /// Return's power (Showdown `happiness`, 255 unless the set says otherwise).
     pub happiness: u8,
     /// The set's nature (Showdown `getNature()`): the confusion berries read the stat it lowers.
-    pub nature: crate::dex::Nature,
+    pub nature: Nature,
     /// Hidden Power's type and (Gen 2-5) power from the set's IVs (Showdown `hpType`,
     /// `hpPower`): all-31 IVs give Dark 70.
     #[serde(with = "crate::snapshot::wire")]
-    pub hidden_power: (crate::dex::PokemonType, u8),
+    pub hidden_power: (PokemonType, u8),
     /// The forme the Pokémon battles as when it is not its own species (Showdown `species` after
     /// a `formeChange` that is not permanent: Stance Change, Zen Mode, Forecast …, DESIGN.md
     /// §43.1); leaving the field drops it (`setSpecies(baseSpecies)`). A permanent forme change
@@ -244,8 +246,8 @@ impl PokemonState {
             modified_stats: None,
             unchanged_stats: None,
             happiness: 255,
-            nature: crate::dex::Nature::Hardy,
-            hidden_power: (crate::dex::PokemonType::Dark, 70),
+            nature: Nature::Hardy,
+            hidden_power: (PokemonType::Dark, 70),
             forme: None,
             formes: std::sync::Arc::from([]),
             dynamax_level: 10,
@@ -657,14 +659,14 @@ impl PokemonState {
         if let Some(move_id) = self.volatiles.two_turn_move() {
             return Some(MoveLock {
                 move_id,
-                by: crate::state::VolatileConditionKind::TwoTurnMove,
+                by: VolatileConditionKind::TwoTurnMove,
                 target: self.volatiles.two_turn_target(),
             });
         }
         if let Some((move_id, _, target)) = self.volatiles.rolling() {
             return Some(MoveLock {
                 move_id,
-                by: crate::state::VolatileConditionKind::Rolling,
+                by: VolatileConditionKind::Rolling,
                 target,
             });
         }
@@ -672,7 +674,7 @@ impl PokemonState {
         if let Some(rampage) = self.volatiles.rampage() {
             return Some(MoveLock {
                 move_id: rampage.move_id,
-                by: crate::state::VolatileConditionKind::Rampage,
+                by: VolatileConditionKind::Rampage,
                 target: None,
             });
         }
@@ -680,7 +682,7 @@ impl PokemonState {
         if self.volatiles.rage_lock().is_some() {
             return Some(MoveLock {
                 move_id: MoveId::RAGE,
-                by: crate::state::VolatileConditionKind::Rage,
+                by: VolatileConditionKind::Rage,
                 target: None,
             });
         }
@@ -688,7 +690,7 @@ impl PokemonState {
         if self.volatiles.uproar().is_some() {
             return Some(MoveLock {
                 move_id: MoveId::UPROAR,
-                by: crate::state::VolatileConditionKind::Uproar,
+                by: VolatileConditionKind::Uproar,
                 target: None,
             });
         }
@@ -697,7 +699,7 @@ impl PokemonState {
             .filter(|bide| bide.traps)
             .map(|_| MoveLock {
                 move_id: MoveId::BIDE,
-                by: crate::state::VolatileConditionKind::Bide,
+                by: VolatileConditionKind::Bide,
                 target: None,
             })
     }

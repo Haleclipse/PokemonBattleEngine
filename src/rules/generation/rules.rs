@@ -1,5 +1,6 @@
 //! `GenerationRules`: a generation's profile, its families put together (`for_generation`).
 
+use crate::rules::UpdateRules;
 use crate::spec::Generation;
 
 use super::action_order::ActionOrderRules;
@@ -33,7 +34,7 @@ pub struct GenerationRules {
     pub hits: HitRules,
     pub residual: ResidualRules,
     pub faint: FaintRules,
-    pub update: crate::rules::UpdateRules,
+    pub update: UpdateRules,
     pub two_turn: TwoTurnRules,
     pub weather: WeatherRules,
     pub action_order: ActionOrderRules,
@@ -53,7 +54,7 @@ impl GenerationRules {
             hits: hits::resolve(generation),
             residual: residual::resolve(generation),
             faint: faint::resolve(generation),
-            update: crate::rules::UpdateRules::for_generation(generation),
+            update: UpdateRules::for_generation(generation),
             two_turn: two_turn::resolve(generation),
             weather: weather::resolve(generation),
             action_order: action_order::resolve(generation),

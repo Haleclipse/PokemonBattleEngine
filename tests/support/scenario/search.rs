@@ -4,22 +4,22 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
     DexResolver, FollowUp, MoveCategory, MultiHit, Nature, PokemonSet, PrimaryEffect, ResolvedDex,
     ResolvedMove, SecondaryEffect, SecondaryTarget, SecondaryTrigger, StatSpread, StatusMoveEffect,
     build_pokemon,
 };
 use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, BattleSnapshot, EngineStep, ForcedReplacement, ForcedSwitchChoice,
-    MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice, SideChoice, SlotChoice,
-    TraceEvent, two_turn,
+    ActionChoice, BattleRequest, BattleSnapshot, EffectSource, EngineStep, ForcedReplacement,
+    ForcedSwitchChoice, MechanicChoice, PriorityChance, ReplacementRequirement, ReviveChoice,
+    SideChoice, SlotChoice, TraceEvent, two_turn,
 };
 use pokemon_battle_engine::events::EventRecord;
 use pokemon_battle_engine::format::{FormatLibrary, Stats, TeamSet};
 use pokemon_battle_engine::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
-    DeclaredTarget, HitStepOrder, ResidualKind, ResolvedRules, RulesResolver, TargetPattern,
+    DamageAlgorithm, DeclaredTarget, HitStepOrder, ResidualKind, ResolvedRules, RulesResolver,
+    TargetPattern,
 };
 use pokemon_battle_engine::session::{OpenTeamSheets, SessionFormat, TeamChoice, TeamSlot};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
@@ -27,6 +27,7 @@ use pokemon_battle_engine::state::{
     ActiveMove, BattleRng, BattleState, Gender, NonVolatileStatus, RandomOverride,
     RandomRequestKind, SideState, VolatileCondition, VolatileConditionKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -64,7 +65,7 @@ pub(super) fn search_rolls(
         .iter()
         .find_map(open_psywave_level)
         .map_or((damage.random_min, damage.random_max), |level| {
-            pokemon_battle_engine::engine::psywave_range(&compiled.rules, level)
+            engine::psywave_range(&compiled.rules, level)
         });
     let candidates: Vec<u16> = (low..=high).collect();
     let open = template
@@ -80,8 +81,7 @@ pub(super) fn search_rolls(
     // before the damage is computed, so their rolls are optional decisions.
     let optional_roll = matches!(
         compiled.rules.damage().algorithm,
-        pokemon_battle_engine::rules::DamageAlgorithm::Gen1Legacy
-            | pokemon_battle_engine::rules::DamageAlgorithm::Gen2
+        DamageAlgorithm::Gen1Legacy | DamageAlgorithm::Gen2
     );
     // A roll set can make the engine ask for a decision out of the plan's order — a berry the
     // HP threshold feeds one hit early because the rolls are too high (DESIGN.md R269) — and
@@ -188,7 +188,7 @@ pub(super) fn search_rolls(
                 TraceEvent::SubstituteDamaged { target, .. } => Some((*target, true)),
                 TraceEvent::DamageApplied {
                     target,
-                    source: pokemon_battle_engine::engine::EffectSource::Move { pokemon, .. },
+                    source: EffectSource::Move { pokemon, .. },
                     ..
                 } if target != pokemon => Some((*target, false)),
                 _ => None,

@@ -2,7 +2,7 @@
 //! Substitute (`-immune`) — and, in Gen 4, one whose Substitute U-turn just broke; Gen 3-4 do
 //! not announce the ability when no foe can be affected.
 
-use crate::engine::{BattleContext, EffectSource, Stat};
+use crate::engine::{BattleContext, EffectSource, Stat, StatChangeCause, StatChangeRequest};
 use crate::ids::{AbilityId, PokemonId};
 
 pub fn switch_in(ctx: &mut BattleContext<'_>, source: PokemonId) {
@@ -33,7 +33,7 @@ pub fn switch_in(ctx: &mut BattleContext<'_>, source: PokemonId) {
         ctx.drop_shielded(foe, Stat::Attack, by);
     }
     for target in reachable {
-        ctx.try_change_stat_stage(crate::engine::StatChangeRequest {
+        ctx.try_change_stat_stage(StatChangeRequest {
             target,
             stat: Stat::Attack,
             stages: -1,
@@ -41,7 +41,7 @@ pub fn switch_in(ctx: &mut BattleContext<'_>, source: PokemonId) {
                 pokemon: source,
                 ability: AbilityId::INTIMIDATE,
             },
-            cause: crate::engine::StatChangeCause::Ability,
+            cause: StatChangeCause::Ability,
         });
     }
 }

@@ -4,6 +4,7 @@
 //! clamped) only shows in the rate itself.
 
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
+use pokemon_battle_engine::engine;
 use pokemon_battle_engine::ids::{AbilityId, PokemonId, SideId};
 use pokemon_battle_engine::rules::RulesResolver;
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
@@ -52,7 +53,7 @@ fn accuracy(
     let state = BattleState::new(vec![user, target], [side(USER), side(TARGET)], 1);
     let move_id = state.pokemon(USER).unwrap().moves[0].move_id;
     let move_def = dex.move_by_id(move_id).unwrap().clone();
-    pokemon_battle_engine::engine::accuracy_roll(&state, &rules, USER, TARGET, &move_def)
+    engine::accuracy_roll(&state, &rules, USER, TARGET, &move_def)
 }
 
 #[test]

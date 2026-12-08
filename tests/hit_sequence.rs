@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
     DexResolver, MultiHit, PokemonSet, PrimaryEffect, Recoil, ResolvedDex, build_pokemon,
 };
@@ -19,8 +18,9 @@ use pokemon_battle_engine::rules::{
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattleRng, BattleState, NonVolatileStatus, PokemonState, RandomOverride, RandomRequestKind,
-    SideState, StatusState,
+    SideState, StatusState, VolatileConditionKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const P1: PokemonId = PokemonId(1);
 const P2: PokemonId = PokemonId(2);
@@ -1013,13 +1013,13 @@ fn moves_that_ignore_evasion_roll_no_accuracy_against_raised_evasion() {
         let rules = &arena.rules;
         let ignoring = arena.dex.move_by_name(sacred_sword_like).unwrap();
         assert_eq!(
-            pokemon_battle_engine::engine::accuracy_basis_points(state, rules, P1, P2, ignoring),
+            engine::accuracy_basis_points(state, rules, P1, P2, ignoring),
             10_000,
             "{sacred_sword_like}"
         );
         let plain = arena.dex.move_by_name("Close Combat").unwrap();
         assert_eq!(
-            pokemon_battle_engine::engine::accuracy_basis_points(state, rules, P1, P2, plain),
+            engine::accuracy_basis_points(state, rules, P1, P2, plain),
             3_300,
             "{generation:?}"
         );
@@ -1111,7 +1111,7 @@ fn gen_4_5_chatter_rolls_its_confusion_only_for_chatot() {
         );
         let chatter = arena.dex.move_by_name("Chatter").unwrap();
         assert_eq!(
-            pokemon_battle_engine::engine::secondary_roll(
+            engine::secondary_roll(
                 arena.engine.state(),
                 &arena.rules,
                 P1,
@@ -1181,7 +1181,7 @@ fn gen1_multi_hit_secondaries_roll_on_the_last_hit_only() {
                     e,
                     TraceEvent::DamageApplied {
                         target: P2,
-                        source: pokemon_battle_engine::engine::EffectSource::Move { .. },
+                        source: EffectSource::Move { .. },
                         ..
                     }
                 )
@@ -1375,13 +1375,7 @@ fn micle_berry_raises_the_next_accuracy_check() {
             );
             let thunder = arena.dex.move_by_name("Thunder").unwrap();
             assert_eq!(
-                pokemon_battle_engine::engine::accuracy_basis_points(
-                    arena.engine.state(),
-                    &arena.rules,
-                    P1,
-                    P2,
-                    thunder
-                ),
+                engine::accuracy_basis_points(arena.engine.state(), &arena.rules, P1, P2, thunder),
                 if micle { boosted } else { 5_200 },
                 "{generation:?} {micle}"
             );
@@ -1411,7 +1405,7 @@ fn a_poison_types_toxic_uses_micle_berry_up_in_gen_6_and_7_alone() {
         let micle = arena
             .pokemon(P1)
             .volatiles
-            .contains(pokemon_battle_engine::state::VolatileConditionKind::MicleBerry);
+            .contains(VolatileConditionKind::MicleBerry);
         assert_eq!(micle, !spent, "{generation:?}");
         assert!(arena.pokemon(P2).status.is_some(), "{generation:?}");
     }

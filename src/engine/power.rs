@@ -8,10 +8,12 @@
 
 use crate::dex::{ResolvedDex, ResolvedMove};
 use crate::effects::moves::{PowerCondition, PowerFormula, WeatherAccuracy, WeatherHeal};
-use crate::ids::PokemonId;
-use crate::rules::{ResolvedRules, TargetHpPower};
+use crate::engine;
+use crate::ids::{AbilityId, MoveId, PokemonId, SpeciesId};
+use crate::rules::{BeatUpStyle, Fraction, FuryCutterModel, ResolvedRules, TargetHpPower};
 use crate::state::{
-    BattleState, MoveResult, NonVolatileStatus, PokemonState, StatStages, TerrainKind, WeatherKind,
+    BattleState, CallSource, MoveResult, NonVolatileStatus, PokemonState, StatStages, TerrainKind,
+    VolatileConditionKind, WeatherKind,
 };
 
 use super::stats::effective_speed;
@@ -40,8 +42,7 @@ pub fn weight_hg(
         .map(|modifier| (modifier.priority, 0, modifier.factor));
     let by_item = super::item_handler(state, rules, pokemon.id(), |b| b.weight_modifier)
         .map(|factor| (0, 1, factor));
-    let mut modifiers: Vec<(i16, u8, crate::rules::Fraction)> =
-        by_ability.into_iter().chain(by_item).collect();
+    let mut modifiers: Vec<(i16, u8, Fraction)> = by_ability.into_iter().chain(by_item).collect();
     modifiers.sort_by_key(|(priority, order, _)| (std::cmp::Reverse(*priority), *order));
     let lightened = species
         .weight_hg
@@ -80,12 +81,12 @@ pub struct MoveUse {
     /// The hit of the sequence being resolved, 1 for the first (Showdown `move.hit`).
     pub hit: u8,
     /// The move that moved this action up the queue (Showdown `move.sourceEffect`: Round).
-    pub prioritized_by: Option<crate::ids::MoveId>,
+    pub prioritized_by: Option<MoveId>,
     /// The party member this hit is for (Beat Up).
     pub member: Option<PokemonId>,
     /// What called the move (Showdown `move.sourceEffect`: Metronome, Sleep Talk …, or an
     /// ability's), if anything did.
-    pub called_by: Option<crate::state::CallSource>,
+    pub called_by: Option<CallSource>,
 }
 
 impl MoveUse {
@@ -129,8 +130,8 @@ pub fn zero_power_does_nothing(
     target: PokemonId,
     move_def: &ResolvedMove,
 ) -> bool {
-    if move_def.behavior.beat_up && rules.damage.beat_up != crate::rules::BeatUpStyle::Modern {
-        return crate::engine::beat_up_members(state, rules, attacker).is_empty();
+    if move_def.behavior.beat_up && rules.damage.beat_up != BeatUpStyle::Modern {
+        return engine::beat_up_members(state, rules, attacker).is_empty();
     }
     rules.damage.zero_formula_power_does_nothing
         && move_def.behavior.power_formula.is_some_and(|formula| {
@@ -188,7 +189,7 @@ fn raw_formula_power(
         PowerFormula::TargetHpScaled { max } => target_hp_power(rules, foe, u32::from(max)),
         // Hex, Infernal Parade: a status, or Comatose (`hasAbility('comatose')`).
         PowerFormula::DoubledAgainstStatus => {
-            if foe.status.is_some() || crate::engine::counts_as_asleep(state, rules, foe) {
+            if foe.status.is_some() || engine::counts_as_asleep(state, rules, foe) {
                 base * 2
             } else {
                 base
@@ -199,12 +200,12 @@ fn raw_formula_power(
         PowerFormula::FuryCutter => {
             let level = u32::from(user.volatiles.fury_cutter().map_or(1, |(level, _)| level));
             match rules.conditions.fury_cutter.model {
-                crate::rules::FuryCutterModel::Volatile { .. } => (base * level).clamp(1, 160),
-                crate::rules::FuryCutterModel::Count {
+                FuryCutterModel::Volatile { .. } => (base * level).clamp(1, 160),
+                FuryCutterModel::Count {
                     damage_stage: false,
                     ..
                 } => base << (level.clamp(1, 5) - 1),
-                crate::rules::FuryCutterModel::Count { .. } => base,
+                FuryCutterModel::Count { .. } => base,
             }
         }
         // Rollout / Ice Ball (`basePowerCallback`): the doublings so far (`contactHitCount`, the
@@ -212,9 +213,7 @@ fn raw_formula_power(
         // once more.
         PowerFormula::Rolling => {
             let doublings = user.volatiles.rolling_doublings().unwrap_or(0);
-            let curled = user
-                .volatiles
-                .contains(crate::state::VolatileConditionKind::DefenseCurl);
+            let curled = user.volatiles.contains(VolatileConditionKind::DefenseCurl);
             (base << u32::from(doublings.min(8))) * if curled { 2 } else { 1 }
         }
         PowerFormula::DoubledAgainstSwitching => {
@@ -246,7 +245,7 @@ fn raw_formula_power(
         // `move.allies.shift().set.species`), not a forme it took in battle: a Mega Venusaur
         // on the bench hits as Venusaur (R-M11-65).
         PowerFormula::BeatUp => match rules.damage.beat_up {
-            crate::rules::BeatUpStyle::Modern => usage
+            BeatUpStyle::Modern => usage
                 .member
                 .and_then(|member| state.pokemon(member))
                 .and_then(|member| member.set_species.or(member.species))
@@ -273,8 +272,8 @@ fn raw_formula_power(
         PowerFormula::PpLeftBands => {
             let slot_move = match usage.called_by {
                 None => Some(move_def.id),
-                Some(crate::state::CallSource::Move(caller)) => Some(caller),
-                Some(crate::state::CallSource::Ability(_)) => None,
+                Some(CallSource::Move(caller)) => Some(caller),
+                Some(CallSource::Ability(_)) => None,
             };
             match slot_move
                 .and_then(|id| user.move_slot_of(id))
@@ -288,9 +287,9 @@ fn raw_formula_power(
             }
         }
         PowerFormula::AshGreninjaBonus => {
-            if super::species_of(user) == Some(crate::ids::SpeciesId::GRENINJA_ASH)
+            if super::species_of(user) == Some(SpeciesId::GRENINJA_ASH)
                 && user.transform.is_none()
-                && super::has_ability(state, rules, user, crate::ids::AbilityId::BATTLE_BOND)
+                && super::has_ability(state, rules, user, AbilityId::BATTLE_BOND)
             {
                 base + 5
             } else {
@@ -298,8 +297,8 @@ fn raw_formula_power(
             }
         }
         PowerFormula::DoubledAgainst(status) => {
-            let comatose = status == crate::state::NonVolatileStatus::Sleep
-                && crate::engine::counts_as_asleep(state, rules, foe);
+            let comatose =
+                status == NonVolatileStatus::Sleep && engine::counts_as_asleep(state, rules, foe);
             if foe.has_status(status) || comatose {
                 base * 2
             } else {

@@ -11,8 +11,8 @@ use pokemon_battle_engine::dex::{
 };
 use pokemon_battle_engine::effects::moves::WeatherHeal;
 use pokemon_battle_engine::engine::{
-    ActionChoice, CriticalRoll, EngineStep, MoveUse, SideChoice, SlotChoice, accuracy_roll,
-    critical_roll, formula_power, weather_heal_amount,
+    ActionChoice, CriticalRoll, EngineStep, MoveUse, SideChoice, SlotChoice, TraceEvent,
+    accuracy_roll, critical_roll, formula_power, weather_heal_amount,
 };
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
@@ -397,7 +397,7 @@ fn facade_ignores_the_burn_from_gen_6() {
         let burned = arena.engine.trace().events()[start..].iter().any(|e| {
             matches!(
                 e,
-                pokemon_battle_engine::engine::TraceEvent::DamageCalculated {
+                TraceEvent::DamageCalculated {
                     burn_applied: true,
                     ..
                 }

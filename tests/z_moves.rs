@@ -4,24 +4,26 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
     DexResolver, MoveCategory, PokemonSet, PokemonType, ZConversion, build_pokemon, z_conversion,
 };
 use pokemon_battle_engine::engine::{
-    ActionChoice, ChoiceError, EngineStep, MechanicChoice, SideChoice, SlotChoice, z_move_execution,
+    ActionChoice, ChoiceError, EngineStep, MechanicChoice, SideChoice, SlotChoice, ZMoveOption,
+    z_move_execution,
 };
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
-use pokemon_battle_engine::rules::RulesResolver;
+use pokemon_battle_engine::rules::{ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
-    BattleState, FieldConditionKind, MechanicUsage, SideState, VolatileConditionKind, WeatherKind,
+    ActiveMove, BattleState, FieldConditionKind, MechanicUsage, SideState, VolatileConditionKind,
+    WeatherKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const TARGET: PokemonId = PokemonId(2);
 
-fn rules(generation: Generation) -> Arc<pokemon_battle_engine::rules::ResolvedRules> {
+fn rules(generation: Generation) -> Arc<ResolvedRules> {
     Arc::new(
         RulesResolver::resolve(&BattleSpec::new(generation, BattleMode::Singles, "custom"))
             .unwrap(),
@@ -173,7 +175,7 @@ fn mechanic_options_offer_the_z_moves_of_the_slots() {
     );
     let options = engine.mechanic_options(USER);
     assert_eq!(options.z_moves.len(), 3);
-    let name = |option: Option<pokemon_battle_engine::engine::ZMoveOption>| {
+    let name = |option: Option<ZMoveOption>| {
         option.map(|option| {
             engine
                 .dex()
@@ -328,14 +330,7 @@ fn a_z_move_is_not_retyped_and_not_doubled() {
     );
     let dex = engine.dex().clone();
     let base = dex.move_by_name("Breakneck Blitz").unwrap().clone();
-    let modified = pokemon_battle_engine::engine::modified_move(
-        engine.state(),
-        engine.rules(),
-        USER,
-        &base,
-        false,
-    )
-    .0;
+    let modified = engine::modified_move(engine.state(), engine.rules(), USER, &base, false).0;
     assert_eq!(
         modified.move_type,
         PokemonType::Normal,
@@ -350,20 +345,13 @@ fn a_z_move_is_not_retyped_and_not_doubled() {
     let dex = engine.dex().clone();
     let tackle = dex.move_by_name("Tackle").unwrap().clone();
     let once = |state: &BattleState| {
-        pokemon_battle_engine::engine::prepared_move(
-            state,
-            engine.rules(),
-            USER,
-            tackle.clone(),
-            1,
-            Some(TARGET),
-        )
-        .flags
-        .parental_bond
+        engine::prepared_move(state, engine.rules(), USER, tackle.clone(), 1, Some(TARGET))
+            .flags
+            .parental_bond
     };
     assert!(once(engine.state()), "a plain move strikes twice");
     let mut snapshot = engine.snapshot();
-    snapshot.state.active_move = Some(pokemon_battle_engine::state::ActiveMove {
+    snapshot.state.active_move = Some(ActiveMove {
         user: USER,
         move_id: tackle.id,
         category: tackle.category,

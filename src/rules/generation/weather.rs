@@ -2,6 +2,7 @@
 
 use crate::dex::PokemonType;
 use crate::spec::Generation;
+use crate::state::WeatherKind;
 
 use super::fraction::Fraction;
 
@@ -16,10 +17,10 @@ pub enum SameWeatherMove {
 }
 
 impl SameWeatherMove {
-    pub fn fails(self, kind: crate::state::WeatherKind) -> bool {
+    pub fn fails(self, kind: WeatherKind) -> bool {
         match self {
             Self::Fails => true,
-            Self::OnlySandstormFails => kind == crate::state::WeatherKind::Sandstorm,
+            Self::OnlySandstormFails => kind == WeatherKind::Sandstorm,
         }
     }
 }

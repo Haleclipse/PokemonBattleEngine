@@ -20,9 +20,15 @@
 
 use crate::dex::{ResolvedDex, ResolvedMove};
 use crate::effects::moves::BasePower;
-use crate::ids::PokemonId;
-use crate::rules::{DamageAlgorithm, DamageModifierKind, Fraction, RechargeCheck, ResolvedRules};
-use crate::state::{BattleState, NonVolatileStatus, RandomRequestKind, VolatileConditionKind};
+use crate::engine;
+use crate::ids::{AbilityId, MoveId, PokemonId};
+use crate::rules::{
+    DamageAlgorithm, DamageModifierKind, DefrostUser, Fraction, RechargeCheck, ResolvedRules,
+};
+use crate::state::{
+    BattleState, FieldConditionKind, NonVolatileStatus, PokemonState, RandomRequestKind, Stat,
+    VolatileConditionKind,
+};
 
 use super::damage::{
     DefensiveStat, FinalDamageModifier, OffensiveStat, apply_final_modifiers, base_damage,
@@ -89,11 +95,11 @@ pub enum CanMoveResult {
 pub fn rolls_full_paralysis(
     state: &BattleState,
     rules: &ResolvedRules,
-    pokemon: &crate::state::PokemonState,
+    pokemon: &PokemonState,
 ) -> bool {
     pokemon.has_status(NonVolatileStatus::Paralysis)
         && !(rules.status.lifecycle.magic_guard_skips_full_paralysis
-            && super::has_ability(state, rules, pokemon, crate::ids::AbilityId::MAGIC_GUARD))
+            && super::has_ability(state, rules, pokemon, AbilityId::MAGIC_GUARD))
 }
 
 /// Heal Block, Throat Chop and Gravity refuse a move both before it (`onBeforeMove`, priority
@@ -102,7 +108,7 @@ pub fn rolls_full_paralysis(
 /// condition, no speed); no move is both.
 pub(crate) fn refused_as_the_move_starts(
     state: &BattleState,
-    pokemon: &crate::state::PokemonState,
+    pokemon: &PokemonState,
     move_def: &ResolvedMove,
 ) -> Option<BeforeMoveBlockReason> {
     if move_def.flags.heal && pokemon.volatiles.contains(VolatileConditionKind::HealBlock) {
@@ -116,11 +122,8 @@ pub(crate) fn refused_as_the_move_starts(
         return Some(BeforeMoveBlockReason::ThroatChop);
     }
     // Gravity's `onBeforeMove` (priority 6): `cant … move: Gravity`.
-    (move_def.flags.gravity
-        && state
-            .field
-            .contains(crate::state::FieldConditionKind::Gravity))
-    .then_some(BeforeMoveBlockReason::Gravity)
+    (move_def.flags.gravity && state.field.contains(FieldConditionKind::Gravity))
+        .then_some(BeforeMoveBlockReason::Gravity)
 }
 
 /// `is_z`: the move is a Z-Move (Showdown `isZ`; a status move's keeps its own data).
@@ -140,7 +143,7 @@ pub(crate) fn resolve(
     if let Some(pokemon) = state.pokemon_mut(actor)
         && pokemon
             .volatiles
-            .contains(crate::state::VolatileConditionKind::SkyDropped)
+            .contains(VolatileConditionKind::SkyDropped)
     {
         pokemon.active_move_actions = pokemon.active_move_actions.saturating_sub(1);
         return CanMoveResult::Blocked(BeforeMoveBlockReason::SkyDropped);
@@ -150,7 +153,7 @@ pub(crate) fn resolve(
     if let Some(pokemon) = state.pokemon_mut(actor)
         && pokemon
             .volatiles
-            .contains(crate::state::VolatileConditionKind::Commanding)
+            .contains(VolatileConditionKind::Commanding)
     {
         pokemon.active_move_actions = pokemon.active_move_actions.saturating_sub(1);
         return CanMoveResult::Blocked(BeforeMoveBlockReason::Commanding);
@@ -194,9 +197,10 @@ pub(crate) fn resolve(
             NonVolatileStatus::Sleep => {
                 // Showdown `time` convention: decrement first, wake at 0; Early Bird counts
                 // twice (`hasAbility('earlybird')`; no callback of its own).
-                let step = if state.pokemon(actor).is_some_and(|p| {
-                    super::has_ability(state, rules, p, crate::ids::AbilityId::EARLY_BIRD)
-                }) {
+                let step = if state
+                    .pokemon(actor)
+                    .is_some_and(|p| super::has_ability(state, rules, p, AbilityId::EARLY_BIRD))
+                {
                     2
                 } else {
                     1
@@ -247,7 +251,7 @@ pub(crate) fn resolve(
                     BattleContext::new(state, rules, trace).cure_status(actor, CureReason::Thawed);
                 } else if !(!recharging
                     && super::defrost_move_for(state, rules, actor, move_def)
-                    && lifecycle.defrost_user != crate::rules::DefrostUser::Never)
+                    && lifecycle.defrost_user != DefrostUser::Never)
                 {
                     return CanMoveResult::Blocked(BeforeMoveBlockReason::Freeze);
                 }
@@ -292,7 +296,7 @@ pub(crate) fn resolve(
         // The flinch's `onBeforeMove` runs the Flinch event: Steadfast raises a stat.
         if let Some(ability) = state
             .pokemon(actor)
-            .and_then(|pokemon| crate::engine::ability_running(state, rules, pokemon))
+            .and_then(|pokemon| engine::ability_running(state, rules, pokemon))
             && let Some(stat) = super::ability_behavior(rules, ability).flinch_boost
         {
             BattleContext::new(state, rules, trace).try_change_stat_stage(
@@ -494,7 +498,7 @@ pub fn choice_lock_refuses(
     state: &BattleState,
     rules: &ResolvedRules,
     actor: PokemonId,
-    move_id: crate::ids::MoveId,
+    move_id: MoveId,
 ) -> bool {
     let locks = state.pokemon(actor).map(|pokemon| {
         [
@@ -522,7 +526,7 @@ pub fn choice_lock_refuses(
             .flatten()
             .flatten()
             .any(|locked| locked != move_id)
-        && move_id != crate::ids::MoveId::STRUGGLE
+        && move_id != MoveId::STRUGGLE
 }
 
 /// Gen 1: a fully paralysed or self-hitting user drops its binding lock
@@ -643,7 +647,7 @@ fn confusion_self_damage(
     // `calculateStat('def')`: Wonder Room swaps the stored defenses.
     let defense = DefensiveStat(apply_stage(
         rules,
-        super::stats::stored_stat(state, pokemon, crate::state::Stat::Defense),
+        super::stats::stored_stat(state, pokemon, Stat::Defense),
         pokemon.stages.defense,
     ));
     let base = base_damage(

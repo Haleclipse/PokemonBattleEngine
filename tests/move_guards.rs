@@ -6,7 +6,6 @@
 mod support_choices;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, PokemonType, build_pokemon};
 use pokemon_battle_engine::engine::{
     ActionChoice, EngineStep, HitBlockReason, SideChoice, SlotChoice, TraceEvent,
@@ -15,6 +14,7 @@ use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, SideId}
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, PokemonState, SideState};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const P1A: PokemonId = PokemonId(1);
 const P1B: PokemonId = PokemonId(2);
@@ -145,7 +145,7 @@ fn forewarn_warns_of_the_strongest_moves_with_the_generations_one_hit_ko_power()
             |_| {},
         );
         assert!(announced(&engine, P1A, AbilityId::FOREWARN));
-        pokemon_battle_engine::engine::forewarn_candidates(engine.state(), &rules, P1A)
+        engine::forewarn_candidates(engine.state(), &rules, P1A)
     };
     // Fissure 150 ties Eruption from Gen 5; the gen4 mod's 160 stands alone.
     assert_eq!(

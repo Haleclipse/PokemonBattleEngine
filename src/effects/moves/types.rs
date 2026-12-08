@@ -7,7 +7,7 @@ use crate::dex::PokemonType;
 use crate::engine::{BattleContext, ConditionApplyError, EffectSource};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::{Camouflage, Conversion, ResolvedTarget};
-use crate::state::{PokemonTypes, TerrainKind};
+use crate::state::{PokemonTypes, TerrainKind, VolatileConditionKind};
 
 fn target_of(targets: &[ResolvedTarget]) -> Result<PokemonId, ConditionApplyError> {
     targets
@@ -232,7 +232,7 @@ pub fn electrify(
     if moved {
         return Err(ConditionApplyError::Immune);
     }
-    ctx.set_marker_volatile(target, crate::state::VolatileConditionKind::Electrify)
+    ctx.set_marker_volatile(target, VolatileConditionKind::Electrify)
 }
 
 /// Conversion (`TypeRules::conversion`): Gen 1 the user takes the target's types; Gen 2-5 one of

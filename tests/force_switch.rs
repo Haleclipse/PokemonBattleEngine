@@ -9,8 +9,10 @@ use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{
     DexResolver, PokemonSet, PrimaryEffect, ResolvedDex, StatusMoveEffect, build_pokemon,
 };
+use pokemon_battle_engine::effects::moves::TargetRule;
 use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, EngineStep, MoveFailReason, SideChoice, SlotChoice, TraceEvent,
+    ActionChoice, BattleRequest, EngineStep, ForcedReplacement, ForcedSwitchChoice, MoveFailReason,
+    SideChoice, SlotChoice, TraceEvent,
 };
 use pokemon_battle_engine::ids::{ItemId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
@@ -163,10 +165,7 @@ fn phazing_moves_classify_from_snapshot_data() {
         roar.primary_effect,
         PrimaryEffect::Status(StatusMoveEffect::ForceSwitch)
     );
-    assert_eq!(
-        roar.behavior.target_rule,
-        Some(pokemon_battle_engine::effects::moves::TargetRule::UserMovesLast)
-    );
+    assert_eq!(roar.behavior.target_rule, Some(TargetRule::UserMovesLast));
     assert_eq!(dex.move_by_name("Roar").unwrap().behavior.target_rule, None);
     let gen1 = DexResolver::resolve(Generation::Gen1);
     assert_eq!(
@@ -430,13 +429,13 @@ fn eject_button_suspends_the_turn_for_a_chosen_replacement_and_cancels_the_attac
     arena
         .engine
         .resolve_forced_switches([
-            pokemon_battle_engine::engine::ForcedSwitchChoice {
+            ForcedSwitchChoice {
                 side: SideId::P1,
                 replacements: vec![],
             },
-            pokemon_battle_engine::engine::ForcedSwitchChoice {
+            ForcedSwitchChoice {
                 side: SideId::P2,
-                replacements: vec![pokemon_battle_engine::engine::ForcedReplacement {
+                replacements: vec![ForcedReplacement {
                     position,
                     pokemon: E,
                 }],
@@ -539,13 +538,13 @@ fn eject_pack_replaces_a_lead_before_the_first_turn() {
     arena
         .engine
         .resolve_forced_switches([
-            pokemon_battle_engine::engine::ForcedSwitchChoice {
+            ForcedSwitchChoice {
                 side: SideId::P1,
                 replacements: vec![],
             },
-            pokemon_battle_engine::engine::ForcedSwitchChoice {
+            ForcedSwitchChoice {
                 side: SideId::P2,
-                replacements: vec![pokemon_battle_engine::engine::ForcedReplacement {
+                replacements: vec![ForcedReplacement {
                     position,
                     pokemon: D,
                 }],

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use pokemon_battle_engine::dex::DexResolver;
 use pokemon_battle_engine::effects;
+use pokemon_battle_engine::ids::{AbilityId, ItemId};
 use pokemon_battle_engine::spec::Generation;
 
 const GENERATIONS: [Generation; 9] = [
@@ -93,7 +94,7 @@ fn main() {
     }
 }
 
-fn ability_partially_covered(id: pokemon_battle_engine::ids::AbilityId) -> bool {
+fn ability_partially_covered(id: AbilityId) -> bool {
     let h = effects::abilities::definition(id);
     h.switch_in.is_some()
         || h.try_hit.is_some()
@@ -108,7 +109,7 @@ fn ability_partially_covered(id: pokemon_battle_engine::ids::AbilityId) -> bool 
         || h.try_stat_change.is_some()
 }
 
-fn item_partially_covered(id: pokemon_battle_engine::ids::ItemId) -> bool {
+fn item_partially_covered(id: ItemId) -> bool {
     let h = effects::items::definition(id);
     h.try_hit.is_some()
         || h.try_set_status.is_some()

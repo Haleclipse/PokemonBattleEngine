@@ -19,10 +19,11 @@
 //! other Pokémon's breakable abilities — `ability_active` does not: an explicit check of one
 //! (Levitate in `grounded`) asks `suppressing_ability` itself, as Showdown's does.
 
+use crate::effects::BehaviorRegistry;
 use crate::effects::abilities::AbilityBehavior;
-use crate::ids::AbilityId;
+use crate::ids::{AbilityId, ItemId, PokemonId, SideId, SpeciesId};
 use crate::rules::ResolvedRules;
-use crate::state::{BattleState, PokemonState};
+use crate::state::{BattleState, PokemonState, VolatileConditionKind};
 
 /// Showdown `getAbility`: the ability `pokemon` has, in effect or not.
 pub fn raw_ability(pokemon: &PokemonState) -> AbilityId {
@@ -37,7 +38,7 @@ pub fn raw_ability(pokemon: &PokemonState) -> AbilityId {
 pub fn core_enforcer_suppresses(
     state: &BattleState,
     rules: &ResolvedRules,
-    target: crate::ids::PokemonId,
+    target: PokemonId,
 ) -> bool {
     state.pokemon(target).is_some_and(|pokemon| {
         !rules
@@ -73,19 +74,18 @@ pub fn ignoring_ability(
     }
     if pokemon
         .volatiles
-        .contains(crate::state::VolatileConditionKind::GastroAcid)
+        .contains(VolatileConditionKind::GastroAcid)
     {
         return true;
     }
-    if super::has_item(state, rules, pokemon, crate::ids::ItemId::ABILITY_SHIELD)
-        || neutralizes(rules, pokemon)
+    if super::has_item(state, rules, pokemon, ItemId::ABILITY_SHIELD) || neutralizes(rules, pokemon)
     {
         return false;
     }
     // A Neutralizing Gas holder on the field (Showdown asks its `ability` itself, not
     // `hasAbility`: no recursion) that has not transformed, that Gastro Acid does not hold and
     // whose `End` has not run.
-    [crate::ids::SideId::P1, crate::ids::SideId::P2]
+    [SideId::P1, SideId::P2]
         .into_iter()
         .flat_map(|side| state.side(side).active.iter().flatten())
         .filter_map(|id| state.pokemon(*id))
@@ -96,10 +96,10 @@ pub fn ignoring_ability(
                 // `!this.volatiles['commanding']`, DESIGN.md §43.4).
                 && !holder
                     .volatiles
-                    .contains(crate::state::VolatileConditionKind::Commanding)
+                    .contains(VolatileConditionKind::Commanding)
                 && !holder
                     .volatiles
-                    .contains(crate::state::VolatileConditionKind::GastroAcid)
+                    .contains(VolatileConditionKind::GastroAcid)
                 && !holder.ability_state.ending
         })
 }
@@ -132,7 +132,7 @@ pub fn suppressing_ability(
                 .active_position(active.user, &rules.topology)
                 .is_some()
             && (active.user != pokemon.id() || !rules.conditions.mold_breaker_spares_user)
-            && !super::has_item(state, rules, pokemon, crate::ids::ItemId::ABILITY_SHIELD)
+            && !super::has_item(state, rules, pokemon, ItemId::ABILITY_SHIELD)
     })
 }
 
@@ -171,10 +171,10 @@ pub fn ability_running_with(
 /// line (R-M9-47).
 pub fn dancer_target(
     state: &BattleState,
-    actor: crate::ids::PokemonId,
-    dancer: crate::ids::PokemonId,
-    original: Option<crate::ids::PokemonId>,
-) -> crate::ids::PokemonId {
+    actor: PokemonId,
+    dancer: PokemonId,
+    original: Option<PokemonId>,
+) -> PokemonId {
     let side = |id| state.pokemon(id).map(|pokemon| pokemon.side);
     match original {
         Some(target)
@@ -194,11 +194,11 @@ pub fn dancer_target(
 pub fn poison_puppeteer_confuses(
     state: &BattleState,
     rules: &ResolvedRules,
-    holder: crate::ids::PokemonId,
+    holder: PokemonId,
 ) -> bool {
     state.pokemon(holder).is_some_and(|pokemon| {
         ability_running(state, rules, pokemon) == Some(AbilityId::POISON_PUPPETEER)
-            && pokemon.species == Some(crate::ids::SpeciesId::PECHARUNT)
+            && pokemon.species == Some(SpeciesId::PECHARUNT)
     })
 }
 
@@ -224,7 +224,7 @@ pub fn ability_handlers(
 
 /// The behavior of no ability: no handler at all.
 fn no_ability(rules: &ResolvedRules) -> &'static AbilityBehavior {
-    crate::effects::BehaviorRegistry::for_generation(rules.generation).no_ability()
+    BehaviorRegistry::for_generation(rules.generation).no_ability()
 }
 
 /// What a behavior's handler reads as (`ability_handler`): a flag, an `Option`, a number or a
@@ -330,8 +330,8 @@ pub fn has_ability(
 pub fn trace_candidates(
     state: &BattleState,
     rules: &ResolvedRules,
-    holder: crate::ids::PokemonId,
-) -> Vec<crate::ids::PokemonId> {
+    holder: PokemonId,
+) -> Vec<PokemonId> {
     let Some(position) = state.active_position(holder, &rules.topology) else {
         return Vec::new();
     };
@@ -350,20 +350,17 @@ pub fn trace_candidates(
 
 /// The ability's behavior in this battle's generation (DESIGN.md §25.1): a lookup in the
 /// generation's pre-resolved registry. Every engine lookup of an ability goes through here.
-pub fn ability_behavior(
-    rules: &crate::rules::ResolvedRules,
-    ability: crate::ids::AbilityId,
-) -> &'static crate::effects::abilities::AbilityBehavior {
-    crate::effects::BehaviorRegistry::for_generation(rules.generation).ability(ability)
+pub fn ability_behavior(rules: &ResolvedRules, ability: AbilityId) -> &'static AbilityBehavior {
+    BehaviorRegistry::for_generation(rules.generation).ability(ability)
 }
 
 /// The abilities on `pokemon`'s side of the field that stand by it — its own and its active
 /// allies' (Showdown's `onAlly…` handlers run for `alliesAndSelf`).
 pub(crate) fn allied_abilities(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    pokemon: crate::ids::PokemonId,
-) -> Vec<&'static crate::effects::abilities::AbilityBehavior> {
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: PokemonId,
+) -> Vec<&'static AbilityBehavior> {
     allied_ability_holders(state, rules, pokemon)
         .into_iter()
         .map(|(_, behavior)| behavior)
@@ -372,13 +369,10 @@ pub(crate) fn allied_abilities(
 
 /// `allied_abilities`, each with its holder.
 pub(crate) fn allied_ability_holders(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    pokemon: crate::ids::PokemonId,
-) -> Vec<(
-    crate::ids::PokemonId,
-    &'static crate::effects::abilities::AbilityBehavior,
-)> {
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: PokemonId,
+) -> Vec<(PokemonId, &'static AbilityBehavior)> {
     let Some(side) = state.pokemon(pokemon).map(|p| p.side) else {
         return Vec::new();
     };

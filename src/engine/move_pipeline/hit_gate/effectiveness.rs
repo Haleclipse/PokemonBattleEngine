@@ -1,12 +1,15 @@
 //! The type effectiveness and immunity of a move against a target: the chart, Tera, Tera Shell,
 //! Tar Shot, a Ring Target or an identification that lifts an immunity.
 
-use crate::dex::{MoveCategory, ResolvedMove};
-use crate::effects;
+use crate::dex::{MoveCategory, PokemonType, ResolvedMove};
 use crate::engine::damage::HitBlockReason;
+use crate::engine::environment::Grounding;
 use crate::engine::move_pipeline::pipeline::MovePipeline;
-use crate::ids::PokemonId;
-use crate::rules::Fraction;
+use crate::engine::{environment, weather};
+use crate::ids::{AbilityId, MoveId, PokemonId, SpeciesId};
+use crate::rules::{Fraction, ResolvedRules};
+use crate::state::{BattleState, FieldConditionKind, PokemonState, VolatileConditionKind};
+use crate::{effects, engine};
 
 impl MovePipeline<'_> {
     pub(in crate::engine::move_pipeline) fn type_effectiveness(
@@ -18,7 +21,7 @@ impl MovePipeline<'_> {
             if stellar_against_tera(pokemon, move_def) {
                 return Fraction::new(2, 1);
             }
-            crate::engine::types_of(self.state, self.rules, pokemon)
+            engine::types_of(self.state, self.rules, pokemon)
                 .iter()
                 .fold(Fraction::ONE, |current, defender| {
                     current.multiply(effectiveness_against(
@@ -34,14 +37,13 @@ impl MovePipeline<'_> {
 /// `Pokemon#runEffectiveness`: `species.name === 'Terapagos-Terastal' && hasAbility('Tera Shell')
 /// && !suppressingAbility(this)` — the ability has no handler of its own, R-M9-45).
 pub(crate) fn tera_shell_holds(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     target: PokemonId,
 ) -> bool {
     state.pokemon(target).is_some_and(|pokemon| {
-        crate::engine::species_of(pokemon) == Some(crate::ids::SpeciesId::TERAPAGOS_TERASTAL)
-            && crate::engine::ability_running(state, rules, pokemon)
-                == Some(crate::ids::AbilityId::TERA_SHELL)
+        engine::species_of(pokemon) == Some(SpeciesId::TERAPAGOS_TERASTAL)
+            && engine::ability_running(state, rules, pokemon) == Some(AbilityId::TERA_SHELL)
     })
 }
 
@@ -49,15 +51,15 @@ pub(crate) fn tera_shell_holds(
 /// move but Struggle, one the holder is not immune to and that is not already not very
 /// effective, while the holder is at full HP (R-M9-45).
 pub(crate) fn tera_shell_resists(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     target: PokemonId,
     move_def: &ResolvedMove,
     effectiveness: Fraction,
 ) -> bool {
     tera_shell_holds(state, rules, target)
         && move_def.category != MoveCategory::Status
-        && move_def.id != crate::ids::MoveId::STRUGGLE
+        && move_def.id != MoveId::STRUGGLE
         && !effectiveness.is_zero()
         && effectiveness.numerator >= effectiveness.denominator
         && state
@@ -69,8 +71,8 @@ pub(crate) fn tera_shell_resists(
 /// type the chart makes immune counting as neutral (`getEffectiveness`), Tar Shot's step
 /// included. With `type_immunity`'s block it is Wonder Guard's whole question.
 pub(crate) fn chart_effectiveness(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     target: PokemonId,
     move_def: &ResolvedMove,
 ) -> Fraction {
@@ -78,7 +80,7 @@ pub(crate) fn chart_effectiveness(
         if stellar_against_tera(pokemon, move_def) {
             return Fraction::new(2, 1);
         }
-        crate::engine::types_of(state, rules, pokemon)
+        engine::types_of(state, rules, pokemon)
             .iter()
             .fold(Fraction::ONE, |current, defender| {
                 let modifier = effectiveness_against(state, rules, move_def, defender);
@@ -94,17 +96,15 @@ pub(crate) fn chart_effectiveness(
 
 /// Showdown `runEffectiveness`'s first step (DESIGN.md §44.1): a Stellar-type move against a
 /// Terastallized target is super effective whatever its types are.
-fn stellar_against_tera(pokemon: &crate::state::PokemonState, move_def: &ResolvedMove) -> bool {
-    pokemon.terastallized.is_some() && move_def.move_type == crate::dex::PokemonType::Stellar
+fn stellar_against_tera(pokemon: &PokemonState, move_def: &ResolvedMove) -> bool {
+    pokemon.terastallized.is_some() && move_def.move_type == PokemonType::Stellar
 }
 
 /// Tar Shot's `onEffectiveness` (priority -2, after the move's own): a Fire move is one step
 /// more effective against the holder's first type — twice the whole.
-fn tar_shot_factor(pokemon: &crate::state::PokemonState, move_def: &ResolvedMove) -> Fraction {
-    if move_def.move_type == crate::dex::PokemonType::Fire
-        && pokemon
-            .volatiles
-            .contains(crate::state::VolatileConditionKind::TarShot)
+fn tar_shot_factor(pokemon: &PokemonState, move_def: &ResolvedMove) -> Fraction {
+    if move_def.move_type == PokemonType::Fire
+        && pokemon.volatiles.contains(VolatileConditionKind::TarShot)
     {
         Fraction::new(2, 1)
     } else {
@@ -116,13 +116,13 @@ fn tar_shot_factor(pokemon: &crate::state::PokemonState, move_def: &ResolvedMove
 /// type by type — an immunity the hit got past counts as neutral (Gen 4's cartridge meets them
 /// one at a time, `BattleSystem_ApplyTypeChart`).
 pub(in crate::engine::move_pipeline) fn type_factors(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     target: PokemonId,
     move_def: &ResolvedMove,
-) -> Vec<(crate::dex::PokemonType, Fraction)> {
+) -> Vec<(PokemonType, Fraction)> {
     state.pokemon(target).map_or_else(Vec::new, |pokemon| {
-        crate::engine::types_of(state, rules, pokemon)
+        engine::types_of(state, rules, pokemon)
             .iter()
             .map(|defending| {
                 (
@@ -139,16 +139,16 @@ pub(in crate::engine::move_pipeline) fn type_factors(
 /// chart's, then the move's own `onEffectiveness`, then Delta Stream's (priority −1: a damaging
 /// move is only neutral against a Flying type it would hit super effectively).
 fn effectiveness_against(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     move_def: &ResolvedMove,
-    defender: crate::dex::PokemonType,
+    defender: PokemonType,
 ) -> Fraction {
     let factor = own_effectiveness_against(rules, move_def, defender);
-    if defender == crate::dex::PokemonType::Flying
-        && move_def.category != crate::dex::MoveCategory::Status
+    if defender == PokemonType::Flying
+        && move_def.category != MoveCategory::Status
         && factor.numerator > factor.denominator
-        && crate::engine::weather::strong_winds_blow(state, rules)
+        && weather::strong_winds_blow(state, rules)
     {
         return Fraction::ONE;
     }
@@ -156,9 +156,9 @@ fn effectiveness_against(
 }
 
 fn own_effectiveness_against(
-    rules: &crate::rules::ResolvedRules,
+    rules: &ResolvedRules,
     move_def: &ResolvedMove,
-    defender: crate::dex::PokemonType,
+    defender: PokemonType,
 ) -> Fraction {
     let chart = rules.type_chart.effectiveness(move_def.move_type, defender);
     let chart = if chart.is_zero() && move_def.flags.immunity_ignored {
@@ -181,14 +181,14 @@ fn own_effectiveness_against(
 /// identified Ghost holder is not immune to Normal and Fighting moves, the identified Dark one to
 /// Psychic moves.
 fn identified_negates(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
-    pokemon: &crate::state::PokemonState,
-    move_type: crate::dex::PokemonType,
+    state: &BattleState,
+    rules: &ResolvedRules,
+    pokemon: &PokemonState,
+    move_type: PokemonType,
 ) -> bool {
     use crate::dex::PokemonType;
     use crate::state::VolatileConditionKind;
-    let types = crate::engine::types_of(state, rules, pokemon);
+    let types = engine::types_of(state, rules, pokemon);
     (pokemon.volatiles.contains(VolatileConditionKind::Foresight)
         && matches!(move_type, PokemonType::Normal | PokemonType::Fighting)
         && types.contains(PokemonType::Ghost))
@@ -208,8 +208,8 @@ fn identified_negates(
 /// through Levitate; an identified one (`identified_negates`) to nothing that move's type would
 /// otherwise be. Shared with the replay driver.
 pub fn type_immunity(
-    state: &crate::state::BattleState,
-    rules: &crate::rules::ResolvedRules,
+    state: &BattleState,
+    rules: &ResolvedRules,
     target: PokemonId,
     move_def: &ResolvedMove,
 ) -> (Fraction, Option<HitBlockReason>) {
@@ -230,7 +230,7 @@ pub fn type_immunity(
     // one for Ice Face (`move.category !== 'Physical'`: a special Max Flare stays super
     // effective on Eiscue) — not one that strikes a Substitute in front of it (`hitSub`,
     // R-M10-78: a Rock move on Eiscue's Substitute is super effective).
-    let undisguised = crate::engine::ability_handler(state, rules, pokemon, |b| b.absorbing)
+    let undisguised = engine::ability_handler(state, rules, pokemon, |b| b.absorbing)
         .is_some_and(|absorbing| absorbing.answers_before_the_hit(state, rules, target, move_def));
     // The `Effectiveness` event after the chart, on every way past it: Disguise's or Ice Face's
     // 0 ends it (`runEvent` stops at a falsy value), else Tar Shot adds its step (priority -2).
@@ -241,12 +241,12 @@ pub fn type_immunity(
             chart.multiply(tar_shot_factor(pokemon, move_def))
         }
     };
-    let chart = crate::engine::types_of(state, rules, pokemon).iter().fold(
-        Fraction::ONE,
-        |current, defender| {
-            current.multiply(effectiveness_against(state, rules, move_def, defender))
-        },
-    );
+    let chart =
+        engine::types_of(state, rules, pokemon)
+            .iter()
+            .fold(Fraction::ONE, |current, defender| {
+                current.multiply(effectiveness_against(state, rules, move_def, defender))
+            });
     let type_effectiveness = if chart.is_zero() {
         chart
     } else {
@@ -256,7 +256,7 @@ pub fn type_immunity(
     // move cannot affect counts as neutral once nothing stops the move — a Ring Target's
     // holder's, Tar Shot's step included.
     let past_immunities = || {
-        effectiveness_event(crate::engine::types_of(state, rules, pokemon).iter().fold(
+        effectiveness_event(engine::types_of(state, rules, pokemon).iter().fold(
             Fraction::ONE,
             |current, defender| {
                 let modifier = effectiveness_against(state, rules, move_def, defender);
@@ -268,9 +268,9 @@ pub fn type_immunity(
             },
         ))
     };
-    let negates = crate::engine::item_handler(state, rules, target, |b| b.negates_type_immunity)
+    let negates = engine::item_handler(state, rules, target, |b| b.negates_type_immunity)
         || identified_negates(state, rules, pokemon, move_def.move_type);
-    if move_def.move_type == crate::dex::PokemonType::Ground {
+    if move_def.move_type == PokemonType::Ground {
         // A Ground move's immunity is groundedness alone, so a Flying type rooted by Ingrain
         // or held down by an Iron Ball takes it neutrally — the whole hit, from Gen 5, for the
         // Iron Ball holder (its `onEffectiveness`). Thousand Arrows reaches one off the ground
@@ -278,11 +278,8 @@ pub fn type_immunity(
         // `onEffectiveness` returns 0 for each of its types).
         let reaches_the_airborne = move_def.behavior.effectiveness
             == Some(effects::moves::TypeEffectiveness::GroundReachesTheAirborne);
-        if !crate::engine::environment::grounded_negating(state, rules, pokemon, negates)
-            && reaches_the_airborne
-        {
-            let flying = crate::engine::types_of(state, rules, pokemon)
-                .contains(crate::dex::PokemonType::Flying);
+        if !environment::grounded_negating(state, rules, pokemon, negates) && reaches_the_airborne {
+            let flying = engine::types_of(state, rules, pokemon).contains(PokemonType::Flying);
             return (
                 if flying {
                     Fraction::ONE
@@ -292,17 +289,12 @@ pub fn type_immunity(
                 None,
             );
         }
-        if crate::engine::environment::grounded_negating(state, rules, pokemon, negates) {
+        if environment::grounded_negating(state, rules, pokemon, negates) {
             // Iron Ball's `onEffectiveness` steps aside under Ingrain and Gravity.
-            let neutral = crate::engine::types_of(state, rules, pokemon)
-                .contains(crate::dex::PokemonType::Flying)
-                && !pokemon
-                    .volatiles
-                    .contains(crate::state::VolatileConditionKind::Ingrain)
-                && !state
-                    .field
-                    .contains(crate::state::FieldConditionKind::Gravity)
-                && crate::engine::item_handler(state, rules, target, |b| {
+            let neutral = engine::types_of(state, rules, pokemon).contains(PokemonType::Flying)
+                && !pokemon.volatiles.contains(VolatileConditionKind::Ingrain)
+                && !state.field.contains(FieldConditionKind::Gravity)
+                && engine::item_handler(state, rules, target, |b| {
                     b.flying_holder_takes_ground_neutrally
                 });
             return (
@@ -319,10 +311,9 @@ pub fn type_immunity(
         let reason = if type_effectiveness.is_zero() && !negates {
             HitBlockReason::TypeImmunity
         } else if rules.hits.levitate_immunity_named
-            && crate::engine::environment::grounding(state, rules, pokemon, negates)
-                == crate::engine::environment::Grounding::Levitating
+            && environment::grounding(state, rules, pokemon, negates) == Grounding::Levitating
         {
-            HitBlockReason::Ability(crate::ids::AbilityId::LEVITATE)
+            HitBlockReason::Ability(AbilityId::LEVITATE)
         } else {
             HitBlockReason::Airborne
         };
@@ -339,7 +330,7 @@ pub fn type_immunity(
 
 /// The moves Max Guard lets through (Showdown `bypassesMaxGuard`, DESIGN.md §44.5). The two
 /// G-Max moves it names are not in the snapshots.
-pub(super) fn max_guard_bypasses(move_id: crate::ids::MoveId) -> bool {
+pub(super) fn max_guard_bypasses(move_id: MoveId) -> bool {
     use crate::ids::MoveId as M;
     [
         M::ACUPRESSURE,

@@ -3,13 +3,17 @@
 //! `trySpreadMoveHit`, `HitRules::staged_spread_hits`), Dragon Darts split between two, a
 //! custom primary's targets — and what the hits did.
 
-use crate::dex::{PrimaryEffect, ResolvedMove, StatusMoveEffect};
-use crate::effects;
-use crate::engine::{
-    BattleContext, BattleError, HitOutcome, MoveFailReason, MovePipeline, TraceEvent,
+use crate::dex::{
+    MoveCategory, MultiHit, PrimaryEffect, ResolvedMove, SelfDestruct, StatusMoveEffect,
 };
-use crate::ids::{MoveId, PokemonId};
-use crate::rules::{Fraction, ResolvedTarget};
+use crate::engine::{
+    BattleContext, BattleError, ConditionApplyError, HitOutcome, MoveFailReason, MovePipeline,
+    TraceEvent, two_turn,
+};
+use crate::ids::{ItemId, MoveId, PokemonId};
+use crate::rules::{Fraction, HitStepOrder, ResolvedTarget, ResolvedTargets, TargetPattern};
+use crate::spec::Generation;
+use crate::{effects, engine};
 
 /// What the hits did (`hit_batch`): each hit's outcome, whether any landed, whether a
 /// whole-move operation changed nothing, whether a custom primary went through on a Pokémon.
@@ -29,7 +33,7 @@ impl MovePipeline<'_> {
         actor: PokemonId,
         move_id: MoveId,
         move_def: &ResolvedMove,
-        targets: &crate::rules::ResolvedTargets,
+        targets: &ResolvedTargets,
         smart: bool,
         pokemon_target_count: usize,
     ) -> Result<HitBatch, BattleError> {
@@ -47,7 +51,7 @@ impl MovePipeline<'_> {
         // before any damage). Gen 1-3 hit each target in full before the next one's gate.
         let spread = self.rules.hits.staged_spread_hits
             && move_def.primary_effect == PrimaryEffect::Damage
-            && move_def.multi_hit == crate::dex::MultiHit::Single
+            && move_def.multi_hit == MultiHit::Single
             && targets
                 .targets
                 .iter()
@@ -89,7 +93,7 @@ impl MovePipeline<'_> {
         // accuracy (R-M8-77). Gen 4 rolls the accuracy first: target by target here (R-M8-78).
         let try_hit_first = matches!(
             self.rules.hits.step_order,
-            crate::rules::HitStepOrder::ImmunityFirst | crate::rules::HitStepOrder::TryHitFirst
+            HitStepOrder::ImmunityFirst | HitStepOrder::TryHitFirst
         );
         let mut past_try_hit = vec![None; unsplit.len()];
         // Any move with several targets, the user among them too (Life Dew: its ally's Water
@@ -123,7 +127,7 @@ impl MovePipeline<'_> {
         }
         // From Gen 4 a status move's targets share one `-fail|user`, written when none took it
         // (`runMoveEffects` combines them); Gen 1-3 report each (R-M11-294).
-        let merged_fails = self.rules.generation() >= crate::spec::Generation::Gen4
+        let merged_fails = self.rules.generation() >= Generation::Gen4
             && unsplit
                 .iter()
                 .filter(|target| matches!(target, ResolvedTarget::Pokemon(_)))
@@ -178,12 +182,12 @@ impl MovePipeline<'_> {
                         hits.push(outcome);
                         continue;
                     }
-                    let skips_accuracy = move_def.category == crate::dex::MoveCategory::Status
-                        && move_def.target == crate::rules::TargetPattern::SelfOnly
+                    let skips_accuracy = move_def.category == MoveCategory::Status
+                        && move_def.target == TargetPattern::SelfOnly
                         && self
                             .state
                             .pokemon(pokemon)
-                            .is_none_or(|user| crate::engine::two_turn::hiding(user).is_none());
+                            .is_none_or(|user| two_turn::hiding(user).is_none());
                     if !skips_accuracy {
                         self.accuracy_event(actor, pokemon, move_def);
                     }
@@ -356,7 +360,7 @@ impl MovePipeline<'_> {
                     move_failed = true;
                     // Gen 1-2's `moveHit` names the target (`-fail|target`, R-M11-294): a side
                     // move's is the side's Pokémon (Spikes the foe, Reflect the user).
-                    let named = if self.rules.generation() <= crate::spec::Generation::Gen2 {
+                    let named = if self.rules.generation() <= Generation::Gen2 {
                         custom_targets
                             .iter()
                             .find_map(|target| match *target {
@@ -381,15 +385,15 @@ impl MovePipeline<'_> {
                     // `moveHit` says nothing of a volatile that did not take (R-M11-294).
                     use crate::ids::MoveId as M;
                     let shield = |pokemon| {
-                        crate::engine::held_item_id(self.state, self.rules, pokemon)
-                            == Some(crate::ids::ItemId::ABILITY_SHIELD)
+                        engine::held_item_id(self.state, self.rules, pokemon)
+                            == Some(ItemId::ABILITY_SHIELD)
                     };
                     let shielded = shield(actor)
                         || custom_targets.iter().any(|target| {
                             matches!(target, ResolvedTarget::Pokemon(pokemon) if shield(*pokemon))
                         });
                     let quiet = failure_said
-                        || (error == crate::engine::ConditionApplyError::Immune
+                        || (error == ConditionApplyError::Immune
                             && shielded
                             && matches!(
                                 move_id,
@@ -400,9 +404,9 @@ impl MovePipeline<'_> {
                                     | M::SIMPLE_BEAM
                             ))
                         || (matches!(move_id, M::LEECH_SEED | M::MIST | M::DISABLE)
-                            && self.rules.generation() == crate::spec::Generation::Gen1);
+                            && self.rules.generation() == Generation::Gen1);
                     // Swallow's heal at full HP says so (`-fail|user|heal`).
-                    let reason = if move_id == crate::ids::MoveId::SWALLOW
+                    let reason = if move_id == MoveId::SWALLOW
                         && self.state.pokemon(actor).is_some_and(|p| p.hp >= p.max_hp)
                     {
                         MoveFailReason::FullHp
@@ -419,7 +423,7 @@ impl MovePipeline<'_> {
                     // A wish already waiting at the slot: the move reached its user and did
                     // nothing, so it failed (no Dancer), but `selfdestruct: 'ifHit'` asks only
                     // for the hit (Showdown `runMoveEffects`, R-M8-177).
-                    if error == crate::engine::ConditionApplyError::AlreadyActive {
+                    if error == ConditionApplyError::AlreadyActive {
                         self.self_destruct_if_hit(actor, move_def, true);
                     }
                 }
@@ -436,7 +440,7 @@ impl MovePipeline<'_> {
     /// Showdown `selfdestruct: 'ifHit'` (Memento, Final Gambit): the user faints once the move
     /// reached a target (`runMoveEffects`: `damage[i] !== false`).
     fn self_destruct_if_hit(&mut self, actor: PokemonId, move_def: &ResolvedMove, landed: bool) {
-        if landed && move_def.self_destruct == Some(crate::dex::SelfDestruct::IfHit) {
+        if landed && move_def.self_destruct == Some(SelfDestruct::IfHit) {
             BattleContext::new(self.state, self.rules, self.trace)
                 .faint_by_own_move(actor, move_def.id);
         }

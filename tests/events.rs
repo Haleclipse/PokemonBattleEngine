@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
-use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
+use pokemon_battle_engine::engine::{
+    ActionChoice, BattleSnapshot, EngineStep, SideChoice, SlotChoice, TraceEvent,
+};
 use pokemon_battle_engine::events::{
     BattleEvent, EventBatch, EventBatchError, EventMode, EventRecord, Lasts, PokemonAt, SwitchKind,
 };
@@ -171,7 +173,7 @@ fn the_events_number_on_across_a_pause_a_snapshot_and_a_rewind() {
     let mut restored = BattleEngine::restore(
         rules,
         dex,
-        pokemon_battle_engine::engine::BattleSnapshot::from_json(&json).expect("the snapshot"),
+        BattleSnapshot::from_json(&json).expect("the snapshot"),
     )
     .expect("the restored battle");
     restored.set_event_mode(EventMode::On);

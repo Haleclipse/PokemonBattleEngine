@@ -7,7 +7,9 @@ Reports, without failing (`scripts/check.sh` runs it):
 - a `mod.rs` that defines things (types, functions, impls, constants) beyond declarations and
   re-exports;
 - a file over the soft cap of about 1000 lines, the tables the rules allow apart;
-- a glob import outside a test module and a non-leaf `mod.rs`'s `pub use x::*`.
+- a glob import outside a test module and a non-leaf `mod.rs`'s `pub use x::*`;
+- a long path in code (`crate::a::b…`, `pokemon_battle_engine::a::b…` outside `use` lines,
+  comments and strings): §2 imports the type, or the function's module.
 """
 import re
 from pathlib import Path
@@ -28,6 +30,9 @@ DEFINITION = re.compile(
     r'^(?:pub(?:\([^)]*\))? )?(?:const fn|fn|struct|enum|impl|const|static|type|trait|union|macro_rules!)\b',
     re.M)
 GLOB = re.compile(r'^use [\w:]+::\*;', re.M)
+LONG_PATH = re.compile(r'(?<![\w:$])(?:crate|pokemon_battle_engine)(?:::[A-Za-z_]\w*){2,}')
+CODE_NOISE = re.compile(r'//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])\'')
+USE_LINE = re.compile(r'^\s*(?:pub(?:\([^)]*\))? )?use [^;]*;', re.M)
 
 
 def rust_files():
@@ -43,7 +48,13 @@ def outside_tests(text):
     return text if at < 0 else text[:at]
 
 
-defining, long, globs = [], [], []
+def long_paths(text):
+    """The long paths in `text`'s code: not in a comment, a string, a `use` or `pub(in …)`."""
+    code = USE_LINE.sub('', CODE_NOISE.sub('', text)).replace('(in crate::', '(in ')
+    return len(LONG_PATH.findall(code))
+
+
+defining, long, globs, paths = [], [], [], []
 for path in rust_files():
     rel = path.relative_to(ROOT).as_posix()
     text = path.read_text()
@@ -57,6 +68,9 @@ for path in rust_files():
         long.append((rel, lines))
     if GLOB.search(body):
         globs.append(rel)
+    count = long_paths(text)
+    if count:
+        paths.append((rel, count))
 
 print(f'mod.rs with definitions: {len(defining)}')
 for rel, count, lines in defining:
@@ -67,3 +81,6 @@ for rel, lines in sorted(long, key=lambda item: -item[1]):
 print(f'glob imports outside test modules: {len(globs)}')
 for rel in globs:
     print(f'  {rel}')
+print(f'long paths in code: {sum(count for _, count in paths)}')
+for rel, count in sorted(paths, key=lambda item: -item[1])[:10]:
+    print(f'  {rel}: {count}')

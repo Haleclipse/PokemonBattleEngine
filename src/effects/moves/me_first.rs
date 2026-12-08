@@ -4,7 +4,8 @@
 //! Z-Move — one its Z-Power makes (Showdown `action.zmove`) or one in its slot (`move.isZ`,
 //! DESIGN.md R-M8-71).
 
-use crate::engine::{BattleContext, ConditionApplyError};
+use crate::dex::MoveCategory;
+use crate::engine::{BattleContext, ConditionApplyError, TraceEvent};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
 use crate::state::{CallSource, CallTarget, VolatileConditionKind};
@@ -20,7 +21,7 @@ pub fn execute(
     let Some(queued) = ctx.battle_state().will_move_with(target) else {
         return Err(ConditionApplyError::NothingToDo);
     };
-    if queued.category == crate::dex::MoveCategory::Status || queued.z_powered {
+    if queued.category == MoveCategory::Status || queued.z_powered {
         return Err(ConditionApplyError::NothingToDo);
     }
     let recharging = ctx.battle_state().pokemon(target).is_some_and(|pokemon| {
@@ -38,7 +39,7 @@ pub fn execute(
         return Err(ConditionApplyError::NothingToDo);
     }
     if ctx.set_me_first(user) {
-        ctx.trace(crate::engine::TraceEvent::VolatileStarted {
+        ctx.trace(TraceEvent::VolatileStarted {
             target: user,
             kind: VolatileConditionKind::MeFirst,
         });

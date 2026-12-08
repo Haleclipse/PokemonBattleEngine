@@ -1,7 +1,10 @@
-use crate::ids::PokemonId;
 use serde::{Deserialize, Serialize};
 
-use super::ActionChoice;
+use crate::ids::{MoveId, PokemonId};
+use crate::rules::{ActionOrderRules, BattleTopology};
+use crate::state::BattleState;
+
+use super::{ActionChoice, MechanicChoice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionOrder {
@@ -48,7 +51,7 @@ pub enum SpeedOrder {
 
 impl SpeedOrder {
     /// The order the field and the generation make.
-    pub(crate) fn of(trick_room: bool, rules: &crate::rules::ActionOrderRules) -> Self {
+    pub(crate) fn of(trick_room: bool, rules: &ActionOrderRules) -> Self {
         match (rules.speed_wraps, trick_room) {
             (true, trick_room) => Self::Wrapped { trick_room },
             (false, true) => Self::Slowest,
@@ -154,19 +157,19 @@ impl ActionStep {
     pub fn of(choice: &ActionChoice) -> Self {
         match choice {
             ActionChoice::Move {
-                mechanic: Some(crate::engine::MechanicChoice::Terastallize),
+                mechanic: Some(MechanicChoice::Terastallize),
                 ..
             } => Self::Terastallize,
             ActionChoice::Move {
-                mechanic: Some(crate::engine::MechanicChoice::MegaEvolve),
+                mechanic: Some(MechanicChoice::MegaEvolve),
                 ..
             } => Self::MegaEvolve,
             ActionChoice::Move {
-                mechanic: Some(crate::engine::MechanicChoice::UltraBurst),
+                mechanic: Some(MechanicChoice::UltraBurst),
                 ..
             } => Self::UltraBurst,
             ActionChoice::Move {
-                mechanic: Some(crate::engine::MechanicChoice::Dynamax),
+                mechanic: Some(MechanicChoice::Dynamax),
                 ..
             } => Self::Dynamax,
             _ => Self::Act,
@@ -174,11 +177,7 @@ impl ActionStep {
     }
 
     /// The ordering priority Showdown's `resolveAction` gives the step.
-    pub fn action_priority(
-        self,
-        rules: &crate::rules::ActionOrderRules,
-        move_priority: i16,
-    ) -> i16 {
+    pub fn action_priority(self, rules: &ActionOrderRules, move_priority: i16) -> i16 {
         match self {
             Self::Act => move_priority,
             Self::MegaEvolve | Self::UltraBurst => rules.mega_action_priority,
@@ -200,7 +199,7 @@ pub struct QueuedAction {
     /// The move that moved this action to the front of the queue (Round's `onTry`, Showdown
     /// `queue.prioritizeAction`), read by the move as its `sourceEffect`.
     #[serde(with = "crate::snapshot::wire")]
-    pub prioritized_by: Option<crate::ids::MoveId>,
+    pub prioritized_by: Option<MoveId>,
     /// The action is one a move injected for its target (Instruct, DESIGN.md §42.9): it runs
     /// besides the target's own action for the turn, which it must not consume.
     pub instructed: bool,
@@ -208,15 +207,15 @@ pub struct QueuedAction {
     /// queued. A move that tracks its target goes at it while it is on the field, wherever an
     /// Ally Switch put it (R-M8-106).
     #[serde(with = "crate::snapshot::wire")]
-    pub original_target: Option<crate::ids::PokemonId>,
+    pub original_target: Option<PokemonId>,
 }
 
 /// The Pokémon `choice`'s declared target slot holds now (`QueuedAction::original_target`).
 pub(crate) fn original_target(
-    state: &crate::state::BattleState,
-    topology: &crate::rules::BattleTopology,
+    state: &BattleState,
+    topology: &BattleTopology,
     choice: &ActionChoice,
-) -> Option<crate::ids::PokemonId> {
+) -> Option<PokemonId> {
     match choice {
         ActionChoice::Move {
             target: Some(target),

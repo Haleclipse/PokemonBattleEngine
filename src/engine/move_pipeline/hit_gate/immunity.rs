@@ -1,13 +1,14 @@
 //! The hit gate's immunity steps: the move's own (`onTryImmunity`), powder's, Prankster's, the
 //! type chart's, a one-hit KO's, Gen 1 Counter's.
 
-use crate::dex::{FixedDamage, ResolvedMove, Retaliation};
+use crate::dex::{FixedDamage, PokemonType, ResolvedMove, Retaliation};
 use crate::engine;
+use crate::engine::MoveFailReason;
 use crate::engine::damage::HitBlockReason;
 use crate::engine::move_pipeline::outcome::HitOutcome;
 use crate::engine::move_pipeline::pipeline::MovePipeline;
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
+use crate::ids::{MoveId, PokemonId};
 use crate::rules::Fraction;
 
 use super::effectiveness;
@@ -20,7 +21,7 @@ impl MovePipeline<'_> {
         target: PokemonId,
         move_def: &ResolvedMove,
     ) -> Result<(), HitOutcome> {
-        if crate::engine::move_immune(self.state, self.rules, actor, target, move_def) {
+        if engine::move_immune(self.state, self.rules, actor, target, move_def) {
             return Err(self.block(actor, target, move_def.id, HitBlockReason::MoveImmunity));
         }
         Ok(())
@@ -39,8 +40,7 @@ impl MovePipeline<'_> {
             && target != actor
             && self.rules.conditions.powder_immunity
             && self.state.pokemon(target).is_some_and(|pokemon| {
-                crate::engine::types_of(self.state, self.rules, pokemon)
-                    .contains(crate::dex::PokemonType::Grass)
+                engine::types_of(self.state, self.rules, pokemon).contains(PokemonType::Grass)
             });
         if grass {
             return Err(self.block(actor, target, move_def.id, HitBlockReason::Powder));
@@ -54,9 +54,9 @@ impl MovePipeline<'_> {
         &mut self,
         actor: PokemonId,
         target: PokemonId,
-        move_id: crate::ids::MoveId,
+        move_id: MoveId,
     ) -> Result<(), HitOutcome> {
-        if crate::engine::prankster_immune(
+        if engine::prankster_immune(
             self.state,
             self.rules,
             actor,
@@ -108,7 +108,7 @@ impl MovePipeline<'_> {
         target: PokemonId,
         move_def: &ResolvedMove,
     ) -> Result<(), HitOutcome> {
-        if crate::engine::ohko_blocked(self.state, self.rules, actor, target, move_def) {
+        if engine::ohko_blocked(self.state, self.rules, actor, target, move_def) {
             return Err(self.block(actor, target, move_def.id, HitBlockReason::Ohko));
         }
         Ok(())
@@ -134,7 +134,7 @@ impl MovePipeline<'_> {
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id: move_def.id,
-                reason: crate::engine::MoveFailReason::NoEffect,
+                reason: MoveFailReason::NoEffect,
                 shown: true,
                 named: actor,
             });

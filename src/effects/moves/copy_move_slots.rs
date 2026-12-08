@@ -2,6 +2,7 @@
 //! Pokémon battles with (`move_overlay`, forgotten on switch-out); Sketch writes the own ones
 //! (learned for good).
 
+use crate::dex;
 use crate::engine::{BattleContext, ConditionApplyError};
 use crate::ids::{MoveId, PokemonId};
 use crate::rules::{MovesSlot, ResolvedTarget};
@@ -141,12 +142,12 @@ fn copyable(
         // Gen 1: the slot keeps its PP.
         (
             user_state.move_slots()[slot].pp,
-            crate::dex::pp_with_ups(rules.generation, copied_def),
+            dex::pp_with_ups(rules.generation, copied_def),
         )
     } else if cap {
         (
             copied_def.max_pp.min(5),
-            crate::dex::pp_with_ups(rules.generation, copied_def),
+            dex::pp_with_ups(rules.generation, copied_def),
         )
     } else {
         (copied_def.max_pp, copied_def.max_pp)

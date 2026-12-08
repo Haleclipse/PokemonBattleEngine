@@ -30,8 +30,8 @@ use std::fmt::Write as _;
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::digest::sha256_hex;
 use pokemon_battle_engine::engine::{
-    ActionChoice, BattleRequest, EngineStep, ForcedReplacement, ForcedSwitchChoice, MechanicChoice,
-    ReviveChoice, SideChoice, SlotChoice, TraceMode,
+    ActionChoice, ActorOptions, BattleRequest, EngineStep, ForcedReplacement, ForcedSwitchChoice,
+    MechanicChoice, ReviveChoice, SideChoice, SlotChoice, TraceMode,
 };
 use pokemon_battle_engine::ids::SideId;
 use pokemon_battle_engine::rules::GenerationRules;
@@ -91,7 +91,7 @@ fn start(format_id: &str, seed: u64) -> BattleEngine {
 /// One actor's candidate actions from its options: every choosable move at each target it
 /// accepts, with each gimmick it may take on that move, its switches; or the action it is held
 /// to.
-fn candidates(actor: &pokemon_battle_engine::engine::ActorOptions) -> Vec<(ActionChoice, bool)> {
+fn candidates(actor: &ActorOptions) -> Vec<(ActionChoice, bool)> {
     if let Some(locked) = &actor.locked {
         return vec![(locked.clone(), false)];
     }

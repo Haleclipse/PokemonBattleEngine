@@ -4,12 +4,15 @@
 //! (`runAction`); never a Baton Pass or Shed Tail user (`skipBeforeSwitchOutEventFlag`), nor a
 //! Pokémon dragged out.
 
-use crate::ids::{MoveSlot, PokemonId};
+use crate::engine::{
+    ActionChoice, BattleContext, BattleError, MovePipeline, QueuedAction, TraceEvent, context,
+    stats,
+};
+use crate::ids::{MoveId, MoveSlot, PokemonId, SideId};
 use crate::rules::{DeclaredTarget, PursuitDestinyBond, ResolvedTarget};
 use crate::state::{NonVolatileStatus, RandomRequestKind, VolatileConditionKind};
 
 use super::BattleEngine;
-use crate::engine::{ActionChoice, BattleContext, BattleError, QueuedAction, TraceEvent};
 
 impl BattleEngine {
     /// Pursuit's `beforeTurnCallback`, in action order: each Pokémon about to use it marks every
@@ -60,7 +63,7 @@ impl BattleEngine {
             if rules.stopped_pursuer_marks_nobody
                 && (pokemon.has_status(NonVolatileStatus::Sleep)
                     || pokemon.has_status(NonVolatileStatus::Freeze)
-                    || crate::engine::context::truant_loafs_next(&self.state, &self.rules, pokemon))
+                    || context::truant_loafs_next(&self.state, &self.rules, pokemon))
             {
                 continue;
             }
@@ -119,21 +122,19 @@ impl BattleEngine {
     /// every `switchFlag` Pokémon before the replacement request (`skipBeforeSwitchOutEventFlag`
     /// then spares its switch), as a step of its own.
     pub(super) fn before_switch_out_due(&self) -> Option<PokemonId> {
-        [crate::ids::SideId::P1, crate::ids::SideId::P2]
-            .into_iter()
-            .find_map(|side| {
-                let state = self.state.side(side);
-                let outgoing = state.switch_out?;
-                (state.passing.is_none()
-                    && !self.state.skip_before_switch_out.contains(&outgoing)
-                    && self.state.has_healthy_bench(side)
-                    && self.state.pokemon(outgoing).is_some_and(|p| {
-                        !p.is_fainted()
-                            && (p.volatiles.contains(VolatileConditionKind::Pursuit)
-                                || p.volatiles.contains(VolatileConditionKind::Dynamax))
-                    }))
-                .then_some(outgoing)
-            })
+        [SideId::P1, SideId::P2].into_iter().find_map(|side| {
+            let state = self.state.side(side);
+            let outgoing = state.switch_out?;
+            (state.passing.is_none()
+                && !self.state.skip_before_switch_out.contains(&outgoing)
+                && self.state.has_healthy_bench(side)
+                && self.state.pokemon(outgoing).is_some_and(|p| {
+                    !p.is_fainted()
+                        && (p.volatiles.contains(VolatileConditionKind::Pursuit)
+                            || p.volatiles.contains(VolatileConditionKind::Dynamax))
+                }))
+            .then_some(outgoing)
+        })
     }
 
     /// Showdown `BeforeSwitchOut` on `outgoing`, in its listeners' order: Pursuit's, then
@@ -178,8 +179,8 @@ impl BattleEngine {
                     .pokemon(outgoing)
                     .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::DestinyBond))
             {
-                let pursuer = crate::engine::stats::handler_speed(&self.state, source);
-                let leaving = crate::engine::stats::handler_speed(&self.state, outgoing);
+                let pursuer = stats::handler_speed(&self.state, source);
+                let leaving = stats::handler_speed(&self.state, outgoing);
                 let outsped = pursuer < leaving
                     || (pursuer == leaving
                         && self
@@ -211,21 +212,17 @@ impl BattleEngine {
                 self.state.pokemon(source).and_then(|p| {
                     p.move_slots()
                         .iter()
-                        .position(|slot| slot.move_id == crate::ids::MoveId::PURSUIT)
+                        .position(|slot| slot.move_id == MoveId::PURSUIT)
                         .and_then(|index| MoveSlot::new(index as u8))
                 }),
                 self.state.active_position(outgoing, &self.rules.topology),
             ) else {
                 continue;
             };
-            let execution = crate::engine::MovePipeline::new(
-                &mut self.state,
-                &self.rules,
-                &self.dex,
-                &mut self.trace,
-            )
-            .without_before_move(rules.skips_before_move)
-            .execute(source, slot, Some(DeclaredTarget(position)))?;
+            let execution =
+                MovePipeline::new(&mut self.state, &self.rules, &self.dex, &mut self.trace)
+                    .without_before_move(rules.skips_before_move)
+                    .execute(source, slot, Some(DeclaredTarget(position)))?;
             // Gen 2 `runMove` → `AfterMoveSelf`: the pursuer's own after-action residual.
             self.run_after_own_action(source, execution.stopped, false);
         }

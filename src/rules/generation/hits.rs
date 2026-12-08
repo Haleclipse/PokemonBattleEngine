@@ -1,6 +1,8 @@
 //! A generation's hit checks: accuracy, critical hits, multi-hits, recoil (`HitRules`).
 
+use crate::rules::ItemFlinchRules;
 use crate::spec::Generation;
+use crate::state::NonVolatileStatus;
 
 use super::fraction::Fraction;
 
@@ -189,11 +191,11 @@ pub struct HitRules {
     pub physical_accuracy_by_type: bool,
     /// Gen 1-2: a secondary inflicting one of these never rolls against a target sharing the
     /// move's type (Gen 2 burn / freeze, Gen 1 paralysis too; Showdown gen1 / gen2 `moveHit`).
-    pub secondary_same_type_immunity: &'static [crate::state::NonVolatileStatus],
+    pub secondary_same_type_immunity: &'static [NonVolatileStatus],
     /// Gen 2: a flinch never rolls against a sleeping or frozen target.
     pub flinch_needs_awake_target: bool,
     /// King's Rock / Razor Fang (DESIGN.md R119).
-    pub item_flinch: crate::rules::ItemFlinchRules,
+    pub item_flinch: ItemFlinchRules,
     /// One-hit KO moves (DESIGN.md §22.6).
     pub ohko: OhkoRules,
     /// When a one-hit KO move's word shows (Showdown `-ohko`, R-M11-280).
@@ -370,18 +372,15 @@ pub(super) fn resolve(generation: Generation) -> HitRules {
         physical_accuracy_by_type: generation == Generation::Gen3,
         secondary_same_type_immunity: match generation {
             Generation::Gen1 => &[
-                crate::state::NonVolatileStatus::Paralysis,
-                crate::state::NonVolatileStatus::Burn,
-                crate::state::NonVolatileStatus::Freeze,
+                NonVolatileStatus::Paralysis,
+                NonVolatileStatus::Burn,
+                NonVolatileStatus::Freeze,
             ],
-            Generation::Gen2 => &[
-                crate::state::NonVolatileStatus::Burn,
-                crate::state::NonVolatileStatus::Freeze,
-            ],
+            Generation::Gen2 => &[NonVolatileStatus::Burn, NonVolatileStatus::Freeze],
             _ => &[],
         },
         flinch_needs_awake_target: generation == Generation::Gen2,
-        item_flinch: crate::rules::ItemFlinchRules::for_generation(generation),
+        item_flinch: ItemFlinchRules::for_generation(generation),
         struggle_recoil_rounding: if generation <= Generation::Gen4 {
             Rounding::Floor
         } else {

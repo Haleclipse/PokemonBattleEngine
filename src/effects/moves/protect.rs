@@ -3,7 +3,10 @@
 //! `stall` counter (`BattleContext::stall_move`, `ConditionRules::protect_stall`), and the move
 //! fails when its user is the last to act.
 
-use crate::engine::{BattleContext, ConditionApplyError, StallEffect};
+use crate::engine::{
+    BattleContext, ConditionApplyError, DamageAmount, DamageDecision, DamageKind, DamageRequest,
+    StallEffect,
+};
 use crate::ids::PokemonId;
 use crate::rules::ResolvedTarget;
 use crate::state::ProtectKind;
@@ -171,25 +174,19 @@ pub fn punish_contact(
 
 /// Endure's `onDamage` (priority −10): a move's damage that would knock the holder out leaves it
 /// at 1 HP.
-pub fn endure_damage(
-    ctx: &mut BattleContext<'_>,
-    request: &crate::engine::DamageRequest,
-) -> crate::engine::DamageDecision {
-    if request.kind != crate::engine::DamageKind::Move {
-        return crate::engine::DamageDecision::Allow;
+pub fn endure_damage(ctx: &mut BattleContext<'_>, request: &DamageRequest) -> DamageDecision {
+    if request.kind != DamageKind::Move {
+        return DamageDecision::Allow;
     }
     leave_one_hp(ctx, request)
 }
 
 /// False Swipe / Hold Back's `onDamage`: `damage >= target.hp` becomes `target.hp - 1`.
-pub fn leave_one_hp(
-    ctx: &mut BattleContext<'_>,
-    request: &crate::engine::DamageRequest,
-) -> crate::engine::DamageDecision {
+pub fn leave_one_hp(ctx: &mut BattleContext<'_>, request: &DamageRequest) -> DamageDecision {
     match ctx.hp(request.target) {
         Some(hp) if request.amount.0 >= hp => {
-            crate::engine::DamageDecision::Reduce(crate::engine::DamageAmount(hp.saturating_sub(1)))
+            DamageDecision::Reduce(DamageAmount(hp.saturating_sub(1)))
         }
-        _ => crate::engine::DamageDecision::Allow,
+        _ => DamageDecision::Allow,
     }
 }

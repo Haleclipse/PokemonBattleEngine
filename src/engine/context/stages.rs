@@ -2,13 +2,16 @@
 //! change tried and resolved — the refusals, Mirror Armor, Contrary, Simple, Defiant and its kin
 //! — Intimidate's shields.
 
+use crate::effects::abilities::AbilityBehavior;
+use crate::engine;
 use crate::engine::mutation::{
     StatChangeBlockReason, StatChangeCause, StatChangeRequest, StatChangeResult,
     TryStatChangeResult,
 };
 use crate::engine::trace::TraceEvent;
+use crate::engine::{protections, stats};
 use crate::ids::{MoveId, PokemonId};
-use crate::state::{Stat, VolatileConditionKind};
+use crate::state::{SideConditionKind, Stat, VolatileConditionKind};
 
 use super::battle_context::BattleContext;
 use super::effect_source::EffectSource;
@@ -81,7 +84,7 @@ impl<'a> BattleContext<'a> {
         &mut self,
         target: PokemonId,
         source: EffectSource,
-        cause: crate::engine::StatChangeCause,
+        cause: engine::StatChangeCause,
         changes: impl IntoIterator<Item = (Stat, i8)>,
     ) -> bool {
         let start = self.state.pokemon(target).map(|pokemon| pokemon.stages);
@@ -122,7 +125,7 @@ impl<'a> BattleContext<'a> {
             return result;
         }
         if let Some(handler) =
-            crate::engine::item_handler(self.state, self.rules, request.target, |b| b.after_boost)
+            engine::item_handler(self.state, self.rules, request.target, |b| b.after_boost)
         {
             handler(self, request.target, request, result);
         }
@@ -131,12 +134,12 @@ impl<'a> BattleContext<'a> {
         // matter.
         for foe in self.active_foes(request.target) {
             if let Some(handler) = self.state.pokemon(foe).and_then(|p| {
-                crate::engine::ability_handler(self.state, self.rules, p, |b| b.foe_after_boost)
+                engine::ability_handler(self.state, self.rules, p, |b| b.foe_after_boost)
             }) {
                 handler(self, foe, request, result);
             }
             if let Some(handler) =
-                crate::engine::item_handler(self.state, self.rules, foe, |b| b.foe_after_boost)
+                engine::item_handler(self.state, self.rules, foe, |b| b.foe_after_boost)
             {
                 handler(self, foe, request, result);
             }
@@ -155,9 +158,9 @@ impl<'a> BattleContext<'a> {
         if self.rules.stats.boosts_need_foe_pokemon_left && !self.foe_pokemon_left(request.target) {
             return StatChangeResult::Blocked(StatChangeBlockReason::NoFoeLeft);
         }
-        let ability = crate::engine::raw_ability(pokemon);
-        let handlers = crate::engine::ability_handlers(self.state, self.rules, pokemon);
-        let item = crate::engine::held_item_id(self.state, self.rules, request.target);
+        let ability = engine::raw_ability(pokemon);
+        let handlers = engine::ability_handlers(self.state, self.rules, pokemon);
+        let item = engine::held_item_id(self.state, self.rules, request.target);
         let from = pokemon.stages.get(request.stat);
 
         // ChangeBoost.
@@ -229,7 +232,7 @@ impl<'a> BattleContext<'a> {
                 TryStatChangeResult::Blocked { reason, shown } => Some((reason, shown, holder)),
             };
             let by_item = item
-                .and_then(|item| crate::engine::item_behavior(self.rules, item).try_stat_change)
+                .and_then(|item| engine::item_behavior(self.rules, item).try_stat_change)
                 .and_then(|handler| refused(handler(&ctx), request.target));
             // The target's own `onTryBoost` (Clear Body …) and every `onAllyTryBoost` (Flower
             // Veil, the target's own included) share one priority: the faster holder's first
@@ -243,21 +246,17 @@ impl<'a> BattleContext<'a> {
                 let mut holders: Vec<_> = own
                     .into_iter()
                     .chain(
-                        crate::engine::allied_ability_holders(
-                            self.state,
-                            self.rules,
-                            request.target,
-                        )
-                        .into_iter()
-                        .filter_map(|(holder, behavior)| {
-                            behavior
-                                .ally_try_stat_change
-                                .map(|handler| (holder, handler))
-                        }),
+                        engine::allied_ability_holders(self.state, self.rules, request.target)
+                            .into_iter()
+                            .filter_map(|(holder, behavior)| {
+                                behavior
+                                    .ally_try_stat_change
+                                    .map(|handler| (holder, handler))
+                            }),
                     )
                     .collect();
                 holders.sort_by_key(|(holder, _)| {
-                    std::cmp::Reverse(crate::engine::stats::handler_speed(self.state, *holder))
+                    std::cmp::Reverse(stats::handler_speed(self.state, *holder))
                 });
                 holders
                     .into_iter()
@@ -335,7 +334,7 @@ impl<'a> BattleContext<'a> {
             }
             return StatChangeResult::Blocked(reason);
         }
-        if crate::engine::protections::mist_refuses(self.state, self.rules, &request) {
+        if protections::mist_refuses(self.state, self.rules, &request) {
             let reason = StatChangeBlockReason::Mist;
             // `-activate|p|move: Mist` once for the `boost()` that lost its drops, unless a
             // secondary effect's (`!effect.secondaries`): the Gen 1-2 holder's volatile, the
@@ -353,7 +352,7 @@ impl<'a> BattleContext<'a> {
                     }) {
                         EffectSource::Volatile(VolatileConditionKind::Mist)
                     } else {
-                        EffectSource::SideCondition(crate::state::SideConditionKind::Mist)
+                        EffectSource::SideCondition(SideConditionKind::Mist)
                     }
                 });
             self.trace.push(TraceEvent::StatChangeBlocked {
@@ -401,7 +400,7 @@ impl<'a> BattleContext<'a> {
                 return StatChangeResult::Blocked(StatChangeBlockReason::NoChange);
             }
             let stored = pokemon.battle_stats().get(request.stat).unwrap_or(1);
-            let mut next = crate::engine::stats::stage_value(stage_table, stored, to).max(1);
+            let mut next = stats::stage_value(stage_table, stored, to).max(1);
             if request.stages > 0 {
                 next = next.min(999);
             }
@@ -439,11 +438,7 @@ impl<'a> BattleContext<'a> {
     /// Mirror Armor's `onTryBoost`: the holder refuses a drop (the capped stages: Showdown
     /// reflects after `getCappedBoost`) unless it caused the drop itself or Mirror Armor sent it
     /// (`effect.name === 'Mirror Armor'`); the drop goes back to whoever caused it.
-    fn mirror_armor_refuses(
-        &self,
-        request: StatChangeRequest,
-        handlers: &crate::effects::abilities::AbilityBehavior,
-    ) -> bool {
+    fn mirror_armor_refuses(&self, request: StatChangeRequest, handlers: &AbilityBehavior) -> bool {
         if request.stages >= 0
             || !handlers.reflects_stat_drops
             || request.source.pokemon() == Some(request.target)
@@ -451,7 +446,7 @@ impl<'a> BattleContext<'a> {
             return false;
         }
         !matches!(request.source, EffectSource::Ability { ability: sent, .. }
-            if crate::engine::ability_behavior(self.rules, sent).reflects_stat_drops)
+            if engine::ability_behavior(self.rules, sent).reflects_stat_drops)
     }
 
     pub fn change_stat_stage(

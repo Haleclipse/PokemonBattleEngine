@@ -7,16 +7,18 @@
 use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
-use pokemon_battle_engine::dex::{DexResolver, PokemonSet, ResolvedDex, build_pokemon};
+use pokemon_battle_engine::dex::{
+    DexResolver, PokemonSet, PokemonType, ResolvedDex, build_pokemon,
+};
 use pokemon_battle_engine::engine::{
     ActionChoice, EngineStep, ModifierSource, ModifierStage, SideChoice, SlotChoice, TraceEvent,
 };
-use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
+use pokemon_battle_engine::ids::{AbilityId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver, TargetPattern};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattleRng, BattleState, NonVolatileStatus, PokemonState, RandomOverride, RandomRequestKind,
-    SideState, StatusState,
+    SideState, StatusState, VolatileConditionKind,
 };
 
 const A: PokemonId = PokemonId(1);
@@ -491,7 +493,7 @@ fn gen3_thick_fat_halves_the_special_attack_not_the_power() {
         [(
             ModifierSource::AbilityInstance {
                 holder: B,
-                ability: pokemon_battle_engine::ids::AbilityId::THICK_FAT,
+                ability: AbilityId::THICK_FAT,
             },
             special_attack,
             special_attack / 2
@@ -529,14 +531,14 @@ fn gen3_charge_reads_the_moves_data_type() {
     // Normal move by its data) does not. Showdown's gen3 doubles either's power.
     for (attack, doubled) in [("Thunderbolt", true), ("Hidden Power", false)] {
         let mut mew = set("Mew", 50, "Synchronize", None, &[attack]);
-        mew.hp_type = Some(pokemon_battle_engine::dex::PokemonType::Electric);
+        mew.hp_type = Some(PokemonType::Electric);
         let mut arena = emerald(
             mew,
             set("Snorlax", 50, "Thick Fat", None, &["Harden"]),
             |pokemon| {
                 pokemon[0]
                     .volatiles
-                    .set_marker(pokemon_battle_engine::state::VolatileConditionKind::Charge);
+                    .set_marker(VolatileConditionKind::Charge);
             },
         );
         let tape = if doubled {

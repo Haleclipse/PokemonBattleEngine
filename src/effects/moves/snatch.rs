@@ -4,6 +4,7 @@
 use crate::engine::{BattleContext, ConditionApplyError};
 use crate::ids::PokemonId;
 use crate::rules::ResolvedTarget;
+use crate::state::VolatileConditionKind;
 
 pub fn execute(
     ctx: &mut BattleContext<'_>,
@@ -11,7 +12,7 @@ pub fn execute(
     _targets: &[ResolvedTarget],
 ) -> Result<(), ConditionApplyError> {
     if ctx.set_snatch(user) {
-        ctx.singleturn(user, crate::state::VolatileConditionKind::Snatch);
+        ctx.singleturn(user, VolatileConditionKind::Snatch);
     }
     Ok(())
 }

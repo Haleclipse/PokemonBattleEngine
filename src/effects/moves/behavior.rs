@@ -1,12 +1,20 @@
 //! `MoveBehavior`: a move's typed behavior beside its dex data, and the values its fields take
 //! (DESIGN.md §25.1).
 
-use super::components::COMPONENTS;
-use crate::dex::TwoTurnSpec;
+use crate::dex::{
+    FixedDamage, PokemonType, Retaliation, SecondaryEffect, SecondaryRequirement, TwoTurnSpec,
+};
 use crate::effects;
+use crate::effects::items::FlingEffect;
 use crate::engine::{BasePowerContext, BattleContext, ConditionApplyError};
-use crate::ids::{MoveId, PokemonId};
+use crate::ids::{AbilityId, MoveId, PokemonId, SpeciesId};
 use crate::rules::{Fraction, ResolvedTarget};
+use crate::state::{
+    FieldConditionKind, NonVolatileStatus, SideConditionKind, Stat, TerrainKind,
+    VolatileConditionKind, WeatherKind,
+};
+
+use super::components::COMPONENTS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BasePower(pub u16);
@@ -41,11 +49,11 @@ pub enum ZTerrain {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaxMoveEffect {
     /// Max Airstream, Max Knuckle, Max Ooze, Max Steelspike, Max Quake: the user and its allies.
-    TeamBoost(&'static [(crate::state::Stat, i8)]),
+    TeamBoost(&'static [(Stat, i8)]),
     /// Max Strike, Max Darkness, Max Flutterby, Max Phantasm, Max Wyrmwind: the user's foes.
-    FoeDrop(&'static [(crate::state::Stat, i8)]),
-    Weather(crate::state::WeatherKind),
-    Terrain(crate::state::TerrainKind),
+    FoeDrop(&'static [(Stat, i8)]),
+    Weather(WeatherKind),
+    Terrain(TerrainKind),
 }
 
 /// A move's behavior as data (DESIGN.md §22.6-22.8, §25.1). Every field is a component standing for
@@ -65,11 +73,11 @@ pub struct MoveBehavior {
     pub self_disables: bool,
     /// The move never misses (and reaches a semi-invulnerable target) when its user has this
     /// type, from the generation `ConditionRules::typed_sure_hit` says (Toxic: Poison).
-    pub sure_hit_user_type: Option<crate::dex::PokemonType>,
+    pub sure_hit_user_type: Option<PokemonType>,
     /// Damage that replaces the formula (Super Fang, Ruination: half the target's HP); the
     /// dex merges it with the snapshot's `damage` key into `ResolvedMove.fixed_damage`.
     /// Showdown: `damageCallback`.
-    pub damage_override: Option<crate::dex::FixedDamage>,
+    pub damage_override: Option<FixedDamage>,
     /// Showdown `basePowerCallback` as data (DESIGN.md §22.7).
     pub power_formula: Option<PowerFormula>,
     /// Showdown `onBasePower` as data: a BasePower chain participant when its condition holds.
@@ -133,10 +141,10 @@ pub struct MoveBehavior {
     pub crash_damage: bool,
     /// Showdown `onHit` curing the target of this status (Wake-Up Slap: sleep, Smelling Salts:
     /// paralysis) once the hit lands.
-    pub cures_target_status: Option<crate::state::NonVolatileStatus>,
+    pub cures_target_status: Option<NonVolatileStatus>,
     /// Fling's `onHit` from its item's `fling.effect` (White Herb, Mental Herb), set as the
     /// move is prepared (`engine::prepared_move`, DESIGN.md R-M8-86).
-    pub flung_on_hit: Option<crate::effects::items::FlingEffect>,
+    pub flung_on_hit: Option<FlingEffect>,
     /// Clear Smog's `onHit`: the target's stat stages go back to 0 once the hit lands
     /// (`BattleContext::clear_stages`).
     pub clears_target_stages: bool,
@@ -161,20 +169,20 @@ pub struct MoveBehavior {
     pub through_gen2_substitute: bool,
     /// Fell Stinger's `onAfterMoveSecondarySelf`: the user raises this stat when the move's
     /// target is down after the move (by `HitRules::knock_out_boost_stages`).
-    pub knock_out_boost: Option<crate::state::Stat>,
+    pub knock_out_boost: Option<Stat>,
     /// Order Up's `onAfterMoveSecondarySelf` (DESIGN.md §43.4): the commanded Dondozo raises a
     /// stat by the forme of the Tatsugiri in its mouth.
     pub order_up: bool,
     /// Relic Song's `onAfterMoveSecondarySelf` (DESIGN.md §43.4): a user of this species of its
     /// own, not transformed, switches between its two formes once the move did something —
     /// unless Sheer Force kept the event from running.
-    pub forme_toggle: Option<(crate::ids::SpeciesId, crate::ids::SpeciesId)>,
+    pub forme_toggle: Option<(SpeciesId, SpeciesId)>,
     /// A secondary's own `onHit` as data: the effect it applies, on its condition (Burning
     /// Jealousy, Alluring Voice).
     pub secondary_on_hit: Option<SecondaryOnHit>,
     /// Gen 4-5 Chatter's `onModifyMove`: the move's secondaries need the user to be this
     /// species (Chatot).
-    pub secondaries_need_user_species: Option<crate::ids::SpeciesId>,
+    pub secondaries_need_user_species: Option<SpeciesId>,
     /// Gen 2 Tri Attack's `onHit` (`move.statusRoll`): its random status is drawn on every hit
     /// before the secondary's chance, and a frozen target thaws when the draw is a burn.
     pub status_pick_before_chance: bool,
@@ -230,10 +238,10 @@ pub struct MoveBehavior {
     pub breaks_screens: bool,
     /// Grassy Glide (`onModifyPriority`): +1 priority while this terrain is up and the user is
     /// grounded.
-    pub terrain_priority: Option<crate::state::TerrainKind>,
+    pub terrain_priority: Option<TerrainKind>,
     /// Expanding Force (`onModifyMove`): in this terrain, a grounded user's move hits all
     /// adjacent foes (`engine::modified_move`, the targets resolved again).
-    pub terrain_spread: Option<crate::state::TerrainKind>,
+    pub terrain_spread: Option<TerrainKind>,
     /// Secret Power (`onModifyMove`): in a terrain its secondary is the terrain's (30 %
     /// paralysis, sleep, −1 Special Attack, −1 Speed); with none, its own.
     pub terrain_secondaries: bool,
@@ -266,7 +274,7 @@ pub struct MoveBehavior {
     /// Burn Up, Double Shock: the move's `onTryMove` stops it (`-fail`, neither failed nor
     /// succeeded) for a user without this type; its `self.onHit`, as Rapid Spin's lands on each
     /// hit, turns this type of the user's into `???` (`setType`).
-    pub burns_up: Option<crate::dex::PokemonType>,
+    pub burns_up: Option<PokemonType>,
     /// Plasma Fists (`pseudoWeather: 'iondeluge'` on a damaging move, no callback): each hit on
     /// the target's body starts Ion Deluge (`runMoveEffects`, before the secondaries); the dex
     /// takes the key as consumed.
@@ -283,7 +291,7 @@ pub struct MoveBehavior {
     /// Chilly Reception, Focus Punch, Beak Blast, Shell Trap (`priorityChargeCallback`; Gen 3-4
     /// Focus Punch `beforeTurnCallback`): chosen, the move puts this volatile on its user as the
     /// turn begins (DESIGN.md §15.8).
-    pub turn_start_volatile: Option<crate::state::VolatileConditionKind>,
+    pub turn_start_volatile: Option<VolatileConditionKind>,
     /// Gen 5+ Focus Punch (`beforeMoveCallback`): a user that lost its focus does not move — no
     /// PP spent, the move failed (`cant … Focus Punch`).
     pub lost_focus_stops: bool,
@@ -297,7 +305,7 @@ pub struct MoveBehavior {
     pub needs_armed_trap: bool,
     /// Counter, Mirror Coat (`beforeTurnCallback`, their volatile's `onRedirectTarget`), Metal
     /// Burst, Comeuppance (`onModifyTarget`): the move goes where the attacker it answers stood.
-    pub strikes_back_at: Option<crate::dex::Retaliation>,
+    pub strikes_back_at: Option<Retaliation>,
     /// Explosion, Self-Destruct (Showdown names them by id in `getDamage`, no callback): in the
     /// generations `SelfFaintRules::explosion_halves_defense` says, the target's Defense is
     /// halved.
@@ -391,7 +399,7 @@ pub enum AfterHitEffect {
     ClearHazards,
     /// Stone Axe, Ceaseless Edge: this entry hazard is laid on the user's foes' side (Stealth
     /// Rock, a layer of Spikes).
-    LayHazard(crate::state::SideConditionKind),
+    LayHazard(SideConditionKind),
     /// Ice Spinner: the terrain ends (`BattleContext::clear_terrain`).
     ClearTerrain,
 }
@@ -407,9 +415,9 @@ pub struct TargetHeal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetHealWhen {
     /// Heal Pulse: the user has this ability (`hasAbility('megalauncher')`: 0.75).
-    UserAbility(crate::ids::AbilityId),
+    UserAbility(AbilityId),
     /// Floral Healing: this terrain is up (`field.isTerrain`, grounded or not: 0.667).
-    Terrain(crate::state::TerrainKind),
+    Terrain(TerrainKind),
 }
 
 /// Showdown callbacks that only announce something: the engine records the fact, it has nothing
@@ -449,7 +457,7 @@ pub enum OwnType {
     /// Revelation Dance: the user's first type.
     UserFirstType,
     /// Raging Bull: the type its user's form gives it (Tauros-Paldea).
-    UserSpecies(&'static [(crate::ids::SpeciesId, crate::dex::PokemonType)]),
+    UserSpecies(&'static [(SpeciesId, PokemonType)]),
     /// Terrain Pulse: the terrain's type, its power doubled, for a grounded user in one.
     Terrain,
     /// Hidden Power: the user's Hidden Power type (`PokemonState::hidden_power`).
@@ -540,8 +548,8 @@ impl RandomPower {
 /// What a secondary's `onHit` does (the secondary table declares only its chance).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SecondaryOnHit {
-    pub effect: crate::dex::SecondaryEffect,
-    pub requires: Option<crate::dex::SecondaryRequirement>,
+    pub effect: SecondaryEffect,
+    pub requires: Option<SecondaryRequirement>,
 }
 
 /// A move's own effectiveness against each defending type (Showdown `onEffectiveness`, run
@@ -549,9 +557,9 @@ pub struct SecondaryOnHit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypeEffectiveness {
     /// Flying Press: the chart's modifier times that of this second type.
-    AlsoAs(crate::dex::PokemonType),
+    AlsoAs(PokemonType),
     /// Freeze-Dry: super effective against this type whatever the chart says.
-    SuperEffectiveOn(crate::dex::PokemonType),
+    SuperEffectiveOn(PokemonType),
     /// Thousand Arrows (with `ignoreImmunity: {Ground: true}`): a Ground move that reaches a
     /// target off the ground, a Flying type's immunity counting as neutral (its
     /// `onEffectiveness` returns 0 where `runImmunity('Ground')` fails).
@@ -569,14 +577,14 @@ pub enum TryUse {
     /// Gen 7+ Dark Void: only this species can use it (`-fail|user|move: Dark Void`). Showdown
     /// also lets a bounced one through (`move.hasBounced`); Magic Coat and Magic Bounce are not
     /// modelled yet.
-    UserSpecies(crate::ids::SpeciesId),
+    UserSpecies(SpeciesId),
     /// Aura Wheel: any forme of this species (`source.species.baseSpecies === 'Morpeko'`: the
     /// name its battling species is based on).
-    UserSpeciesFamily(crate::ids::SpeciesId),
+    UserSpeciesFamily(SpeciesId),
     /// Poltergeist: only against a target holding an item (`-fail`).
     TargetHoldsItem,
     /// Aurora Veil: only in this weather (hail / snow, `-fail`).
-    InWeather(crate::state::WeatherKind),
+    InWeather(WeatherKind),
     /// Gen 4 Feint: only against a target that is protecting itself (`-fail`).
     TargetProtected,
     /// Steel Roller: only while a terrain is up (`!isTerrain('')`).
@@ -592,7 +600,7 @@ pub enum TryUse {
     OtherMovesUsed,
     /// Counter, Mirror Coat (Gen 3+), Metal Burst, Comeuppance: only with a hit this turn to
     /// strike back at (`engine::retaliation_record`).
-    StrikesBack(crate::dex::Retaliation),
+    StrikesBack(Retaliation),
     /// Spit Up: only with a Stockpile (`-fail`).
     Stockpiled,
     /// Stuff Cheeks: only while the user holds a berry (`getItem().isBerry`: set aside or not).
@@ -724,7 +732,7 @@ pub enum PowerFormula {
     /// Spit Up: 100 per Stockpile layer.
     StockpileLayers,
     /// Wake-Up Slap (a sleeping or Comatose target), Smelling Salts (a paralysed one): doubled.
-    DoubledAgainst(crate::state::NonVolatileStatus),
+    DoubledAgainst(NonVolatileStatus),
     /// Low Kick, Grass Knot: the target's weight in bands.
     TargetWeightBands,
     /// Heavy Slam, Heat Crash: the user's weight against the target's.
@@ -771,7 +779,7 @@ pub enum PowerCondition {
     /// Psyblade: Electric Terrain is up.
     ElectricTerrain,
     /// Expanding Force: this terrain is up and the user is grounded.
-    GroundedInTerrain(crate::state::TerrainKind),
+    GroundedInTerrain(TerrainKind),
     /// Retaliate: a Pokémon on the user's side fainted last turn.
     AllyFaintedLastTurn,
     /// Lash Out: the user's stats were lowered this turn.
@@ -781,7 +789,7 @@ pub enum PowerCondition {
     /// Solar Beam: rain, sandstorm or snow (anything but sun) is up.
     WeakeningWeather,
     /// Grav Apple: this pseudo-weather (Gravity) is up.
-    FieldCondition(crate::state::FieldConditionKind),
+    FieldCondition(FieldConditionKind),
     /// Gen 6+ Knock Off: the target holds an item its own `onTakeItem` would let this move take
     /// (Showdown `singleEvent('TakeItem')` on the item alone, so Sticky Hold does not stop it).
     TargetItemTakable(MoveId),

@@ -1,12 +1,19 @@
 //! The end-of-turn residual run: the handlers one by one in their order, each condition's own
 //! handler (`residual_effects.rs`) run from here, the Emergency Exit checks after.
 
+use crate::dex::PokemonType;
+use crate::engine;
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::context::{BattleContext, EffectSource};
 use crate::engine::trace::TraceEvent;
+use crate::engine::{
+    DamageAmount, DamageFlags, DamageKind, DamageRequest, HealRequest, environment, two_turn,
+};
 use crate::ids::{PokemonId, SideId};
 use crate::rules::ResidualKind;
-use crate::state::{BattlePhase, RandomRequestKind, VolatileConditionKind};
+use crate::state::{
+    BattlePhase, RandomRequestKind, SideConditionKind, TerrainKind, VolatileConditionKind,
+};
 
 use super::order;
 use super::order::ResidualHandler;
@@ -36,12 +43,7 @@ impl BattleEngine {
         self.residual_speeds = self
             .active_pokemon()
             .into_iter()
-            .map(|id| {
-                (
-                    id,
-                    crate::engine::residual_speed(&self.state, &self.rules, id),
-                )
-            })
+            .map(|id| (id, engine::residual_speed(&self.state, &self.rules, id)))
             .collect();
         self.run_residual_handlers();
         self.residual_speeds.clear();
@@ -57,7 +59,7 @@ impl BattleEngine {
                 if self.state.side_mut(side).conditions.tick_tailwind() {
                     self.trace.push(TraceEvent::SideConditionEnded {
                         side,
-                        kind: crate::state::SideConditionKind::Tailwind,
+                        kind: SideConditionKind::Tailwind,
                     });
                 }
             }
@@ -308,8 +310,7 @@ impl BattleEngine {
             // A berry at the end of the turn: its own `onResidual` (Gen 2-3 HP and confusion
             // berries, Gen 2 Berry Juice), or a Gen 2 status berry's check.
             ResidualKind::Berry => {
-                let Some((_, item)) = crate::engine::held_item(&self.state, &self.rules, holder)
-                else {
+                let Some((_, item)) = engine::held_item(&self.state, &self.rules, holder) else {
                     return ResidualRun::Ran;
                 };
                 let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
@@ -330,8 +331,7 @@ impl BattleEngine {
             | ResidualKind::MirrorHerb
             | ResidualKind::EjectPack
             | ResidualKind::StickyBarb => {
-                let Some((_, item)) = crate::engine::held_item(&self.state, &self.rules, holder)
-                else {
+                let Some((_, item)) = engine::held_item(&self.state, &self.rules, holder) else {
                     return ResidualRun::Ran;
                 };
                 if let Some(participant) = item.residual
@@ -361,12 +361,11 @@ impl BattleEngine {
                 let Some(ability) = self
                     .state
                     .pokemon(holder)
-                    .and_then(|p| crate::engine::ability_running(&self.state, &self.rules, p))
+                    .and_then(|p| engine::ability_running(&self.state, &self.rules, p))
                 else {
                     return ResidualRun::Ran;
                 };
-                if let Some(participant) =
-                    crate::engine::ability_behavior(&self.rules, ability).residual
+                if let Some(participant) = engine::ability_behavior(&self.rules, ability).residual
                     && participant.kind == kind
                 {
                     let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
@@ -389,7 +388,7 @@ impl BattleEngine {
                 };
                 let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
                 let amount = ctx.big_root(holder, (max_hp / 16).max(1));
-                ctx.apply_heal(crate::engine::HealRequest {
+                ctx.apply_heal(HealRequest {
                     target: holder,
                     amount,
                     source: EffectSource::Volatile(volatile),
@@ -402,21 +401,17 @@ impl BattleEngine {
                     return ResidualRun::Ran;
                 };
                 // Fire types are spared (Showdown's `onResidual`: `!pokemon.hasType('Fire')`).
-                if crate::engine::types_of(&self.state, &self.rules, pokemon)
-                    .contains(crate::dex::PokemonType::Fire)
-                {
+                if engine::types_of(&self.state, &self.rules, pokemon).contains(PokemonType::Fire) {
                     return ResidualRun::Ran;
                 }
                 let amount = (pokemon.base_max_hp() / 8).max(1);
                 let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-                ctx.apply_damage(crate::engine::DamageRequest {
+                ctx.apply_damage(DamageRequest {
                     target: holder,
-                    amount: crate::engine::DamageAmount(amount),
-                    kind: crate::engine::DamageKind::Residual,
-                    source: EffectSource::SideCondition(
-                        crate::state::SideConditionKind::FirePledge,
-                    ),
-                    flags: crate::engine::DamageFlags::default(),
+                    amount: DamageAmount(amount),
+                    kind: DamageKind::Residual,
+                    source: EffectSource::SideCondition(SideConditionKind::FirePledge),
+                    flags: DamageFlags::default(),
                 });
             }
             ResidualKind::Octolock => {
@@ -427,17 +422,17 @@ impl BattleEngine {
                 let Some(pokemon) = self.state.pokemon(holder) else {
                     return ResidualRun::Ran;
                 };
-                if !crate::engine::environment::grounded(&self.state, &self.rules, pokemon)
-                    || crate::engine::two_turn::hiding(pokemon).is_some()
+                if !environment::grounded(&self.state, &self.rules, pokemon)
+                    || two_turn::hiding(pokemon).is_some()
                 {
                     return ResidualRun::Ran;
                 }
                 let amount = (pokemon.base_max_hp() / 16).max(1);
                 let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
-                ctx.apply_heal(crate::engine::HealRequest {
+                ctx.apply_heal(HealRequest {
                     target: holder,
                     amount,
-                    source: EffectSource::Terrain(crate::state::TerrainKind::Grassy),
+                    source: EffectSource::Terrain(TerrainKind::Grassy),
                     direct: false,
                 });
             }

@@ -3,12 +3,12 @@
 //! battle-start forme a Rusted Sword gives before anyone is on the field.
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
-use pokemon_battle_engine::ids::{ItemId, PokemonId, SideId, SpeciesId};
+use pokemon_battle_engine::ids::{AbilityId, ItemId, MoveId, PokemonId, SideId, SpeciesId};
 use pokemon_battle_engine::rules::{ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
-use pokemon_battle_engine::state::{BattleState, SideState};
+use pokemon_battle_engine::state::{BattleState, SideState, TransformState};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const FOE: PokemonId = PokemonId(2);
@@ -70,7 +70,7 @@ fn the_orbs_ask_the_battling_species_by_generation() {
             let mut ditto = pokemon.clone();
             ditto.species = Some(SpeciesId::DITTO);
             ditto.forme = None;
-            ditto.transform = Some(Box::new(pokemon_battle_engine::state::TransformState {
+            ditto.transform = Some(Box::new(TransformState {
                 into: FOE,
                 species: Some(SpeciesId::DIALGA),
                 types: pokemon.types,
@@ -79,7 +79,7 @@ fn the_orbs_ask_the_battling_species_by_generation() {
                 moves: pokemon.moves,
                 hidden_power: pokemon.hidden_power,
             }));
-            let species = pokemon_battle_engine::engine::item_species(&rules, &ditto);
+            let species = engine::item_species(&rules, &ditto);
             assert_eq!(
                 species == Some(SpeciesId::DIALGA),
                 battling,
@@ -107,7 +107,7 @@ fn the_griseous_orb_follows_the_generations_take_rule() {
             &set(taker, &["Harden"], ""),
         );
         assert_eq!(
-            pokemon_battle_engine::engine::item_refuses_take(
+            engine::item_refuses_take(
                 engine.state(),
                 &rules,
                 ItemId::GRISEOUS_ORB,
@@ -127,7 +127,7 @@ fn the_griseous_orb_follows_the_generations_take_rule() {
 fn a_mask_answers_its_own_formes_only() {
     let rules = rules(Generation::Gen9);
     let dex = DexResolver::resolve(Generation::Gen9);
-    let behavior = pokemon_battle_engine::engine::item_behavior(&rules, ItemId::CORNERSTONE_MASK);
+    let behavior = engine::item_behavior(&rules, ItemId::CORNERSTONE_MASK);
     let move_def = dex.move_by_name("Ivy Cudgel").unwrap();
     let admits = |species| {
         behavior
@@ -158,14 +158,8 @@ fn the_rusted_sword_crowns_its_holder_at_battle_start() {
     let pokemon = engine.state().pokemon(USER).unwrap();
     assert_eq!(pokemon.species, Some(SpeciesId::ZACIAN_CROWNED));
     assert_eq!(pokemon.forme, None, "the crowned forme is its own");
-    assert_eq!(
-        pokemon_battle_engine::engine::raw_ability(pokemon),
-        pokemon_battle_engine::ids::AbilityId::INTREPID_SWORD
-    );
-    assert_eq!(
-        pokemon.move_slots()[0].move_id,
-        pokemon_battle_engine::ids::MoveId::BEHEMOTH_BLADE
-    );
+    assert_eq!(engine::raw_ability(pokemon), AbilityId::INTREPID_SWORD);
+    assert_eq!(pokemon.move_slots()[0].move_id, MoveId::BEHEMOTH_BLADE);
     // Three PP Ups of Behemoth Blade's 5 PP (Gen 8's `calculatePP`).
     assert_eq!(pokemon.move_slots()[0].max_pp, 8);
     // The leads have not entered yet, so Intrepid Sword has not started: the boost comes with

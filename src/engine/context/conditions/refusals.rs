@@ -1,10 +1,14 @@
 //! Who keeps a volatile off a Pokémon (an ability, its side's veil) and the line it says.
 
+use crate::dex::PokemonType;
+use crate::effects::abilities::StatusImmunity;
+use crate::engine;
 use crate::engine::context::battle_context::BattleContext;
 use crate::engine::context::effect_source::EffectSource;
+use crate::engine::stats;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{AbilityId, PokemonId};
-use crate::state::VolatileConditionKind;
+use crate::state::{VolatileConditionKind, WeatherKind};
 
 impl BattleContext<'_> {
     /// Showdown `TryAddVolatile`: an ability refuses the volatile — the target's own (Inner
@@ -31,22 +35,22 @@ impl BattleContext<'_> {
     ) -> Option<(PokemonId, AbilityId, bool, bool)> {
         use crate::effects::abilities::{VolatileGuard, VolatileGuardWhen};
         let pokemon = self.state.pokemon(target)?;
-        let own = crate::engine::ability_handlers(self.state, self.rules, pokemon);
+        let own = engine::ability_handlers(self.state, self.rules, pokemon);
         let covers = |guard: &VolatileGuard| {
             guard.kinds.contains(&kind)
                 && match guard.when {
                     VolatileGuardWhen::Always => true,
                     VolatileGuardWhen::Sun => {
-                        crate::engine::weather_for(self.state, self.rules, target)
-                            == Some(crate::state::WeatherKind::Sun)
+                        engine::weather_for(self.state, self.rules, target)
+                            == Some(WeatherKind::Sun)
                     }
                     VolatileGuardWhen::GrassType => {
-                        crate::engine::types_of(self.state, self.rules, pokemon)
-                            .contains(crate::dex::PokemonType::Grass)
+                        engine::types_of(self.state, self.rules, pokemon)
+                            .contains(PokemonType::Grass)
                     }
                 }
         };
-        let refused = |named| Some((target, crate::engine::raw_ability(pokemon), named, false));
+        let refused = |named| Some((target, engine::raw_ability(pokemon), named, false));
         if own.blocks_volatiles.contains(&kind)
             || own
                 .in_forme_blocks
@@ -55,21 +59,19 @@ impl BattleContext<'_> {
         {
             return refused(true);
         }
-        if own.status_immunity == Some(crate::effects::abilities::StatusImmunity::Volatile(kind)) {
+        if own.status_immunity == Some(StatusImmunity::Volatile(kind)) {
             return refused(false);
         }
         // `runEvent`'s `speedSort`: of two guards on the side (an Aroma Veil Entrainment gave the
         // target beside its partner's own), the faster holder's refuses and is named (R-M10-53).
-        crate::engine::allied_ability_holders(self.state, self.rules, target)
+        engine::allied_ability_holders(self.state, self.rules, target)
             .into_iter()
             .filter(|(_, b)| b.volatile_guard.is_some_and(|g| g.allies && covers(&g)))
-            .min_by_key(|(holder, _)| {
-                std::cmp::Reverse(crate::engine::stats::handler_speed(self.state, *holder))
-            })
+            .min_by_key(|(holder, _)| std::cmp::Reverse(stats::handler_speed(self.state, *holder)))
             .and_then(|(holder, _)| {
                 self.state
                     .pokemon(holder)
-                    .map(|ally| (holder, crate::engine::raw_ability(ally), true, true))
+                    .map(|ally| (holder, engine::raw_ability(ally), true, true))
             })
     }
 

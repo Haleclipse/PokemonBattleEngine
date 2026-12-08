@@ -3,13 +3,17 @@
 
 use std::ops::ControlFlow;
 
+use crate::effects::moves::OwnType;
+use crate::engine;
 use crate::engine::{
-    BattleContext, BattleError, MoveExecution, MoveFailReason, MovePipeline, TraceEvent,
-    ZMoveExecution,
+    BattleContext, BattleError, MechanicChoice, MoveExecution, MoveFailReason, MovePipeline,
+    TraceEvent, ZMoveExecution, two_turn,
 };
 use crate::ids::{MoveId, MoveSlot, PokemonId};
 use crate::rules::MovesSlot;
-use crate::state::{MoveResult, NonVolatileStatus, VolatileConditionKind};
+use crate::state::{
+    CallSource, MoveResult, NonVolatileStatus, SelectedMove, VolatileConditionKind,
+};
 
 use super::run::{MoveRun, MoveStage};
 
@@ -47,8 +51,8 @@ impl MovePipeline<'_> {
         // way round (`ChargeModel::Gen1`: pokered decrements the PP as the charged move goes
         // out, `PlayerCanExecuteChargingMove`).
         let gen1_charge = self.rules.two_turn.gen1();
-        let charging_now = !releasing
-            && crate::engine::two_turn::will_charge(self.state, self.rules, actor, move_def);
+        let charging_now =
+            !releasing && two_turn::will_charge(self.state, self.rules, actor, move_def);
         // A called move spends no PP (Showdown `useMove` has no `deductPP`; the caller paid).
         let pays_pp = self.call.is_none()
             && if gen1_charge {
@@ -81,7 +85,7 @@ impl MovePipeline<'_> {
             && let Some(frame) = self.call
             && matches!(
                 frame.source,
-                crate::state::CallSource::Move(MoveId::METRONOME | MoveId::MIRROR_MOVE)
+                CallSource::Move(MoveId::METRONOME | MoveId::MIRROR_MOVE)
             )
         {
             let side = self.state.pokemon(actor).map(|p| p.side);
@@ -144,7 +148,7 @@ impl MovePipeline<'_> {
             && if self.state.fight_actors.contains(&actor) {
                 matches!(
                     self.state.side(pokemon.side).last_selected_move,
-                    Some(crate::state::SelectedMove::Move(selected)) if paying != selected
+                    Some(SelectedMove::Move(selected)) if paying != selected
                 )
             } else {
                 paying != move_id
@@ -248,13 +252,13 @@ impl MovePipeline<'_> {
         // (`sourceEffect === 'snatch'`).
         let snatched = matches!(
             self.call.map(|frame| frame.source),
-            Some(crate::state::CallSource::Move(MoveId::SNATCH))
+            Some(CallSource::Move(MoveId::SNATCH))
         );
         if !self.rules.conditions.items.choice_locks_after_the_move
             && !self.bounced
             && !snatched
             && let Some(handler) =
-                crate::engine::item_handler(self.state, self.rules, actor, |b| b.move_decided)
+                engine::item_handler(self.state, self.rules, actor, |b| b.move_decided)
         {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             handler(&mut ctx, actor, move_id);
@@ -262,7 +266,7 @@ impl MovePipeline<'_> {
         // Gorilla Tactics (`onModifyMove`): the first move since coming in, Struggle aside — a
         // Z-powered move neither takes the lock nor answers it (DESIGN.md §44.4).
         let gorilla = self.state.pokemon(actor).is_some_and(|pokemon| {
-            crate::engine::ability_handler(self.state, self.rules, pokemon, |b| b.choice_lock)
+            engine::ability_handler(self.state, self.rules, pokemon, |b| b.choice_lock)
         });
         if !struggling
             && !self.z_powered
@@ -344,13 +348,8 @@ impl MovePipeline<'_> {
         // An Illusion wears off first (`runMove`: `if (pokemon.illusion)` its `End`; Bulbapedia:
         // "the illusion wears off immediately before using the Z-Move", R-M11-98).
         BattleContext::new(self.state, self.rules, self.trace).end_illusion(actor);
-        crate::engine::spend_mechanic(
-            self.state,
-            self.trace,
-            actor,
-            crate::engine::MechanicChoice::ZMove,
-        )
-        .expect("the Z-Move's user is in the battle");
+        engine::spend_mechanic(self.state, self.trace, actor, MechanicChoice::ZMove)
+            .expect("the Z-Move's user is in the battle");
         let crystal = self.state.pokemon(actor).and_then(|p| p.held_item);
         self.trace.push(TraceEvent::ZPower {
             actor,
@@ -360,7 +359,7 @@ impl MovePipeline<'_> {
         });
         if let Some(effect) = &z.status_effect {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
-            crate::engine::run_z_power(&mut ctx, actor, z.move_def.id, effect);
+            engine::run_z_power(&mut ctx, actor, z.move_def.id, effect);
         }
     }
 
@@ -368,7 +367,7 @@ impl MovePipeline<'_> {
     /// the Weather Ball (`[from] move: Weather Ball`, R-M11-192).
     fn weather_ball_z(&self, z: &ZMoveExecution) -> bool {
         self.dex.move_by_id(z.base).is_some_and(|base| {
-            base.behavior.own_type == Some(crate::effects::moves::OwnType::Weather)
+            base.behavior.own_type == Some(OwnType::Weather)
                 && base.move_type != z.move_def.move_type
         })
     }

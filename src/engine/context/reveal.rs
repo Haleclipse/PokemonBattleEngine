@@ -2,8 +2,10 @@
 //! §47.0 item 12): an item consumed, seen or not, announced, revealed, at work; an ability at
 //! work or activated, Forewarn's warning.
 
+use crate::engine;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
+use crate::state::ItemState;
 
 use super::battle_context::BattleContext;
 use super::effect_source::EffectSource;
@@ -29,13 +31,13 @@ impl<'a> BattleContext<'a> {
         if pokemon.hp == 0
             && !pokemon
                 .held_item
-                .is_some_and(|item| crate::engine::item_behavior(self.rules, item).is_gem)
+                .is_some_and(|item| engine::item_behavior(self.rules, item).is_gem)
         {
             return None;
         }
         let pokemon = self.state.pokemon_mut(holder)?;
         let item = pokemon.held_item.take()?;
-        pokemon.item_state = crate::state::ItemState::default();
+        pokemon.item_state = ItemState::default();
         pokemon.history.last_item = Some(item);
         pokemon.history.used_item_this_turn = true;
         self.trace

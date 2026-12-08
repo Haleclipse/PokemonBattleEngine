@@ -9,10 +9,9 @@
 mod support_choices;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{
-    ActionChoice, EffectSource, EngineStep, SideChoice, SlotChoice, TraceEvent,
+    ActionChoice, EffectSource, EngineStep, SideChoice, SlotChoice, StatusBlockReason, TraceEvent,
 };
 use pokemon_battle_engine::ids::{AbilityId, MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
@@ -20,6 +19,7 @@ use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattleState, NonVolatileStatus, SideState, VolatileConditionKind,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const A: PokemonId = PokemonId(1);
 const B: PokemonId = PokemonId(2);
@@ -140,9 +140,7 @@ fn magma_armor_refuses_a_freeze_its_secondary_rolled() {
             event,
             TraceEvent::StatusBlocked {
                 target: B,
-                reason: pokemon_battle_engine::engine::StatusBlockReason::Ability(
-                    AbilityId::MAGMA_ARMOR
-                ),
+                reason: StatusBlockReason::Ability(AbilityId::MAGMA_ARMOR),
                 ..
             }
         )));
@@ -195,12 +193,12 @@ fn ability_refuses_status_asks_the_holder_and_its_partners() {
     };
     let state = BattleState::new(pokemon, [side([ids[0], ids[1]]), side([ids[2], ids[3]])], 1);
     let refuses = |target: PokemonId, status: NonVolatileStatus| {
-        pokemon_battle_engine::engine::ability_refuses_status(
+        engine::ability_refuses_status(
             &state,
             &rules,
             target,
             status,
-            pokemon_battle_engine::engine::EffectSource::Move {
+            EffectSource::Move {
                 pokemon: ids[0],
                 move_id: MoveId::SING,
             },

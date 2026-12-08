@@ -4,13 +4,16 @@
 //! `UpdateRules` decide where the engine calls it; this is the one dispatcher every call site
 //! shares.
 
-use crate::effects::abilities::AbilityUpdate;
+use crate::effects::abilities::{AbilityUpdate, forme_ability};
 use crate::effects::items::{EatEffect, ItemUpdate};
+use crate::engine;
+use crate::engine::{CureReason, stats};
 use crate::ids::PokemonId;
-
-use super::BattleContext;
 use crate::inline_vec::InlineVec;
 use crate::rules::{HpShare, MAX_POSITIONS, OnField};
+use crate::state::VolatileConditionKind;
+
+use super::BattleContext;
 
 /// Whether an `Update` comes before or after Showdown processes the faints of the step it
 /// follows (`faintMessages`): a Pokémon at 0 HP whose faint is still pending is on the field
@@ -41,7 +44,7 @@ impl<'a> BattleContext<'a> {
         let mut order: InlineVec<(PokemonId, u32), MAX_POSITIONS> = on_field
             .iter()
             .filter(|id| self.state.pokemon(**id).is_some_and(|p| !p.is_fainted()))
-            .map(|id| (*id, crate::engine::stats::handler_speed(self.state, *id)))
+            .map(|id| (*id, stats::handler_speed(self.state, *id)))
             .collect();
         order.sort_by_key(|(_, speed)| std::cmp::Reverse(*speed));
         for (pokemon, _) in order {
@@ -76,8 +79,7 @@ impl<'a> BattleContext<'a> {
     fn update_ability(&mut self, holder: PokemonId) {
         // Whether the ability has an `onUpdate` comes first, whether it runs only then (R-M10-10).
         let updates = self.state.pokemon(holder).is_some_and(|pokemon| {
-            let behavior =
-                crate::engine::ability_behavior(self.rules, crate::engine::raw_ability(pokemon));
+            let behavior = engine::ability_behavior(self.rules, engine::raw_ability(pokemon));
             behavior.trace || behavior.update.is_some()
         });
         if !updates {
@@ -86,28 +88,26 @@ impl<'a> BattleContext<'a> {
         let Some(ability) = self.running_ability(holder) else {
             return;
         };
-        let behavior = crate::engine::ability_behavior(self.rules, ability);
+        let behavior = engine::ability_behavior(self.rules, ability);
         if behavior.trace {
             self.trace_ability(holder);
         }
         match behavior.update {
             // Disguise / Ice Face: the broken forme is taken (and Disguise's cost paid).
             Some(AbilityUpdate::BustedForme(absorbing)) => absorbing.update(self, holder),
-            Some(AbilityUpdate::Commander) => {
-                crate::effects::abilities::forme_ability::commander(self, holder)
-            }
+            Some(AbilityUpdate::Commander) => forme_ability::commander(self, holder),
             Some(AbilityUpdate::CureStatus(statuses)) => {
                 if self
                     .status_of(holder)
                     .is_some_and(|status| statuses.contains(&status))
                 {
                     self.ability_activated(holder, ability);
-                    self.cure_status(holder, crate::engine::CureReason::Ability(ability));
+                    self.cure_status(holder, CureReason::Ability(ability));
                 }
             }
             Some(AbilityUpdate::EndVolatiles(kinds)) => {
                 for &kind in kinds {
-                    if kind == crate::state::VolatileConditionKind::Taunt
+                    if kind == VolatileConditionKind::Taunt
                         && !self.rules.conditions.oblivious_covers_taunt
                     {
                         continue;
@@ -143,10 +143,11 @@ impl<'a> BattleContext<'a> {
             self.end_volatile(holder, kind);
         }
         // Fling's `condition.onUpdate`: the item thrown goes.
-        if self.state.pokemon(holder).is_some_and(|p| {
-            p.volatiles
-                .contains(crate::state::VolatileConditionKind::Fling)
-        }) {
+        if self
+            .state
+            .pokemon(holder)
+            .is_some_and(|p| p.volatiles.contains(VolatileConditionKind::Fling))
+        {
             self.fling_lands(holder);
         }
     }
@@ -159,14 +160,12 @@ impl<'a> BattleContext<'a> {
             return;
         };
         // An item without an `onUpdate` runs here only as Gen 4's Micle Berry (below).
-        let Some((_, behavior)) =
-            crate::engine::held_item_with(self.state, self.rules, holder, |b| {
-                b.update.is_some() || b.eat_effect == Some(EatEffect::NextMoveAccuracy)
-            })
-        else {
+        let Some((_, behavior)) = engine::held_item_with(self.state, self.rules, holder, |b| {
+            b.update.is_some() || b.eat_effect == Some(EatEffect::NextMoveAccuracy)
+        }) else {
             return;
         };
-        let gluttony = crate::engine::gluttony(self.state, self.rules, pokemon);
+        let gluttony = engine::gluttony(self.state, self.rules, pokemon);
         let berries = &self.rules.conditions.berries;
         match behavior.update {
             Some(ItemUpdate::Eat(trigger))

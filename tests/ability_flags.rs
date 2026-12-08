@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use pokemon_battle_engine::dex::DexResolver;
 use pokemon_battle_engine::ids::AbilityId;
-use pokemon_battle_engine::rules::RulesResolver;
+use pokemon_battle_engine::rules::{ConditionRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use serde_json::Value;
 
@@ -19,10 +19,7 @@ fn showdown_id(name: &str) -> String {
 }
 
 /// The ids of the engine's list against the fixture's, for every generation from Gen 3.
-fn check(
-    flag: &str,
-    list: impl Fn(&pokemon_battle_engine::rules::ConditionRules) -> Vec<AbilityId>,
-) {
+fn check(flag: &str, list: impl Fn(&ConditionRules) -> Vec<AbilityId>) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let fixture: Value = serde_json::from_str(
         &std::fs::read_to_string(root.join("tests/fixtures/oracle/ability-flags.json"))

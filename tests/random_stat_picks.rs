@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
-use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice};
+use pokemon_battle_engine::engine::{
+    ActionChoice, EngineStep, STAGED_STATS, SideChoice, SlotChoice,
+};
 use pokemon_battle_engine::ids::{AbilityId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
@@ -80,7 +82,7 @@ fn after_one_residual(generation: Generation) -> [i8; 7] {
         .unwrap();
     while let EngineStep::Progressed { .. } = engine.step().unwrap() {}
     let stages = engine.state().pokemon(MOODY).unwrap().stages;
-    pokemon_battle_engine::engine::STAGED_STATS.map(|stat| stages.get(stat))
+    STAGED_STATS.map(|stat| stages.get(stat))
 }
 
 #[test]

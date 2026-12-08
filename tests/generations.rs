@@ -15,7 +15,8 @@ use pokemon_battle_engine::engine::{
 };
 use pokemon_battle_engine::ids::{ItemId, MoveId, MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{
-    DeclaredTarget, ResidualKind, ResolvedRules, RulesResolver, TargetPattern, TimedDuration,
+    DamageModifierKind, DeclaredTarget, ResidualKind, ResolvedRules, RulesResolver, TargetPattern,
+    TimedDuration,
 };
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
@@ -507,9 +508,7 @@ fn gen_3_doubling_comes_after_the_critical_hit_and_before_the_random_factor() {
             .damage()
             .modifier_order
     };
-    let at = |order: &[pokemon_battle_engine::rules::DamageModifierKind], kind| {
-        order.iter().position(|k| *k == kind).unwrap()
-    };
+    let at = |order: &[DamageModifierKind], kind| order.iter().position(|k| *k == kind).unwrap();
     let gen3 = order(Generation::Gen3);
     assert!(at(gen3, Critical) < at(gen3, DamageMultiplier));
     assert!(at(gen3, DamageMultiplier) < at(gen3, Stab));

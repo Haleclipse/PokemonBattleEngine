@@ -1,8 +1,10 @@
-use crate::ids::{MoveId, PokemonId, PositionId, SideId};
-use crate::rules::BattleTopology;
 use serde::{Deserialize, Serialize};
 
-use super::{BattleRng, FieldState, PokemonState, SideState};
+use crate::dex::MoveCategory;
+use crate::ids::{AbilityId, MoveId, PokemonId, PositionId, SideId};
+use crate::rules::BattleTopology;
+
+use super::{AbilityState, BattleRng, FieldState, PokemonState, SideState};
 
 /// The phases of a battle under way. What comes before it — registration, Team Preview, the
 /// picks — is the pre-battle session's (DESIGN.md §45.5): a battle starts at
@@ -166,12 +168,12 @@ pub struct BattleState {
     /// The "Curse glitch" (Trick-or-Treat, Gen 6-8 doubles): Pokémon in the second slot whose
     /// queued Curse now aims at their ally's slot (`action.targetLoc = -1`), as their move runs.
     #[serde(with = "crate::snapshot::wire")]
-    pub curse_glitched: Vec<crate::ids::PokemonId>,
+    pub curse_glitched: Vec<PokemonId>,
     /// The fainted Pokémon of `faint_queue` Showdown's `faintMessages` has reached already — at
     /// the end of a move's hit loop — though the engine processes them at the end of the
     /// action: their side's `pokemonLeft` no longer counts them.
     #[serde(with = "crate::snapshot::wire")]
-    pub announced_faints: Vec<crate::ids::PokemonId>,
+    pub announced_faints: Vec<PokemonId>,
     /// An Emergency Exit in the residual called off the switch flags `checkFainted` had just
     /// put on the fainted (Showdown `onEmergencyExit` clears every active's `switchFlag`): the
     /// emptied slots wait for a request of their own, after the exit's.
@@ -255,7 +257,7 @@ pub struct BattleState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CallSource {
     Move(#[serde(with = "crate::snapshot::wire")] MoveId),
-    Ability(#[serde(with = "crate::snapshot::wire")] crate::ids::AbilityId),
+    Ability(#[serde(with = "crate::snapshot::wire")] AbilityId),
 }
 
 /// Where a called move aims (Showdown `useMove`'s `target`): drawn at execution time, or the
@@ -299,7 +301,7 @@ pub enum QueueRequest {
         move_id: MoveId,
         slot: usize,
         #[serde(with = "crate::snapshot::wire")]
-        target_position: Option<crate::ids::PositionId>,
+        target_position: Option<PositionId>,
     },
 }
 
@@ -313,7 +315,7 @@ pub struct ActiveMove {
     pub move_id: MoveId,
     /// The category the move has as it is used (`activeMove.category`: Shell Side Arm may have
     /// turned it physical; Ice Face asks it, DESIGN.md §43.4).
-    pub category: crate::dex::MoveCategory,
+    pub category: MoveCategory,
     /// Showdown `move.stellarBoosted` (DESIGN.md §44.1): Stellar's boost was applied to this
     /// use of the move, so every other target of the same spread hit gets it too — the move
     /// object is shared, while `PokemonState::stellar_boosted_types` is spent per type.
@@ -342,7 +344,7 @@ pub struct QueuedMove {
     pub actor: PokemonId,
     #[serde(with = "crate::snapshot::wire")]
     pub move_id: MoveId,
-    pub category: crate::dex::MoveCategory,
+    pub category: MoveCategory,
     pub priority: i8,
     /// The action asks for the move's Z-Power (Showdown `action.zmove`): Me First refuses it.
     pub z_powered: bool,
@@ -510,7 +512,7 @@ impl BattleState {
     /// next effect order.
     pub fn restart_ability_state(&mut self, id: PokemonId) {
         if let Some(pokemon) = self.pokemon_mut(id) {
-            pokemon.ability_state = crate::state::AbilityState::default();
+            pokemon.ability_state = AbilityState::default();
         }
         self.stamp_ability_order(id);
     }

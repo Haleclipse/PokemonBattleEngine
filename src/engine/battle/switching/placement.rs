@@ -1,12 +1,14 @@
 //! A chosen switch carried out, a Pokémon put on its position, the drags (phazing).
 
+use crate::engine;
+use crate::engine::CureReason;
 use crate::engine::battle::engine::BattleEngine;
 use crate::engine::context::{BattleContext, PendingFaints};
 use crate::engine::error::BattleError;
 use crate::engine::execution::PendingExecution;
 use crate::engine::trace::TraceEvent;
 use crate::ids::{PokemonId, PositionId};
-use crate::state::{RandomRequestKind, VolatileConditionKind};
+use crate::state::{ItemState, RandomRequestKind, VolatileConditionKind};
 
 impl BattleEngine {
     /// A chosen switch: cleanup, placement, then the newcomer's switch-in (DESIGN.md §30.1).
@@ -83,7 +85,7 @@ impl BattleEngine {
         // as used (`moveSlot.used`, Last Resort).
         self.state.restart_ability_state(incoming);
         if let Some(pokemon) = self.state.pokemon_mut(incoming) {
-            pokemon.item_state = crate::state::ItemState::default();
+            pokemon.item_state = ItemState::default();
             for slot in pokemon.move_slots_mut() {
                 slot.used = false;
             }
@@ -136,7 +138,7 @@ impl BattleEngine {
                 target: previous,
                 seen_as: previous,
                 status: status.kind,
-                reason: crate::engine::CureReason::Fainted,
+                reason: CureReason::Fainted,
             });
         }
         let side = self.state.side_mut(spec.side);
@@ -154,7 +156,7 @@ impl BattleEngine {
         context.take_disguise(incoming);
         context.species_before_switch_in(incoming);
         let seen_as = self.seen_as(incoming);
-        let Some(sighting) = self.state.pokemon(incoming).map(crate::engine::sighting_of) else {
+        let Some(sighting) = self.state.pokemon(incoming).map(engine::sighting_of) else {
             return Ok(());
         };
         self.trace.push(TraceEvent::Switched {

@@ -1,6 +1,7 @@
 //! What a move's run gives back: each target's outcome (`HitOutcome`) and the run's
 //! (`MoveExecution`), a Z-Move's (`ZMoveExecution`).
 
+use crate::dex::{ResolvedMove, ZStatusEffect};
 use crate::engine::damage::{DamageAmount, HitBlockReason};
 use crate::ids::{MoveId, PokemonId};
 use crate::state::MoveResult;
@@ -57,12 +58,12 @@ pub struct MoveExecution {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZMoveExecution {
     /// The move to run in place of the slot's: the Z-Move, or the base move for a status one.
-    pub move_def: crate::dex::ResolvedMove,
+    pub move_def: ResolvedMove,
     /// Showdown `isZ` on the move being used: an ability does not retype it, Encore refuses it,
     /// Gorilla Tactics and the Choice items leave it alone, and it breaks Protect.
     pub powered: bool,
     /// The base move the crystal converted (`move.baseMove`): its PP pays, and the slot's.
-    pub base: crate::ids::MoveId,
+    pub base: MoveId,
     /// What a status move's Z power does before the move (`runZPower`).
-    pub status_effect: Option<crate::dex::ZStatusEffect>,
+    pub status_effect: Option<ZStatusEffect>,
 }

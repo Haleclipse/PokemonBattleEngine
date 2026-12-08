@@ -1,13 +1,16 @@
 //! The hit gate's stages in the generation's order (`resolve_hit_gate`), Dragon Darts' split
 //! taken step by step, and the block a stage records.
 
-use crate::dex::{MoveCategory, PrimaryEffect, ResolvedMove, StatusMoveEffect};
+use crate::dex::{MoveCategory, PokemonType, PrimaryEffect, ResolvedMove, StatusMoveEffect};
+use crate::effects::moves::{Announcement, TargetRule};
+use crate::engine;
 use crate::engine::context::BattleContext;
 use crate::engine::damage::HitBlockReason;
 use crate::engine::move_pipeline::outcome::HitOutcome;
 use crate::engine::move_pipeline::pipeline::MovePipeline;
 use crate::engine::trace::TraceEvent;
-use crate::ids::PokemonId;
+use crate::engine::{EffectSource, MoveFailReason, context, stats, two_turn};
+use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
 use crate::rules::{Fraction, HitStepOrder};
 use crate::state::{NonVolatileStatus, VolatileConditionKind};
 
@@ -62,14 +65,13 @@ impl MovePipeline<'_> {
         target: PokemonId,
         move_def: &ResolvedMove,
     ) -> Result<(), HitOutcome> {
-        let Some(kind) =
-            crate::engine::two_turn::dodged_by(self.state, self.rules, actor, target, move_def)
+        let Some(kind) = two_turn::dodged_by(self.state, self.rules, actor, target, move_def)
         else {
             return Ok(());
         };
         // Gen 2 on the cartridge: the flag is read (and cleared) before the target's flight
         // makes Earthquake, Fissure or Magnitude miss.
-        if crate::engine::context::locked_on(self.state, self.rules, actor, target) {
+        if context::locked_on(self.state, self.rules, actor, target) {
             BattleContext::new(self.state, self.rules, self.trace).consume_locked_on(target);
         }
         // A split Dragon Darts' first failure says nothing and ends the split (`smartTarget`).
@@ -144,7 +146,7 @@ impl MovePipeline<'_> {
                 let (effectiveness, immunity) = self.type_immunity(target, move_def);
                 // Gen 3's `tryMoveHit` treats the move's own immunity like the type's.
                 let immunity = immunity.or_else(|| {
-                    crate::engine::move_immune(self.state, self.rules, actor, target, move_def)
+                    engine::move_immune(self.state, self.rules, actor, target, move_def)
                         .then_some(HitBlockReason::MoveImmunity)
                 });
                 self.ohko_step(actor, target, move_def)?;
@@ -166,9 +168,7 @@ impl MovePipeline<'_> {
                         && matches!(
                             outcome,
                             HitOutcome::Blocked {
-                                reason: HitBlockReason::Ability(
-                                    crate::ids::AbilityId::WONDER_GUARD
-                                ),
+                                reason: HitBlockReason::Ability(AbilityId::WONDER_GUARD),
                                 ..
                             }
                         )
@@ -326,11 +326,8 @@ impl MovePipeline<'_> {
         if move_def.behavior.misses_maxed_attack
             && self.state.pokemon(target).is_some_and(|p| {
                 p.stages.attack >= 6
-                    || crate::engine::stats::apply_stage(
-                        self.rules,
-                        p.battle_stats().attack,
-                        p.stages.attack,
-                    ) >= 999
+                    || stats::apply_stage(self.rules, p.battle_stats().attack, p.stages.attack)
+                        >= 999
             })
         {
             return Err(self.block(actor, target, move_id, HitBlockReason::MissesMaxedAttack));
@@ -356,21 +353,21 @@ impl MovePipeline<'_> {
             && self.state.pokemon(target).is_some_and(|p| match rule {
                 // Gen 3-4 (the cartridge, issues.md I63): not while an uproar keeps the target
                 // awake.
-                crate::effects::moves::TargetRule::TargetUnstatused => {
+                TargetRule::TargetUnstatused => {
                     p.status.is_some()
                         || (self.rules.conditions.uproar.yawn_fails
-                            && crate::engine::context::kept_awake(self.state, self.rules, target))
+                            && context::kept_awake(self.state, self.rules, target))
                 }
-                crate::effects::moves::TargetRule::ItemBoundTarget => {
-                    crate::engine::raw_ability(p) == crate::ids::AbilityId::MULTITYPE
-                        || p.held_item == Some(crate::ids::ItemId::GRISEOUS_ORB)
+                TargetRule::ItemBoundTarget => {
+                    engine::raw_ability(p) == AbilityId::MULTITYPE
+                        || p.held_item == Some(ItemId::GRISEOUS_ORB)
                 }
-                crate::effects::moves::TargetRule::SuppressibleAbility => self
+                TargetRule::SuppressibleAbility => self
                     .rules
                     .conditions
                     .cant_suppress
-                    .contains(&crate::engine::raw_ability(p)),
-                crate::effects::moves::TargetRule::UserMovesLast => self
+                    .contains(&engine::raw_ability(p)),
+                TargetRule::UserMovesLast => self
                     .state
                     .pending_movers
                     .iter()
@@ -381,27 +378,25 @@ impl MovePipeline<'_> {
         }
         // Gastro Acid's `onTryHit`, then: Ability Shield (`hasItem`: its effects must apply)
         // blocks it (`-block`, no `-fail`).
-        if move_def.behavior.target_rule
-            == Some(crate::effects::moves::TargetRule::SuppressibleAbility)
-            && crate::engine::held_item_id(self.state, self.rules, target)
-                == Some(crate::ids::ItemId::ABILITY_SHIELD)
+        if move_def.behavior.target_rule == Some(TargetRule::SuppressibleAbility)
+            && engine::held_item_id(self.state, self.rules, target) == Some(ItemId::ABILITY_SHIELD)
         {
             return Err(self.block(
                 actor,
                 target,
                 move_id,
-                HitBlockReason::Item(crate::ids::ItemId::ABILITY_SHIELD),
+                HitBlockReason::Item(ItemId::ABILITY_SHIELD),
             ));
         }
         // Poltergeist's `onTryHit`: `-activate|target|move: Poltergeist|<item>` names the
         // target's item (R-M10-40).
-        if move_def.behavior.announcement == Some(crate::effects::moves::Announcement::TargetItem)
+        if move_def.behavior.announcement == Some(Announcement::TargetItem)
             && let Some(item) = self.state.pokemon(target).and_then(|p| p.held_item)
         {
             BattleContext::new(self.state, self.rules, self.trace).announce_item(
                 target,
                 item,
-                Some(crate::engine::EffectSource::Move {
+                Some(EffectSource::Move {
                     pokemon: actor,
                     move_id: move_def.id,
                 }),
@@ -469,7 +464,7 @@ impl MovePipeline<'_> {
     /// user's side fails; Gen 6+ one of 200 kg or more is too heavy (`-fail … [heavy]`, `null`);
     /// otherwise the user carries it up (`BattleContext::lift`) and the move stops (`null`).
     fn sky_drop_try_hit(&mut self, actor: PokemonId, target: PokemonId) -> Result<(), HitOutcome> {
-        let move_id = crate::ids::MoveId::SKY_DROP;
+        let move_id = MoveId::SKY_DROP;
         let carried = self
             .state
             .pokemon(actor)
@@ -480,7 +475,7 @@ impl MovePipeline<'_> {
                 return Err(self.block(actor, target, move_id, HitBlockReason::MoveRule));
             }
             if BattleContext::new(self.state, self.rules, self.trace)
-                .has_type(target, crate::dex::PokemonType::Flying)
+                .has_type(target, PokemonType::Flying)
             {
                 return Err(self.block(actor, target, move_id, HitBlockReason::TypeImmunity));
             }
@@ -496,13 +491,13 @@ impl MovePipeline<'_> {
             return Err(self.block(actor, target, move_id, HitBlockReason::MoveRule));
         }
         if self.rules.conditions.sky_drop_heavy_fails
-            && crate::engine::weight_hg(self.state, self.rules, self.dex, target) >= 2000
+            && engine::weight_hg(self.state, self.rules, self.dex, target) >= 2000
         {
             // `-fail|target|move: Sky Drop|[heavy]`.
             self.trace.push(TraceEvent::MoveFailed {
                 actor,
                 move_id,
-                reason: crate::engine::MoveFailReason::NoEffect,
+                reason: MoveFailReason::NoEffect,
                 shown: true,
                 named: target,
             });
@@ -521,7 +516,7 @@ impl MovePipeline<'_> {
         &mut self,
         actor: PokemonId,
         target: PokemonId,
-        move_id: crate::ids::MoveId,
+        move_id: MoveId,
         reason: HitBlockReason,
     ) -> HitOutcome {
         self.block_shown(actor, target, move_id, reason, true)
@@ -532,7 +527,7 @@ impl MovePipeline<'_> {
         &mut self,
         actor: PokemonId,
         target: PokemonId,
-        move_id: crate::ids::MoveId,
+        move_id: MoveId,
         reason: HitBlockReason,
         shown: bool,
     ) -> HitOutcome {
@@ -540,7 +535,7 @@ impl MovePipeline<'_> {
             && matches!(
                 reason,
                 HitBlockReason::Protect
-                    | HitBlockReason::Ability(crate::ids::AbilityId::WONDER_GUARD)
+                    | HitBlockReason::Ability(AbilityId::WONDER_GUARD)
                     // `runImmunity(move, !move.smartTarget)`: the type's says nothing either.
                     | HitBlockReason::TypeImmunity
                     | HitBlockReason::Airborne

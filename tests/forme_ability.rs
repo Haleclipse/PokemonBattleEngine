@@ -6,13 +6,13 @@
 mod support_choices;
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
-use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice};
+use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice, TraceEvent};
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId, SpeciesId};
-use pokemon_battle_engine::rules::{DeclaredTarget, ResolvedRules, RulesResolver};
+use pokemon_battle_engine::rules::{DeclaredTarget, Fraction, ResolvedRules, RulesResolver};
 use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{BattleState, SideState};
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const USER: PokemonId = PokemonId(1);
 const FOE: PokemonId = PokemonId(2);
@@ -155,8 +155,7 @@ fn a_whole_disguise_makes_the_hit_neutral_but_not_immune() {
     );
     let tackle = dex.move_by_name("Tackle").unwrap();
     let shadow_ball = dex.move_by_name("Shadow Ball").unwrap();
-    let (_, neutral) =
-        pokemon_battle_engine::engine::type_immunity(engine.state(), &rules, USER, tackle);
+    let (_, neutral) = engine::type_immunity(engine.state(), &rules, USER, tackle);
     // Tackle is Normal: Ghost is immune to it, and the disguise does not lift that.
     assert!(
         neutral.is_some(),
@@ -164,12 +163,11 @@ fn a_whole_disguise_makes_the_hit_neutral_but_not_immune() {
     );
     // Shadow Ball is Ghost: normally 2× on Mimikyu's Ghost half, neutral while the disguise
     // holds.
-    let (effectiveness, reason) =
-        pokemon_battle_engine::engine::type_immunity(engine.state(), &rules, USER, shadow_ball);
+    let (effectiveness, reason) = engine::type_immunity(engine.state(), &rules, USER, shadow_ball);
     assert!(reason.is_none());
     assert_eq!(
         effectiveness,
-        pokemon_battle_engine::rules::Fraction::ONE,
+        Fraction::ONE,
         "a whole disguise makes the hit neutral"
     );
 }
@@ -187,13 +185,7 @@ fn battle_bond_fires_on_a_knock_out_and_marks_the_holder() {
     );
     let user = engine.state().pokemon(USER).unwrap();
     assert!(!user.bond_triggered);
-    assert!(
-        pokemon_battle_engine::engine::ability_behavior(
-            &rules,
-            pokemon_battle_engine::engine::raw_ability(user)
-        )
-        .battle_bond
-    );
+    assert!(engine::ability_behavior(&rules, engine::raw_ability(user)).battle_bond);
     // A level 5 Blissey falls to one Water Shuriken (Gen 9's rule: the stats rise, the forme
     // does not change), which sets the flag.
     let mut weak = set("Blissey", &["Harden"]);
@@ -231,9 +223,9 @@ fn ice_face_takes_physical_moves_only() {
         &set("Eiscue", &["Harden"]),
         &set("Snorlax", &["Harden"]),
     );
-    let absorbing = pokemon_battle_engine::engine::ability_behavior(
+    let absorbing = engine::ability_behavior(
         &rules,
-        pokemon_battle_engine::engine::raw_ability(engine.state().pokemon(USER).unwrap()),
+        engine::raw_ability(engine.state().pokemon(USER).unwrap()),
     )
     .absorbing
     .expect("Ice Face absorbs");
@@ -263,7 +255,7 @@ fn a_whole_disguise_blocks_the_critical_hit() {
     let critical = engine.trace().events().iter().any(|event| {
         matches!(
             event,
-            pokemon_battle_engine::engine::TraceEvent::CriticalChecked {
+            TraceEvent::CriticalChecked {
                 target,
                 critical: true,
                 ..
@@ -330,7 +322,7 @@ fn ice_face_leaves_a_special_move_as_it_is() {
         });
     assert_eq!(
         effectiveness,
-        Some(pokemon_battle_engine::rules::Fraction::new(2, 1)),
+        Some(Fraction::new(2, 1)),
         "a special move is not neutralised"
     );
     let eiscue = engine.state().pokemon(USER).unwrap();
@@ -364,7 +356,7 @@ fn a_substitute_in_front_of_the_whole_forme_takes_the_hit_as_it_is() {
     let critical = engine.trace().events().iter().any(|event| {
         matches!(
             event,
-            pokemon_battle_engine::engine::TraceEvent::CriticalChecked {
+            TraceEvent::CriticalChecked {
                 target,
                 critical: true,
                 ..
@@ -384,24 +376,19 @@ fn a_substitute_in_front_of_the_whole_forme_takes_the_hit_as_it_is() {
         MoveSlot::new(0).unwrap(),
     );
     let rock_slide = dex.move_by_name("Rock Slide").unwrap();
-    let (effectiveness, _) =
-        pokemon_battle_engine::engine::type_immunity(engine.state(), &rules, USER, rock_slide);
+    let (effectiveness, _) = engine::type_immunity(engine.state(), &rules, USER, rock_slide);
     assert_eq!(
         effectiveness,
-        pokemon_battle_engine::rules::Fraction::new(2, 1),
+        Fraction::new(2, 1),
         "the Substitute takes the Rock move as it is"
     );
     let mut past_the_substitute = rock_slide.clone();
     past_the_substitute.flags.bypass_substitute = true;
-    let (effectiveness, _) = pokemon_battle_engine::engine::type_immunity(
-        engine.state(),
-        &rules,
-        USER,
-        &past_the_substitute,
-    );
+    let (effectiveness, _) =
+        engine::type_immunity(engine.state(), &rules, USER, &past_the_substitute);
     assert_eq!(
         effectiveness,
-        pokemon_battle_engine::rules::Fraction::ONE,
+        Fraction::ONE,
         "past the Substitute the whole forme makes it neutral"
     );
 }
@@ -426,8 +413,7 @@ fn ice_face_does_not_answer_the_hail_a_fainting_cloud_nine_lets_back() {
             MoveSlot::new(0).unwrap(),
         );
         if whole_after {
-            let forme =
-                pokemon_battle_engine::engine::species_of(engine.state().pokemon(USER).unwrap());
+            let forme = engine::species_of(engine.state().pokemon(USER).unwrap());
             assert_eq!(
                 forme,
                 Some(SpeciesId::EISCUE),
@@ -441,8 +427,7 @@ fn ice_face_does_not_answer_the_hail_a_fainting_cloud_nine_lets_back() {
             MoveSlot::new(0).unwrap(),
         );
         assert!(engine.state().pokemon(FOE).unwrap().is_fainted());
-        let forme =
-            pokemon_battle_engine::engine::species_of(engine.state().pokemon(USER).unwrap());
+        let forme = engine::species_of(engine.state().pokemon(USER).unwrap());
         assert_eq!(forme, Some(SpeciesId::EISCUE_NOICE), "{ability}");
     }
 }

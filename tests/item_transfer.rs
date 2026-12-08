@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use pokemon_battle_engine::BattleEngine;
 use pokemon_battle_engine::dex::{DexResolver, PokemonSet, build_pokemon};
 use pokemon_battle_engine::engine::{ActionChoice, EngineStep, SideChoice, SlotChoice};
 use pokemon_battle_engine::ids::{ItemId, MoveSlot, PokemonId, SideId};
@@ -13,6 +12,7 @@ use pokemon_battle_engine::spec::{BattleMode, BattleSpec, Generation};
 use pokemon_battle_engine::state::{
     BattleRng, BattleState, RandomOverride, RandomRequestKind, SideState,
 };
+use pokemon_battle_engine::{BattleEngine, engine};
 
 const THIEF: PokemonId = PokemonId(1);
 const HOLDER: PokemonId = PokemonId(2);
@@ -139,7 +139,7 @@ fn trick_is_immune_to_a_sticky_hold_target() {
         };
         let state = BattleState::new(pokemon, [side(THIEF), side(HOLDER)], 1);
         let trick = dex.move_by_name("Trick").unwrap();
-        pokemon_battle_engine::engine::move_immune(&state, &rules, THIEF, HOLDER, trick)
+        engine::move_immune(&state, &rules, THIEF, HOLDER, trick)
     };
     assert!(immune("Sticky Hold"));
     assert!(!immune("Stench"));

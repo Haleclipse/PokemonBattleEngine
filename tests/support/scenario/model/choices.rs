@@ -7,6 +7,7 @@ use pokemon_battle_engine::engine::{
 use pokemon_battle_engine::ids::{MoveSlot, PokemonId, SideId};
 use pokemon_battle_engine::rules::{DeclaredTarget, TargetPattern};
 use pokemon_battle_engine::state::{BattleState, RandomOverride, RandomRequestKind};
+use pokemon_battle_engine::{data, engine};
 use serde_json::Value;
 
 use crate::support::scenario::flush_trace;
@@ -28,7 +29,7 @@ pub(in crate::support::scenario) fn label_to_id(
 /// `[-+]1..3` as the target location (except in Conversion 2's name).
 pub(in crate::support::scenario) fn split_move_choice(text: &str) -> (String, Option<i32>) {
     let mut words: Vec<&str> = text.split_whitespace().collect();
-    if pokemon_battle_engine::data::to_id(text) == "conversion2" {
+    if data::to_id(text) == "conversion2" {
         return (text.to_owned(), None);
     }
     let target = match words.as_slice() {
@@ -295,14 +296,15 @@ pub(in crate::support::scenario) fn parse_choice(
                 // `move N` counts in the request's move list; `move <name>` names the move
                 // (Showdown matches it by id), which `tools/minimize.py` rewrites scripts into.
                 let n = choice.parse::<usize>().unwrap_or_else(|_| {
-                    let wanted = pokemon_battle_engine::data::to_id(&choice);
+                    let wanted = data::to_id(&choice);
                     pokemon
                         .move_slots()
                         .iter()
                         .position(|slot| {
-                            compiled.dex.move_by_id(slot.move_id).is_some_and(|m| {
-                                pokemon_battle_engine::data::to_id(&m.name) == wanted
-                            })
+                            compiled
+                                .dex
+                                .move_by_id(slot.move_id)
+                                .is_some_and(|m| data::to_id(&m.name) == wanted)
                         })
                         .unwrap_or_else(|| panic!("{actor:?} has no move named {choice}"))
                         + 1
@@ -336,7 +338,7 @@ pub(in crate::support::scenario) fn parse_choice(
                 // script names no target and `resolveAction` then draws a foe for it, where a
                 // Ghost by the time it moves aims (R-M9-37); a Terapagos-Stellar's Tera
                 // Starstorm needs none either.
-                let pattern = pokemon_battle_engine::engine::choice_target(
+                let pattern = engine::choice_target(
                     compiled.engine.state(),
                     &compiled.rules,
                     &compiled.dex,

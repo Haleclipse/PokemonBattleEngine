@@ -3,10 +3,10 @@
 //! Entrainment gives the target the user's, Simple Beam gives it Simple, Worry Seed Insomnia
 //! (`BattleContext::set_ability`).
 
-use crate::engine::{BattleContext, ConditionApplyError};
-use crate::ids::{AbilityId, PokemonId};
+use crate::engine::{BattleContext, ConditionApplyError, CureReason};
+use crate::ids::{AbilityId, MoveId, PokemonId};
 use crate::rules::ResolvedTarget;
-use crate::state::VolatileConditionKind;
+use crate::state::{NonVolatileStatus, VolatileConditionKind};
 
 fn target_of(targets: &[ResolvedTarget]) -> Result<PokemonId, ConditionApplyError> {
     targets
@@ -135,11 +135,8 @@ pub fn worry_seed(
     }
     ctx.set_ability(target, AbilityId::INSOMNIA, None, None)
         .ok_or(ConditionApplyError::Immune)?;
-    if ctx.status_of(target) == Some(crate::state::NonVolatileStatus::Sleep) {
-        ctx.cure_status(
-            target,
-            crate::engine::CureReason::Move(crate::ids::MoveId::WORRY_SEED),
-        );
+    if ctx.status_of(target) == Some(NonVolatileStatus::Sleep) {
+        ctx.cure_status(target, CureReason::Move(MoveId::WORRY_SEED));
     }
     Ok(())
 }
@@ -159,7 +156,7 @@ pub fn doodle(
     };
     let rules = ctx.rules().conditions();
     if rules.fail_role_play.contains(&theirs) {
-        ctx.move_fail_said(user, crate::ids::MoveId::DOODLE, user);
+        ctx.move_fail_said(user, MoveId::DOODLE, user);
         return Ok(());
     }
     let side = ctx.side_of(user);
@@ -180,7 +177,7 @@ pub fn doodle(
         let _ = ctx.set_ability(member, theirs, None, None);
     }
     if !tried {
-        ctx.move_fail_said(user, crate::ids::MoveId::DOODLE, user);
+        ctx.move_fail_said(user, MoveId::DOODLE, user);
     }
     Ok(())
 }

@@ -1,5 +1,7 @@
 use crate::ids::{AbilityId, ItemId, MoveId, PokemonId};
-use crate::state::{NonVolatileStatus, TerrainKind, VolatileConditionKind, WeatherKind};
+use crate::state::{
+    FieldConditionKind, NonVolatileStatus, TerrainKind, VolatileConditionKind, WeatherKind,
+};
 
 /// A rule stage at which a value may be modified.
 ///
@@ -35,7 +37,7 @@ pub enum ModifierSource {
     Weather(WeatherKind),
     Terrain(TerrainKind),
     /// A pseudo-weather (Gen 6+ Mud Sport / Water Sport).
-    Field(crate::state::FieldConditionKind),
+    Field(FieldConditionKind),
     Rule(&'static str),
 }
 

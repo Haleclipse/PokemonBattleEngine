@@ -6,6 +6,7 @@
 use crate::engine::{BattleContext, ConditionApplyError};
 use crate::ids::PokemonId;
 use crate::rules::ResolvedTarget;
+use crate::state::VolatileConditionKind;
 
 pub fn execute(
     ctx: &mut BattleContext<'_>,
@@ -22,7 +23,7 @@ pub fn execute(
     let result = ctx.set_disable(target);
     // Aroma Veil's `-block|target|ability: Aroma Veil|[of] holder` (R-M10-40), then `null`.
     if result == Err(ConditionApplyError::Immune)
-        && ctx.announce_volatile_refusal(target, crate::state::VolatileConditionKind::Disable)
+        && ctx.announce_volatile_refusal(target, VolatileConditionKind::Disable)
     {
         ctx.fail_quietly();
     }

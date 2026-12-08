@@ -1,11 +1,14 @@
 //! `BattleEngine`'s faint step (Showdown `faintMessages`): the knocked-out Pokémon leave, the
 //! forme they leave in, Gen 1's faint effect on the turn, the battle decided.
 
-use super::BattleEngine;
-use crate::engine::{BattleContext, PendingExecution, TraceEvent};
+use crate::engine;
+use crate::engine::{AbilityEndCause, ActionChoice, BattleContext, PendingExecution, TraceEvent};
 use crate::ids::{PokemonId, SideId};
 use crate::rules::FaintTurnEffect;
-use crate::state::{BattleOutcome, BattlePhase};
+use crate::spec::BattleMode;
+use crate::state::{BattleOutcome, BattlePhase, FaintCause, Sighting};
+
+use super::BattleEngine;
 
 impl BattleEngine {
     /// The battle is decided (once). A decided battle has nothing left to run: the turn's
@@ -96,7 +99,7 @@ impl BattleEngine {
                 .iter()
                 .position(|cause| cause.target == pokemon)
                 .map(|index| self.state.faint_causes.remove(index))
-                .unwrap_or(crate::state::FaintCause {
+                .unwrap_or(FaintCause {
                     target: pokemon,
                     source: None,
                     by_move: false,
@@ -117,9 +120,7 @@ impl BattleEngine {
                 continue;
             };
             if self.state.pokemon(pokemon).is_some_and(|p| {
-                crate::engine::ability_handler(&self.state, &self.rules, p, |b| {
-                    b.suppresses_weather
-                })
+                engine::ability_handler(&self.state, &self.rules, p, |b| b.suppresses_weather)
             }) {
                 weather_back = Some(pokemon);
             }
@@ -132,7 +133,7 @@ impl BattleEngine {
                 .illusion
                 .and_then(|disguise| self.state.pokemon(disguise))
                 .unwrap_or(fallen);
-            let sighting = crate::state::Sighting {
+            let sighting = Sighting {
                 hp: 0,
                 max_hp: fallen.max_hp,
                 status: None,
@@ -155,7 +156,7 @@ impl BattleEngine {
             let mut ctx = BattleContext::new(&mut self.state, &self.rules, &mut self.trace);
             ctx.faint_event(cause);
             // Showdown `faintMessages`: the `Faint` event, then the ability's `End`.
-            ctx.end_ability(pokemon, crate::engine::AbilityEndCause::Fainted);
+            ctx.end_ability(pokemon, AbilityEndCause::Fainted);
             // `formeRegression` (DESIGN.md §44.3): a forme an item or the Terastallization gave
             // goes back to the set's species and ability before the volatiles clear.
             self.forme_regression(pokemon);
@@ -186,7 +187,7 @@ impl BattleEngine {
             BattleContext::new(&mut self.state, &self.rules, &mut self.trace)
                 .wipe_gen1_bide_damage();
         }
-        if any_fainted && self.rules.mode() == crate::spec::BattleMode::Singles {
+        if any_fainted && self.rules.mode() == BattleMode::Singles {
             self.apply_singles_faint_effect();
         }
 
@@ -224,7 +225,7 @@ impl BattleEngine {
     /// the whole rest of the turn.
     fn apply_singles_faint_effect(&mut self) {
         let effect = self.rules.faint.singles_faint_effect;
-        let crate::engine::PendingExecution::Turn {
+        let PendingExecution::Turn {
             actions, residual, ..
         } = &mut self.pending
         else {
@@ -234,9 +235,7 @@ impl BattleEngine {
         match effect {
             FaintTurnEffect::None => return,
             FaintTurnEffect::CancelMoves => {
-                actions.retain(|action| {
-                    !matches!(action.choice, crate::engine::ActionChoice::Move { .. })
-                });
+                actions.retain(|action| !matches!(action.choice, ActionChoice::Move { .. }));
             }
             FaintTurnEffect::CancelActions => actions.clear(),
             FaintTurnEffect::SkipTurn => {

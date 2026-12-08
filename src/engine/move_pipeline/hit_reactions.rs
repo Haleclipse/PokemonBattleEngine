@@ -9,12 +9,13 @@
 //! roll is settled before the ordered ones run (`engine::ChanceReactors`).
 
 use crate::dex::ResolvedMove;
+use crate::engine;
+use crate::engine::{BattleContext, ChanceReactors, EFFECT_SPORE_SAMPLE, HIT_REACTION_CHANCE};
 use crate::ids::{AbilityId, PokemonId};
 use crate::rules::EffectSporeRoll;
 use crate::state::RandomRequestKind;
 
 use super::MovePipeline;
-use crate::engine::BattleContext;
 
 impl<'a> MovePipeline<'a> {
     /// The holder's ability's chance reactions: Effect Spore, Cursed Body, Cute Charm.
@@ -24,12 +25,12 @@ impl<'a> MovePipeline<'a> {
         holder: PokemonId,
         move_def: &ResolvedMove,
         damage: u16,
-        reactors: crate::engine::ChanceReactors,
+        reactors: ChanceReactors,
     ) {
-        let chance = crate::engine::HIT_REACTION_CHANCE;
-        if let Some(roll) = crate::engine::effect_spore_roll(
-            self.state, self.rules, reactors, attacker, move_def, damage,
-        ) {
+        let chance = HIT_REACTION_CHANCE;
+        if let Some(roll) =
+            engine::effect_spore_roll(self.state, self.rules, reactors, attacker, move_def, damage)
+        {
             let status = match roll {
                 EffectSporeRoll::ChanceThenSample(chance) => self
                     .state
@@ -44,9 +45,9 @@ impl<'a> MovePipeline<'a> {
                             self.state
                                 .rng
                                 .range_inclusive_for(RandomRequestKind::Sample, 0, 2);
-                        crate::engine::EFFECT_SPORE_SAMPLE[usize::from(index)]
+                        EFFECT_SPORE_SAMPLE[usize::from(index)]
                     }),
-                EffectSporeRoll::Percent => crate::engine::effect_spore_status(
+                EffectSporeRoll::Percent => engine::effect_spore_status(
                     self.state
                         .rng
                         .range_inclusive_for(RandomRequestKind::EffectSpore, 0, 99),
@@ -61,7 +62,7 @@ impl<'a> MovePipeline<'a> {
                 );
             }
         }
-        if crate::engine::cursed_body_rolls(self.state, reactors, attacker, move_def)
+        if engine::cursed_body_rolls(self.state, reactors, attacker, move_def)
             && self.state.rng.roll_ratio_for(
                 RandomRequestKind::HitReaction,
                 chance.numerator,
@@ -76,13 +77,13 @@ impl<'a> MovePipeline<'a> {
             }
         }
         let contact_chance = self.rules.status.lifecycle.contact_status_chance;
-        if crate::engine::cute_charm_rolls(
-            self.state, self.rules, reactors, attacker, move_def, damage,
-        ) && self.state.rng.roll_ratio_for(
-            RandomRequestKind::HitReaction,
-            contact_chance.numerator,
-            contact_chance.denominator,
-        ) {
+        if engine::cute_charm_rolls(self.state, self.rules, reactors, attacker, move_def, damage)
+            && self.state.rng.roll_ratio_for(
+                RandomRequestKind::HitReaction,
+                contact_chance.numerator,
+                contact_chance.denominator,
+            )
+        {
             let mut ctx = BattleContext::new(self.state, self.rules, self.trace);
             if ctx.set_attract(attacker, holder).is_ok() {
                 ctx.ability_activated(holder, AbilityId::CUTE_CHARM);
@@ -96,11 +97,11 @@ impl<'a> MovePipeline<'a> {
         attacker: PokemonId,
         holder: PokemonId,
         move_def: &ResolvedMove,
-        reactors: crate::engine::ChanceReactors,
+        reactors: ChanceReactors,
     ) {
-        let chance = crate::engine::HIT_REACTION_CHANCE;
+        let chance = HIT_REACTION_CHANCE;
         if let Some((ability, status)) =
-            crate::engine::dealt_hit_status(self.state, self.rules, reactors, holder, move_def)
+            engine::dealt_hit_status(self.state, self.rules, reactors, holder, move_def)
             && self.state.rng.roll_ratio_for(
                 RandomRequestKind::HitReaction,
                 chance.numerator,
