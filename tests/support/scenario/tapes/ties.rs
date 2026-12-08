@@ -189,6 +189,18 @@ pub(in crate::support::scenario) fn residual_tie_tapes(
         let arg = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or("");
         let pokemon = serde_json::from_value::<Who>(event["pokemon"].clone()).ok();
         let (who, what) = match event["kind"].as_str().unwrap_or("") {
+            // Bad Dreams' chip on a sleeping foe (`-damage|foe|…|[from] ability: Bad Dreams|[of]
+            // holder`) is its holder's handler: a holder the other's chip knocks out first runs
+            // none, and shows nowhere (R-M11-342).
+            "damage" if from == "[from] ability: Bad Dreams" => (
+                event["of"]
+                    .as_str()
+                    .and_then(|of| of.strip_prefix("[of] "))
+                    .map(Value::from)
+                    .as_ref()
+                    .and_then(who_from_text),
+                Some(ResidualKind::BadDreams),
+            ),
             "damage" | "heal" => {
                 let what = if from.contains("Leech Seed") {
                     Some(ResidualKind::LeechSeed)

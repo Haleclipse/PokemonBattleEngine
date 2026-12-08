@@ -1,0 +1,186 @@
+{
+  "schema": 1,
+  "id": "gen4doubles-bad-dreams-tied-with-a-transformed-copy-goes-first",
+  "notes": [
+    "Gen 4 doubles: Scizor's Bad Dreams and an Aipom's that Transform copied tie on speed; Showdown's speedSort puts Scizor's first, its chip knocks the Aipom out, and the Aipom's Bad Dreams runs none — the replay reads the chip ([of] holder) as its holder's residual (R-M11-342)",
+    "promoted from m8-gen4-doubles-s118601-004-min (tools/minimize.py, tools/promote.py)"
+  ],
+  "battle": {
+    "generation": 4,
+    "mode": "doubles",
+    "format": "gen4doublescustomgame"
+  },
+  "teams": {
+    "p1": [
+      {
+        "label": "Ariados",
+        "species": "Ariados",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Feint Attack",
+          "Yawn",
+          "Megahorn",
+          "Transform"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Aipom",
+        "species": "Aipom",
+        "level": 47,
+        "nature": "Hardy",
+        "moves": [
+          "Slam",
+          "Yawn",
+          "Brick Break",
+          "Transform"
+        ],
+        "ability": "Run Away",
+        "gender": "M"
+      },
+      {
+        "label": "Hitmontop",
+        "species": "Hitmontop",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Sky Uppercut",
+          "Yawn",
+          "False Swipe",
+          "Transform"
+        ],
+        "ability": "Run Away"
+      }
+    ],
+    "p2": [
+      {
+        "label": "Skiploom",
+        "species": "Skiploom",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Tackle",
+          "Yawn",
+          "Cut"
+        ],
+        "ability": "Run Away",
+        "gender": "F"
+      },
+      {
+        "label": "Articuno",
+        "species": "Articuno",
+        "level": 48,
+        "nature": "Hardy",
+        "moves": [
+          "Dragon Claw",
+          "Yawn",
+          "Rapid Spin",
+          "Transform"
+        ],
+        "ability": "Run Away"
+      },
+      {
+        "label": "Bonsly",
+        "species": "Bonsly",
+        "level": 51,
+        "nature": "Hardy",
+        "moves": [
+          "Vise Grip",
+          "Yawn",
+          "Transform"
+        ],
+        "ability": "Forewarn",
+        "gender": "F"
+      },
+      {
+        "label": "Scizor",
+        "species": "Scizor",
+        "level": 50,
+        "nature": "Hardy",
+        "moves": [
+          "Magnet Bomb",
+          "Yawn",
+          "Present",
+          "Transform"
+        ],
+        "ability": "Bad Dreams",
+        "gender": "M"
+      }
+    ]
+  },
+  "random": {
+    "mode": "oracle-guided",
+    "seed": [
+      19748,
+      47784,
+      50066,
+      21538
+    ]
+  },
+  "script": [
+    {
+      "p1": "move Feint Attack 1, move Slam 2",
+      "p2": "move Tackle 1, move Dragon Claw 2"
+    },
+    {
+      "p1": "move Yawn 1, move Yawn 2",
+      "p2": "move Yawn 1, move Yawn 2"
+    },
+    {
+      "p1": "move Megahorn 1, move Brick Break 2",
+      "p2": "move Cut 1, move Rapid Spin 2"
+    },
+    {
+      "p2": "switch Bonsly, pass"
+    },
+    {
+      "p1": "move Transform 1, move Transform 2",
+      "p2": "move Transform 1, move Transform 2"
+    },
+    {
+      "p1": "move 1 1, move 1 2",
+      "p2": "move 1 1, move 1 2"
+    },
+    {
+      "p1": "move Yawn 1, move Yawn 2",
+      "p2": "move Yawn 1, move Yawn 2"
+    },
+    {
+      "p1": "switch Hitmontop, move Brick Break 1",
+      "p2": "switch Scizor, move Rapid Spin 1"
+    },
+    {
+      "p1": "move False Swipe 2, move Transform 1",
+      "p2": "move Present 2, move Transform 1"
+    },
+    {
+      "p1": "move 4 2, move 1 1",
+      "p2": "move 4 2, move 1 1"
+    },
+    {
+      "p1": "move 1 2, move 2 1",
+      "p2": "move 1 2, move 2 1"
+    },
+    {
+      "p1": "move 2 2, move 3 1",
+      "p2": "move 2 2, move 3 1"
+    },
+    {
+      "p1": "move 3 2, move 4 1",
+      "p2": "move 3 2, move 4 1"
+    },
+    {
+      "p2": "pass, switch Bonsly"
+    },
+    {
+      "p1": "move 4 2, move 1 1",
+      "p2": "move 4 2, move 1 1"
+    },
+    {
+      "p1": "switch Ariados, move Yawn 2",
+      "p2": "move Magnet Bomb 2, move Yawn 1"
+    }
+  ]
+}
